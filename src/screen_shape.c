@@ -1,6 +1,7 @@
 #include "screen_shape.h"
 
 #include <ctype.h>
+#include <stddef.h>
 
 static int MinInt(int a, int b) { return a < b ? a : b; }
 static int MaxInt(int a, int b) { return a > b ? a : b; }
