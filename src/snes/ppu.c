@@ -82,6 +82,19 @@ static inline void ClearBackdrop(PpuPixelPrioBufs *buf) {
     *(uint64*)&buf->data[i] = 0x0500050005000500;
 }
 
+// Cache the brightness computation
+static void PpuUpdateBrightness(Ppu *ppu) {
+  if (PPU_brightness(ppu) != ppu->lastBrightnessMult) {
+    uint8_t ppu_brightness = PPU_brightness(ppu);
+    ppu->lastBrightnessMult = ppu_brightness;
+    for (int i = 0; i < 32; i++)
+      ppu->brightnessMultHalf[i * 2] = ppu->brightnessMultHalf[i * 2 + 1] = ppu->brightnessMult[i] =
+      ((i << 3) | (i >> 2)) * ppu_brightness / 15;
+    // Store 31 extra entries to remove the need for clamping to 31.
+    memset(&ppu->brightnessMult[32], ppu->brightnessMult[31], 31);
+  }
+}
+
 void ppu_runLine(Ppu* ppu, int line) {
   if(line == 0) {
     if (PPU_mosaicSize(ppu) != ppu->lastMosaicModulo) {
@@ -101,16 +114,7 @@ void ppu_runLine(Ppu* ppu, int line) {
     ppu->timeOver = false;
     ppu->evenFrame = !ppu->evenFrame;
   } else {  
-    // Cache the brightness computation
-    if (PPU_brightness(ppu) != ppu->lastBrightnessMult) {
-      uint8_t ppu_brightness = PPU_brightness(ppu);
-      ppu->lastBrightnessMult = ppu_brightness;
-      for (int i = 0; i < 32; i++)
-        ppu->brightnessMultHalf[i * 2] = ppu->brightnessMultHalf[i * 2 + 1] = ppu->brightnessMult[i] =
-        ((i << 3) | (i >> 2)) * ppu_brightness / 15;
-      // Store 31 extra entries to remove the need for clamping to 31.
-      memset(&ppu->brightnessMult[32], ppu->brightnessMult[31], 31);
-    }
+    PpuUpdateBrightness(ppu);
 
     // evaluate sprites
     ClearBackdrop(&ppu->objBuffer);
@@ -124,15 +128,27 @@ void ppu_runLine(Ppu* ppu, int line) {
   }
 }
 
+void ppu_runExtraLine(Ppu *ppu, int line) {
+  PpuUpdateBrightness(ppu);
+  ClearBackdrop(&ppu->objBuffer);
+  ppu->lineHasSprites = !PPU_forcedBlank(ppu) && ppu_evaluateSprites(ppu, line - 1);
+  PpuDrawWholeLine(ppu, (uint)line);
+}
+
 typedef struct PpuWindows {
   int16 edges[6];
   uint8 nr;
   uint8 bits;
 } PpuWindows;
 
+// BG3 holds the status bar; while bg3ClipToView is set it stays inside the native view.
+static inline bool PpuLayerUsesMargins(Ppu *ppu, uint layer) {
+  return layer != 2 || !ppu->bg3ClipToView;
+}
+
 static void PpuWindows_Clear(PpuWindows *win, Ppu *ppu, uint layer) {
-  win->edges[0] = -(layer != 2 ? ppu->extraLeftCur : 0);
-  win->edges[1] = 256 + (layer != 2 ? ppu->extraRightCur : 0);
+  win->edges[0] = -(PpuLayerUsesMargins(ppu, layer) ? ppu->extraLeftCur : 0);
+  win->edges[1] = 256 + (PpuLayerUsesMargins(ppu, layer) ? ppu->extraRightCur : 0);
   win->nr = 1;
   win->bits = 0;
 }
@@ -143,8 +159,8 @@ static void PpuWindows_Calc(PpuWindows *win, Ppu *ppu, uint layer) {
   // Algorithm from Snes9x
   uint32 winflags = GET_WINDOW_FLAGS(ppu, layer);
   uint nr = 1;
-  int window_right = 256 + (layer != 2 ? ppu->extraRightCur : 0);
-  win->edges[0] = - (layer != 2 ? ppu->extraLeftCur : 0);
+  int window_right = 256 + (PpuLayerUsesMargins(ppu, layer) ? ppu->extraRightCur : 0);
+  win->edges[0] = - (PpuLayerUsesMargins(ppu, layer) ? ppu->extraLeftCur : 0);
   win->edges[1] = window_right;
   uint i, j;
   int t;
@@ -396,6 +412,75 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
 }
 
 
+// Reads one BG tilemap entry from VRAM at PPU-space pixel (wx, wy) of a layer.
+static inline uint32 PpuVramTileAt(Ppu *ppu, uint layer, uint wx, uint wy) {
+  int sc_offs = PPU_bgTilemapAdr(ppu, layer) + (((wy >> 3) & 0x1f) << 5);
+  if ((wy & 0x100) && PPU_bgTilemapHigher(ppu, layer))
+    sc_offs += PPU_bgTilemapWider(ppu, layer) ? 0x800 : 0x400;
+  if ((wx & 0x100) && PPU_bgTilemapWider(ppu, layer))
+    sc_offs += 0x400;
+  return ppu->vram[(sc_offs + ((wx >> 3) & 0x1f)) & 0x7fff];
+}
+
+// Draws a whole line of a 2bpp or 4bpp BG layer of an extended frame. Tiles that touch
+// the native view come from VRAM, exactly as on the SNES; margin tiles come from
+// ppu->marginTile when the game supplies them. y is the 1-based line and may lie outside
+// 1..224 for margin rows.
+static void PpuDrawBackground_Extended(Ppu *ppu, int y, bool sub, uint layer, PpuZbufType zhi, PpuZbufType zlo, bool bpp4) {
+  if (!IS_SCREEN_ENABLED(ppu, sub, layer))
+    return;
+  PpuWindows win;
+  IS_SCREEN_WINDOWED(ppu, sub, layer) ? PpuWindows_Calc(&win, ppu, layer) : PpuWindows_Clear(&win, ppu, layer);
+  bool margin_row = y < 1 || y > 224;
+  if (layer == 2)
+    y += ppu->bg3LineOffset;
+  int wy = y + ppu->vScroll[layer];
+  int tileadr = PPU_bgTileAdr(ppu, layer);
+  int palette_shift = bpp4 ? 6 : 8;
+  for (size_t windex = 0; windex < win.nr; windex++) {
+    if (win.bits & (1 << windex))
+      continue;  // layer is disabled for this window part
+    int cx = win.edges[windex], cx_end = win.edges[windex + 1];
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + cx + kPpuExtraLeftRight;
+    while (cx < cx_end) {
+      int wx = cx + ppu->hScroll[layer];
+      int sx = wx & 7;
+      int n = IntMin(8 - sx, cx_end - cx);
+      int tile_left = cx - sx;
+      bool in_view = !margin_row && tile_left + 8 > 0 && tile_left < 256;
+      int tile = kPpuMarginTile_Vram;
+      if (!in_view && ppu->marginTile)
+        tile = ppu->marginTile(layer, wx, wy);
+      if (tile == kPpuMarginTile_Vram)
+        tile = PpuVramTileAt(ppu, layer, (uint)wx, (uint)wy);
+      if (tile >= 0) {
+        int row = (tile & 0x8000) ? 7 - (wy & 7) : (wy & 7);
+        uint32 bits;
+        if (bpp4) {
+          const uint16 *addr = &ppu->vram[(tileadr + row + (tile & 0x3ff) * 16) & 0x7fff];
+          bits = addr[0] | addr[8] << 16;
+        } else {
+          bits = ppu->vram[(tileadr + row + (tile & 0x3ff) * 8) & 0x7fff];
+        }
+        if (bits) {
+          PpuZbufType z = ((tile & 0x2000) ? zhi : zlo) + ((tile & 0x1c00) >> palette_shift);
+          bool hflip = (tile & 0x4000) != 0;
+          for (int i = 0; i < n; i++) {
+            int b = hflip ? sx + i : 7 - (sx + i);
+            int pixel = (bits >> b) & 1 | (bits >> (b + 7)) & 2;
+            if (bpp4)
+              pixel |= (bits >> (b + 14)) & 4 | (bits >> (b + 21)) & 8;
+            if (pixel && z > dstz[i])
+              dstz[i] = z + pixel;
+          }
+        }
+      }
+      dstz += n;
+      cx += n;
+    }
+  }
+}
+
 // Draw a whole line of a 4bpp background layer into bgBuffers, with mosaic applied
 static void PpuDrawBackground_4bpp_mosaic(Ppu *ppu, uint y, bool sub, uint layer, PpuZbufType zhi, PpuZbufType zlo) {
 #define GET_PIXEL() pixel = (bits) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8
@@ -627,7 +712,15 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
   //  1: BG3 tiles with priority 0
   //  0: backdrop
 
-  if (PPU_mode(ppu) == 1) {
+  if (PPU_mode(ppu) == 1 && ppu->extended) {
+    // Margins are live only on frames without mosaic (the caller checks).
+    if (ppu->lineHasSprites)
+      PpuDrawSprites(ppu, y, sub, true);
+    PpuDrawBackground_Extended(ppu, y, sub, 0, 0xc000, 0x8000, true);
+    PpuDrawBackground_Extended(ppu, y, sub, 1, 0xb100, 0x7100, true);
+    uint bg3prio = PPU_bg3priority(ppu) ? 0xf200 : 0x3200;
+    PpuDrawBackground_Extended(ppu, y, sub, 2, bg3prio, 0x1200, false);
+  } else if (PPU_mode(ppu) == 1) {
     if (ppu->lineHasSprites)
       PpuDrawSprites(ppu, y, sub, true);
 
@@ -655,9 +748,26 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
   }
 }
 
+// Blacks out canvas pixels past the level's bounds on this line. Status bar BG3 pixels
+// stay, so the HUD never vanishes.
+static void PpuBlackOutsideLevel(Ppu *ppu, int y, uint32 *row) {
+  int left = -ppu->extraLeftCur, right = 256 + ppu->extraRightCur;
+  bool row_inside = y >= ppu->boundTop && y < ppu->boundBottom;
+  bool margin_row = y < 1 || y > 224;
+  for (int x = left; x < right; x++) {
+    if (row_inside && x >= ppu->boundLeft && x < ppu->boundRight)
+      continue;
+    if (!margin_row && x >= 0 && x < 256)
+      continue;  // the native view never changes
+    if (ppu->bg3ClipToView && ((ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >> 8) & 0xf) == 2)
+      continue;
+    row[x + ppu->extraLeftCur] = 0;
+  }
+}
+
 static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
   if (PPU_forcedBlank(ppu)) {
-    uint8 *dst = &ppu->renderBuffer[(y - 1) * ppu->renderPitch];
+    uint8 *dst = ppu->renderBuffer + ((ptrdiff_t)(int)y - 1) * (ptrdiff_t)ppu->renderPitch;
     size_t n = sizeof(uint32) * (256 + ppu->extraLeftRight * 2);
     memset(dst, 0, n);
     return;
@@ -689,7 +799,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
   uint32 cw_clip_math = ((cwin.bits & kCwBitsMod[PPU_clipMode(ppu)]) ^ kCwBitsMod[PPU_clipMode(ppu) + 4]) |
     ((cwin.bits & kCwBitsMod[PPU_preventMathMode(ppu)]) ^ kCwBitsMod[PPU_preventMathMode(ppu) + 4]) << 8;
 
-  uint32 *dst = (uint32*)&ppu->renderBuffer[(y - 1) * ppu->renderPitch], *dst_org = dst;
+  uint32 *dst = (uint32*)(ppu->renderBuffer + ((ptrdiff_t)(int)y - 1) * (ptrdiff_t)ppu->renderPitch), *dst_org = dst;
 
   dst += (ppu->extraLeftRight - ppu->extraLeftCur);
 
@@ -747,6 +857,22 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
     }
   } while (cw_clip_math >>= 1, ++windex < cwin.nr);
 
+  if (ppu->extended)
+    PpuBlackOutsideLevel(ppu, (int)y, dst_org + (ppu->extraLeftRight - ppu->extraLeftCur));
+
+}
+
+// Top line of a sprite for a margin line of an extended frame. OAM Y is 8 bits and
+// $F0 hides a sprite, so Y 224..239 counts as below the view and 241..255 as above it.
+static inline bool PpuSpriteMarginRow(int line, uint8 y, int height, int *row) {
+  if (y == 0xf0)
+    return false;
+  int top = y > 0xf0 ? y - 256 : y;
+  int r = line - top;
+  if (r < 0 || r >= height)
+    return false;
+  *row = r;
+  return true;
 }
 
 static bool ppu_evaluateSprites(Ppu* ppu, int line) {
@@ -761,22 +887,32 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   uint8_t index = PPU_objPriority(ppu) ? (ppu->oamaddl & 0xfe) : 0;
   int spritesFound = 0;
   int tilesFound = 0;
+  bool margin_line = ppu->extended && (line < 0 || line >= 224);
+  int extra_left = ppu->extended ? ppu->extraLeftCur : 0;
+  int extra_right = ppu->extended ? ppu->extraRightCur : 0;
   for(int i = 0; i < 128; i++) {
     uint8_t y = ppu->oam[index] >> 8;
     // check if the sprite is on this line and get the sprite size
     uint8_t row = line - y;
     int spriteSize = spriteSizes[PPU_objSize(ppu)][(ppu->highOam[index >> 3] >> ((index & 7) + 1)) & 1];
     int spriteHeight = PPU_objInterlace(ppu) ? spriteSize / 2 : spriteSize;
-    if(row < spriteHeight) {
+    bool on_line = row < spriteHeight;
+    if (margin_line) {
+      int r;
+      on_line = PpuSpriteMarginRow(line, y, spriteHeight, &r);
+      row = (uint8_t)r;
+    }
+    if(on_line) {
       // in y-range, get the x location, using the high bit as well
       int x = ppu->oam[index] & 0xff;
       x |= ((ppu->highOam[index >> 3] >> (index & 7)) & 1) << 8;
-      if(x > 255) x -= 512;
+      // OAM X is 9 bits. On an extended frame 256..383 is the right margin.
+      if(x > (ppu->extended ? 383 : 255)) x -= 512;
       // if in x-range
-      if(x > -spriteSize) {
+      if(x > -spriteSize - extra_left) {
         // break if we found 32 sprites already
         spritesFound++;
-        if(spritesFound > 32) {
+        if(spritesFound > 32 && !ppu->extended) {
           ppu->rangeOver = true;
           break;
         }
@@ -795,10 +931,10 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         PpuZbufType z = paletteBase + (prio << 8);
 
         for(int col = 0; col < spriteSize; col += 8) {
-          if(col + x > -8 && col + x < 256) {
+          if(col + x > -8 - extra_left && col + x < 256 + extra_right) {
             // break if we found 34 8*1 slivers already
             tilesFound++;
-            if(tilesFound > 34) {
+            if(tilesFound > 34 && !ppu->extended) {
               ppu->timeOver = true;
               break;
             }
@@ -823,7 +959,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
 
           }
         }
-        if(tilesFound > 34) break; // break out of sprite-loop if max tiles found
+        if(tilesFound > 34 && !ppu->extended) break; // break out of sprite-loop if max tiles found
       }
     }
     index += 2;

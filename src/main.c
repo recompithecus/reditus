@@ -23,6 +23,8 @@
 #include "config.h"
 #include "util.h"
 #include "smw_spc_player.h"
+#include "screen_shape.h"
+#include "smw_screen_shape.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -64,6 +66,18 @@ struct SpcPlayer *g_spc_player;
 static uint8_t g_pixels[256 * 4 * 240];
 static uint8_t g_my_pixels[256 * 4 * 240];
 
+// Screen shape: the canvas the game draws into this frame, and where it goes in the window.
+enum {
+  kCanvasMaxWidth = 256 + 2 * kSmwScreenShapeCapX,
+  kCanvasMaxHeight = 224 + 2 * kSmwScreenShapeCapY,
+};
+static uint8_t g_canvas[kCanvasMaxWidth * 4 * kCanvasMaxHeight];
+static ScreenShape g_shape = {
+  .scale = 1, .canvas_width = 256, .canvas_height = 224,
+  .picture_width = 256, .picture_height = 224, .dst_w = 256, .dst_h = 224,
+};
+SDL_Rect g_present_rect = { 0, 0, 256, 224 };
+
 int g_got_mismatch_count;
 
 enum {
@@ -77,6 +91,7 @@ enum {
 static const char kWindowTitle[] = "SMW";
 static uint32 g_win_flags = SDL_WINDOW_RESIZABLE;
 static SDL_Window *g_window;
+static SDL_Renderer *g_renderer;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
 static uint8 g_current_window_scale;
@@ -176,15 +191,46 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
   return SDL_HITTEST_NORMAL;
 }
 
+// Solves the screen shape from the drawable size. A minimised window keeps the last one.
+static void UpdateScreenShape(void) {
+  int w = 0, h = 0;
+  if (g_config.output_method == kOutputMethod_OpenGL)
+    SDL_GL_GetDrawableSize(g_window, &w, &h);
+  else if (SDL_GetRendererOutputSize(g_renderer, &w, &h) != 0)
+    w = h = 0;
+  if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED)
+    w = h = 0;
+  bool smw = g_rtl_game_info->game_id == kGameID_SMW;
+  ScreenShape_Solve(w, h, smw ? kSmwScreenShapeCapX : 0, smw ? kSmwScreenShapeCapY : 0,
+                    (ScreenShapeMode)g_config.screen_shape, &g_shape);
+  g_snes_width = g_shape.picture_width;
+  g_snes_height = g_shape.picture_height;
+  g_present_rect = (SDL_Rect){ g_shape.dst_x, g_shape.dst_y, g_shape.dst_w, g_shape.dst_h };
+}
+
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  // The game draws into a picture-sized canvas. A native frame lands in its middle and
+  // the rest stays black; an extended frame (SMW levels) fills the margins.
+  int cw = g_shape.picture_width, ch = g_shape.picture_height;
+  size_t cpitch = (size_t)cw * 4;
+  memset(g_canvas, 0, cpitch * ch);
+  Ppu *ppu = g_other_image ? g_my_ppu : g_snes->ppu;
+  ppu->extended = false;
+  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = 0;
+  ppu->marginRows = 0;
+  ppu->renderPitch = (uint32)cpitch;
+  ppu->renderBuffer = g_canvas + g_shape.extra_y * cpitch + g_shape.extra_x * 4;
+  g_screen_extra_x = g_shape.extra_x;
+  g_screen_extra_y = g_shape.extra_y;
+
   g_rtl_game_info->draw_ppu_frame();
-  
-  uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  for (size_t y = 0, y_end = g_snes_height; y < y_end; y++)
-    memcpy((uint8 *)pixel_buffer + y * pitch, ppu_pixels + y * 256 * 4, 256 * 4);
+
+  for (int y = 0; y < ch; y++)
+    memcpy((uint8 *)pixel_buffer + y * pitch, g_canvas + y * cpitch, cpitch);
 }
 
 static void DrawPpuFrameWithPerf(void) {
+  UpdateScreenShape();
   int render_scale = PpuGetCurrentRenderScale(g_ppu, g_ppu_render_flags);
   uint8 *pixel_buffer = 0;
   int pitch = 0;
@@ -253,7 +299,6 @@ static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
 
 
 // State for sdl renderer
-static SDL_Renderer *g_renderer;
 static SDL_Texture *g_texture;
 static SDL_Rect g_sdl_renderer_rect;
 
@@ -277,14 +322,13 @@ static bool SdlRenderer_Init(SDL_Window *window) {
     printf("\n");
   }
   g_renderer = renderer;
-  if (!g_config.ignore_aspect_ratio)
-    SDL_RenderSetLogicalSize(renderer, g_snes_width, g_snes_height);
+  // No logical size: the screen shape places the picture at integer scale itself.
   if (g_config.linear_filtering)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
 
   int tex_mult = 1;
   g_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                g_snes_width * tex_mult, g_snes_height * tex_mult);
+                                kCanvasMaxWidth * tex_mult, kCanvasMaxHeight * tex_mult);
   if (g_texture == NULL) {
     printf("Failed to create texture: %s\n", SDL_GetError());
     return false;
@@ -312,8 +356,9 @@ static void SdlRenderer_EndDraw(void) {
   //  uint64 after = SDL_GetPerformanceCounter();
   //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
   //  printf("%f ms\n", v * 1000);
+  SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_renderer);
-  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, &g_present_rect);
   SDL_RenderPresent(g_renderer); // vsyncs to 60 FPS?
 }
 
@@ -350,7 +395,19 @@ int main(int argc, char** argv) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
   }
+  // One-launch override of the ini's ScreenShape: --screen-shape fill|original
+  const char *screen_shape_arg = NULL;
+  if (argc >= 2 && strcmp(argv[0], "--screen-shape") == 0) {
+    screen_shape_arg = argv[1];
+    argc -= 2, argv += 2;
+  }
   ParseConfigFile(config_file);
+  if (screen_shape_arg) {
+    ScreenShapeMode m;
+    if (!ScreenShape_ParseMode(screen_shape_arg, &m))
+      Die("--screen-shape takes Fill or Original");
+    g_config.screen_shape = (uint8)m;
+  }
 
   LoadAssets();
 

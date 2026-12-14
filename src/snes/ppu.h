@@ -26,15 +26,26 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256,
-  kPpuExtraLeftRight = 0,
+  // Widest margin per side the line buffers hold. The live margin is extraLeftCur.
+  kPpuExtraLeftRight = 128,
 };
 
 typedef uint16_t PpuZbufType;
 
 typedef struct PpuPixelPrioBufs {
   // This holds the prio in the upper 8 bits and the color in the lower 8 bits.
-  PpuZbufType data[kPpuXPixels];
+  PpuZbufType data[kPpuXPixels + 2 * kPpuExtraLeftRight];
 } PpuPixelPrioBufs;
+
+// Supplies BG tile entries for margin pixels (outside the native 256x224 view).
+// wx, wy are the layer's PPU-space pixel coordinates (screen + scroll, unmasked).
+// Returns a tilemap entry, kPpuMarginTile_Vram to read VRAM as usual, or
+// kPpuMarginTile_Empty for a transparent tile.
+enum {
+  kPpuMarginTile_Vram = -1,
+  kPpuMarginTile_Empty = -2,
+};
+typedef int PpuMarginTileFunc(int layer, int wx, int wy);
 
 enum {
   kPpuRenderFlags_NewRenderer = 1,
@@ -131,6 +142,15 @@ struct Ppu {
   // times 2 for even and odd frame
 
   uint8_t extraLeftCur, extraRightCur, extraLeftRight;
+  // Screen shape (wide/tall canvas). extraLeftCur columns and marginRows rows per side.
+  bool extended;             // margins are live this frame
+  bool bg3ClipToView;        // BG3 stays inside 0..255 (status bar lines)
+  int16_t marginRows;
+  int16_t bg3LineOffset;     // BG3 reads this many rows lower (moves the status bar up)
+  // Canvas pixels outside [boundLeft, boundRight) x [boundTop, boundBottom) (x canvas,
+  // y 1-based line) are past the level and go black, except status bar BG3 pixels.
+  int16_t boundLeft, boundRight, boundTop, boundBottom;
+  PpuMarginTileFunc *marginTile;
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;
@@ -222,6 +242,8 @@ void ppu_reset(Ppu* ppu);
 bool ppu_checkOverscan(Ppu* ppu);
 void ppu_handleVblank(Ppu* ppu);
 void ppu_runLine(Ppu* ppu, int line);
+// Draws a margin line (line < 1 or line > 224) of an extended frame.
+void ppu_runExtraLine(Ppu *ppu, int line);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadInfo *sli);

@@ -4,6 +4,8 @@
 #include "common_cpu_infra.h"
 #include "snes/snes.h"
 #include "src/funcs.h"
+#include "smw_screen_shape.h"
+#include <limits.h>
 
 const uint8 *ptr_layer1_data;
 const uint8 *ptr_layer2_data;
@@ -64,6 +66,12 @@ void UploadOAMBuffer() {  // 008449
 }
 
 
+static void SmwHdmaLine(SimpleHdma *hdma_chans) {
+  SimpleHdma_DoLine(&hdma_chans[0]);
+  SimpleHdma_DoLine(&hdma_chans[1]);
+  SimpleHdma_DoLine(&hdma_chans[2]);
+}
+
 void SmwDrawPpuFrame(void) {
   SimpleHdma hdma_chans[3];
 
@@ -77,15 +85,34 @@ void SmwDrawPpuFrame(void) {
 
   int trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
 
-  for (int i = 0; i <= 224; i++) {
-    ppu_runLine(g_ppu, i);
-    SimpleHdma_DoLine(&hdma_chans[0]);
-    SimpleHdma_DoLine(&hdma_chans[1]);
-    SimpleHdma_DoLine(&hdma_chans[2]);
-    //    dma_doHdma(snes->dma);
-    if (i == trigger) {
+  // Screen shape: rows run from 1 - rows to 224 + rows. The status bar (BG3 above the
+  // IRQ split) moves up by `rows` so it stays at the top of the canvas; HDMA only runs
+  // on the native lines.
+  int rows = SmwScreenShape_BeginFrame(g_ppu);
+  int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
+  g_ppu->bg3LineOffset = shift;
+  g_ppu->bg3ClipToView = g_ppu->extended && trigger >= 0;
+  int first = 1 - rows, last = 224 + rows;
+  int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
+
+  ppu_runLine(g_ppu, 0);
+  SmwHdmaLine(hdma_chans);
+  for (int c = first - 1; c <= last; c++) {
+    if (c >= first) {
+      if (c >= 1 && c <= 224) {
+        ppu_runLine(g_ppu, c);
+        SmwHdmaLine(hdma_chans);
+      } else {
+        ppu_runExtraLine(g_ppu, c);
+      }
+    }
+    // An IRQ due before the first drawn line fires before it.
+    if (c == irq_line || (c == first - 1 && irq_line != INT_MIN && irq_line < first)) {
       SmwVectorIRQ();
+      g_ppu->bg3LineOffset = 0;
+      g_ppu->bg3ClipToView = false;
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
+      irq_line = trigger > c ? trigger : INT_MIN;
     }
   }
 }

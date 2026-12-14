@@ -62,6 +62,7 @@ typedef struct Config {
   uint16 audio_samples;
   bool autosave;
   uint8 extended_aspect_ratio;
+  uint8 screen_shape;  // ScreenShapeMode: 0 = Fill, 1 = Original
   bool extend_y;
   bool no_sprite_limits;
   bool display_perf_title;
