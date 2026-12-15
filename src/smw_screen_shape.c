@@ -658,13 +658,19 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
 // This checks the margin source in every level mode the run visits.
 static void MarginSelfCheck(Ppu *ppu) {
   static int enabled = -1;
-  static long checked[2], mismatched[2];
+  static long checked[2], mismatched[2], level_end_frames;
   static int frames;
   if (enabled < 0)
     enabled = getenv("SMW_MARGIN_CHECK") != NULL;
   if (!enabled)
     return;
-  for (int layer = 0; layer < 2; layer++) {
+  // After the goal (timer_end_level runs) the game's own layer 1 VRAM stops following
+  // its level data: a shifting pipe (sprite 49) keeps changing Map16 during the course
+  // clear, and those tile changes do not reach VRAM. The ROM does the same (Original
+  // mode's VRAM cross-check agrees), so VRAM there is not a reference for the margins.
+  bool level_end = timer_end_level != 0;
+  level_end_frames += level_end;
+  for (int layer = 0; layer < 2 && !level_end; layer++) {
     if (g_layer[layer].kind == kLayer_Vram || !((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & (1 << layer)))
       continue;
     // Skip the outer tile ring: the game streams those as the camera moves.
@@ -675,15 +681,21 @@ static void MarginSelfCheck(Ppu *ppu) {
         if (t < 0)
           continue;
         checked[layer]++;
-        if ((uint16)t != PpuVramTileEntry(ppu, layer, wx, wy))
+        if ((uint16)t != PpuVramTileEntry(ppu, layer, wx, wy)) {
           mismatched[layer]++;
+          // SMW_MARGIN_CHECK=2: also name each mismatched tile (view x, y; source; VRAM).
+          if (getenv("SMW_MARGIN_CHECK")[0] == '2')
+            fprintf(stderr, "margin-miss f=%d L%d view=%d,%d world=%d,%d map16=%04x vram=%04x\n", snes_frame_counter,
+                    layer + 1, x, y, wx + g_layer[layer].hi_x, wy + g_layer[layer].hi_y, t,
+                    PpuVramTileEntry(ppu, layer, wx, wy));
+        }
       }
     }
   }
   if (++frames % 60 == 0) {
-    fprintf(stderr, "margin-check mode=%d layout=%d L1 %ld/%ld L2(kind %d) %ld/%ld mismatched\n",
+    fprintf(stderr, "margin-check mode=%d layout=%d L1 %ld/%ld L2(kind %d) %ld/%ld mismatched, %ld level-end frames skipped\n",
             misc_level_mode_setting, misc_level_layout_flags, mismatched[0], checked[0],
-            g_layer[1].kind, mismatched[1], checked[1]);
+            g_layer[1].kind, mismatched[1], checked[1], level_end_frames);
   }
 }
 
