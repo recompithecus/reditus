@@ -37,6 +37,7 @@ enum {
   kKeys_ToggleRenderer,
   kKeys_VolumeUp,
   kKeys_VolumeDown,
+  kKeys_Rewind,  // held: the Rewind enhancement steps back (keyboard e, pad L2 by default)
   kKeys_Total,
 };
 

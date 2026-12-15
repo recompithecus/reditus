@@ -46,6 +46,16 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("Rewind", "On") && g_qol.rewind);
+  CHECK(Qol_SetKey("RewindSeconds", "20") && g_qol.rewind_seconds == 20);
+  CHECK(!Qol_SetKey("RewindSeconds", "0") && !Qol_SetKey("RewindSeconds", "61"));
+  char msg[128];
+  char *a[] = { "--rewind", "--rewind-seconds", "5" };
+  CHECK(Qol_TakeFlag(3, a, msg, sizeof(msg)) == 1);
+  CHECK(Qol_TakeFlag(2, a + 1, msg, sizeof(msg)) == 2);
+  Qol_ApplyFlags();
+  CHECK(g_qol.rewind && g_qol.rewind_seconds == 5);
 }
 
 int main(void) {

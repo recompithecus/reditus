@@ -17,7 +17,8 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool rewind;              // Rewind: hold the Rewind button to step the game back
+  uint8_t rewind_seconds;   // RewindSeconds: how far back (1-60, 10 when unset)
 } QolConfig;
 
 extern QolConfig g_qol;

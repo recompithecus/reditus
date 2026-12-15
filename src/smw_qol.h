@@ -32,4 +32,9 @@ void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
+// Rewind (smw_qol_rewind.c). StepBack loads the state before; false when there is none.
+void SmwQolRewind_AfterFrame(void);
+bool SmwQolRewind_StepBack(void);
+void SmwQolRewind_Resume(void);
+
 #endif  // SMW_SMW_QOL_H_
