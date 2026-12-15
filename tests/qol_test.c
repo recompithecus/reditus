@@ -46,6 +46,20 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_HudHidden() == 0);
+  CHECK(Qol_SetKey("Hud", "Minimal") && Qol_HudHidden() == (kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins));
+  CHECK(Qol_SetKey("Hud", "hidden") && Qol_HudHidden() == kQolHud_All);
+  CHECK(!Qol_SetKey("Hud", "Double"));
+  CHECK(Qol_SetKey("Hud", "Normal") && Qol_SetKey("HudHide", "score, time,yoshicoins"));
+  CHECK(Qol_HudHidden() == (kQolHud_Score | kQolHud_Time | kQolHud_YoshiCoins));
+  CHECK(Qol_SetKey("HudHide", "None") && Qol_HudHidden() == 0);
+  CHECK(!Qol_SetKey("HudHide", "lives,mana"));
+  char msg[128];
+  char *a[] = { "--hud", "Minimal", "--hud-hide", "lives" };
+  CHECK(Qol_TakeFlag(4, a, msg, sizeof(msg)) == 2 && Qol_TakeFlag(2, a + 2, msg, sizeof(msg)) == 2);
+  Qol_ApplyFlags();
+  CHECK(Qol_HudHidden() == (kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins | kQolHud_Lives));
 }
 
 int main(void) {

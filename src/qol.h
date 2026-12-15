@@ -16,8 +16,22 @@ enum {
   kQolMaxUnlocks = 256,     // achievements unlocked per save file
 };
 
+// HUD groups (HudHide), one bit each.
+enum {
+  kQolHud_Lives = 1 << 0,
+  kQolHud_Bonus = 1 << 1,       // bonus stars
+  kQolHud_Item = 1 << 2,        // the item box and its item
+  kQolHud_Time = 1 << 3,
+  kQolHud_Coins = 1 << 4,
+  kQolHud_Score = 1 << 5,
+  kQolHud_YoshiCoins = 1 << 6,  // dragon coins
+  kQolHud_All = (1 << 7) - 1,
+};
+enum { kQolHudNormal = 0, kQolHudMinimal = 1, kQolHudHidden = 2 };
+
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  uint8_t hud;       // Hud: Normal, Minimal (lives, item box, time, coins) or Hidden
+  uint8_t hud_hide;  // HudHide: groups hidden on top of Hud (kQolHud_* bits)
 } QolConfig;
 
 extern QolConfig g_qol;
@@ -32,6 +46,9 @@ int Qol_TakeFlag(int argc, char **argv, char *msg, size_t msg_size);
 void Qol_ApplyFlags(void);
 // "On"/"Off" style values (On, Off, 1, 0, true, false, yes, no; any case).
 bool Qol_ParseBool(const char *s, bool *out);
+
+// The HUD groups hidden by Hud and HudHide together (kQolHud_* bits).
+uint8_t Qol_HudHidden(void);
 
 // The sidecar beside the game's save (saves/<title>.qol): per save file state that the
 // .srm cannot hold, so the .srm stays byte for byte the game's own.

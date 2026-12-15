@@ -32,4 +32,8 @@ void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
+// HUD options (smw_qol_hud.c): hidden status bar tiles around the PPU's draw.
+void SmwQolHud_BeforeDraw(struct Ppu *ppu);
+void SmwQolHud_AfterDraw(struct Ppu *ppu);
+
 #endif  // SMW_SMW_QOL_H_

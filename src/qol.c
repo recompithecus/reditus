@@ -34,7 +34,46 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetHud(const char *v) {
+  static const char *const kNames[] = { "Normal", "Minimal", "Hidden" };
+  for (int i = 0; i < 3; i++)
+    if (EqNoCase(v, kNames[i])) {
+      g_qol.hud = (uint8_t)i;
+      return true;
+    }
+  return false;
+}
+
+// A comma-separated list of lives, bonus, item, time, coins, score, yoshicoins (or None).
+static bool SetHudHide(const char *v) {
+  static const char *const kNames[] = { "lives", "bonus", "item", "time", "coins", "score", "yoshicoins" };
+  uint8_t bits = 0;
+  char word[16];
+  for (const char *p = v; *p;) {
+    while (*p == ' ' || *p == ',')
+      p++;
+    size_t n = 0;
+    while (p[n] && p[n] != ',' && p[n] != ' ' && n < sizeof(word) - 1)
+      word[n] = p[n], n++;
+    word[n] = 0;
+    p += n;
+    if (!n)
+      break;
+    int i = 0;
+    while (i < 7 && !EqNoCase(word, kNames[i]))
+      i++;
+    if (i < 7)
+      bits |= 1 << i;
+    else if (!EqNoCase(word, "none"))
+      return false;
+  }
+  g_qol.hud_hide = bits;
+  return true;
+}
+
 static const QolKey kQolKeys[] = {
+  { "Hud", "hud", false, SetHud },
+  { "HudHide", "hud-hide", false, SetHudHide },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };
@@ -83,6 +122,11 @@ int Qol_TakeFlag(int argc, char **argv, char *msg, size_t msg_size) {
 void Qol_ApplyFlags(void) {
   for (int i = 0; i < g_flag_count; i++)
     g_flags[i].key->set(g_flags[i].value);
+}
+
+uint8_t Qol_HudHidden(void) {
+  static const uint8_t kByMode[3] = { 0, kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins, kQolHud_All };
+  return (g_qol.hud < 3 ? kByMode[g_qol.hud] : 0) | g_qol.hud_hide;
 }
 
 // --- sidecar ---
