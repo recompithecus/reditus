@@ -24,6 +24,11 @@ bool SmwQol_WantMineOnly(void);
 // Frame hooks (common_rtl.c). BeforeFrame runs between frames, outside replays.
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
+// Draws the enhancements' overlays over the finished frame (canvas: the picture's top-left
+// pixel, cw x ch).
+void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch);
+// Game hooks (C side).
+bool SmwQol_SaveEveryExit(void);  // OwProcess02_HandleLevelBeaten: treat this exit as a save tile
 
 // --- shared between the smw_qol*.c files ---
 
@@ -31,5 +36,16 @@ extern QolSave g_qol_save;
 void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
+
+// Toast (smw_qol_toast.c).
+struct Canvas;
+void SmwQolToast_Show(const char *text);
+void SmwQolToast_Tick(void);
+bool SmwQolToast_Visible(void);
+void SmwQolToast_Draw(struct Ppu *ppu, struct Canvas *c);
+
+// Save after every exit (smw_qol_save.c).
+bool SmwQolSave_WantMineOnly(void);
+void SmwQolSave_BeforeFrame(void);
 
 #endif  // SMW_SMW_QOL_H_

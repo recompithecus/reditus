@@ -17,7 +17,7 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool save_every_exit;  // SaveAfterLevel: save after every cleared exit, no prompt
 } QolConfig;
 
 extern QolConfig g_qol;
@@ -32,6 +32,13 @@ int Qol_TakeFlag(int argc, char **argv, char *msg, size_t msg_size);
 void Qol_ApplyFlags(void);
 // "On"/"Off" style values (On, Off, 1, 0, true, false, yes, no; any case).
 bool Qol_ParseBool(const char *s, bool *out);
+
+// Toast placement (layout.md): bottom centre of the picture (canvas cw x ch game pixels),
+// the game's own 16 px inset from the edge, a box of `chars` 8 px glyphs plus padding.
+// The box never leaves the picture: on a narrow picture it shrinks to the picture.
+typedef struct QolRect { int x, y, w, h; } QolRect;
+enum { kQolToastPad = 4, kQolToastInset = 16 };
+QolRect Qol_ToastPlan(int cw, int ch, int chars);
 
 // The sidecar beside the game's save (saves/<title>.qol): per save file state that the
 // .srm cannot hold, so the .srm stays byte for byte the game's own.
