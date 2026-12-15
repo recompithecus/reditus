@@ -17,6 +17,7 @@
 // refresh of motion interpolation draws the same HUD. Minimal keeps lives, the item box,
 // time and coins.
 #include "smw_qol.h"
+#include "smw_rtl.h"
 #include "variables.h"
 #include "snes/ppu.h"
 
