@@ -313,9 +313,11 @@ static void SetObjHints(Ppu *ppu) {
       int cost = abs(x - rx[j]) + abs(y - ry[j]);
       if (abs(x - rx[j]) >= 112 || abs(y - ry[j]) >= 112)
         continue;
-      // Where both of the game's encodings agree (-256..511), the high bit must match.
+      // Where both of the game's encodings agree (-256..511), the high bit must match;
+      // otherwise this is a different object 256 px away (the player next to a sprite
+      // across the picture decoded onto it and vanished).
       if (x >= -256 && x < 512 && hi != (x < 0 || x >= 256))
-        cost += 256;
+        continue;
       if (cost < best_cost)
         best_cost = cost, bx = x, by = y;
     }
