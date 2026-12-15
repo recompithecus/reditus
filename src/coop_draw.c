@@ -23,7 +23,7 @@ void Coop_Capture(void) {
   memcpy(oam, oam_buf, sizeof oam);
   memcpy(dma, g_ram + 0xd82, sizeof dma);
   uint8 id = player_current_character, mount = yoshi_stray_yoshi_flag;
-  if (!player_riding_yoshi_flag) yoshi_stray_yoshi_flag = 0;
+  yoshi_stray_yoshi_flag = 0;
   player_current_character = 1;
   for (int i = 64; i < 128; ++i)
     oam_buf[i].ypos = 0xf0;

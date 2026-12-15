@@ -33,12 +33,14 @@ void Coop_Probe(unsigned tick, int x, int y, int power, int reserve, int riding)
     fprintf(stderr, "pair state %u power=%d:%d reserve=%d:%d mount=%d:%d midpoint=%d locks=%d\n",
             tick, player_current_power_up, power, player_current_item_box, reserve,
             player_riding_yoshi_flag, riding, flag_got_midpoint, flag_sprites_locked);
-  if (tick == 9 && (!strcmp(fixture, "door") || !strcmp(fixture, "midway")) &&
+  static bool staged;
+  if (tick == 9 && !staged && (!strcmp(fixture, "door") || !strcmp(fixture, "midway")) &&
       !(misc_level_layout_flags & 1) && x < 256 && y < 400) {
     const uint16 *screens = GetLayerLayoutPtr(0, misc_level_mode_setting);
     if (!screens) return;
     unsigned idx = screens[0] + ((y + 24) >> 4) * 16 + ((x + 8) >> 4);
     if (idx >= 0x10000 || idx < 0xc800) return;
+    staged = true;
     if (!strcmp(fixture, "door")) {
       // Borrow this level's real side-pipe exit for an Up-input test.
       misc_subscreen_exit_entrance_number_lo[0] = misc_subscreen_exit_entrance_number_lo[2];

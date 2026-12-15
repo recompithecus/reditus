@@ -107,7 +107,7 @@ static void BeginPair(void) {
   memset(held_by, 0, sizeof held_by);
   wait[0] = wait[1] = 0;
   Exchange();
-  Join(OtherX() + (OtherX() <= 32 ? 24 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
+  Join(OtherX() + (OtherX() <= 32 ? 32 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
   Exchange();
 }
 
@@ -180,6 +180,10 @@ void Coop_PrepareDraw(void) {
   io_controller_hold1 = io_controller_hold1_copyp2 | (io_controller_hold2 & 0xc0);
   io_controller_press2 = io_controller_press2_copyp2;
   io_controller_press1 = io_controller_press1_copyp2 | (io_controller_press2 & 0x40);
+  // The mount owns ordinary world OAM and two additional DMA pointers.
+  // Resolve it once outside the private body capture, as the actual rider.
+  if (player_riding_yoshi_flag && yoshi_stray_yoshi_flag)
+    PlayerGFXRt_01EA70();
   if (!wait[1])
     Coop_Capture();
   UpdateCurrentPlayerPositionRAM();
@@ -285,6 +289,10 @@ void Coop_Sprite(uint8 k) {
   use_second = !wait[1] && (wait[0] || use_second);
   if (use_second) Exchange();
   ProcessNormalSprites_HandleSprite(k);
+  // The original sets the rider flag in the *next draw*. Keep the
+  // mounting seat bound across this one-tick gap or P1 steals the mount.
+  if (spr_spriteid[k] == 0x35 && spr_current_status[k] == 8 && spr_table00c2[k] == 1 && !player_riding_yoshi_flag)
+    player_riding_yoshi_flag = 1;
   held_by[k] = use_second;
   if (trace && (player_current_state || player_riding_yoshi_flag) && tick % 16 == 0 && spr_current_status[k])
     fprintf(stderr, "actor %u p%d sprite=%02x state=%d power=%d reserve=%d riding=%d\n", tick, second+1,
