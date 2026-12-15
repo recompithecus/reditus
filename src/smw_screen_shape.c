@@ -255,6 +255,11 @@ bool SmwScreenShape_Bg3AlwaysInView(void) {
   return g_screen_kind == kScreen_TitleLevel;
 }
 
+int SmwScreenShape_Bg3RowOffset(void) {
+  // The title's BG3 moves down by half the difference of the margins, centred like across.
+  return g_screen_kind == kScreen_TitleLevel ? -((g_drawn_pic.bottom - g_drawn_pic.top) / 2) : 0;
+}
+
 // The overworld border is BG3: plain tiles with stars scattered by hand. The margins tile
 // the clean part of its top band (tile rows 0-3, columns 7-31: no HUD text), which
 // repeats every 25 x 4 tiles.
@@ -530,6 +535,12 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   for (int i = 0; i < kHudGroup_Count; i++)
     ppu->hudGroups[i] = (PpuHudGroup){ hud[i].x0, hud[i].x1, hud[i].shift };
   ppu->hudGroupCount = g_screen_kind == kScreen_Level ? kHudGroup_Count : 0;
+  if (g_screen_kind == kScreen_TitleLevel) {
+    // The logo, copyright lines and menus (BG3) keep the native frame, centred in the
+    // picture: one group, moved by half the difference of the margins.
+    ppu->hudGroups[0] = (PpuHudGroup){ 0, kScreenShapeNativeWidth, (pic.right - pic.left) / 2 };
+    ppu->hudGroupCount = 1;
+  }
   // The item box's item is OAM entry 56 at (120, 15) (UpdateStatusBarCounters_DrawItemBoxItem);
   // it moves with the item box.
   const OamEnt *item = get_OamEnt(oam_buf, 0xe0);
@@ -732,36 +743,46 @@ void SmwScreenShape_RecordIris(HdmaPtrs hptr, uint8 cx, uint8 cy) {
 }
 
 // The title's circle opens to the native frame's far corner. On a wider canvas it opens
-// the same circle scaled about its centre, so it reaches the canvas's far corner as the
-// game's reaches the native one, and the demo starts with no black corners.
-static double TitleIrisScale(const Ppu *ppu) {
+// about the picture's centre, where the logo is, scaled so it reaches the canvas's far
+// corner as the game's reaches the native one: the demo starts with no black corners.
+typedef struct IrisPlace {
+  int cx, cy;  // centre: view X, and the HDMA row where the halves meet
+  double s;    // scale from the game's circle to the drawn one
+} IrisPlace;
+
+static IrisPlace PlaceIris(const Ppu *ppu) {
+  IrisPlace p = { g_iris.cx, g_iris.cy, 1.0 };
   if (g_screen_kind != kScreen_TitleLevel)
-    return 1.0;
-  double cx = g_iris.cx, cy = g_iris.cy;
-  double l = ppu->extraLeftCur, r = ppu->extraRightCur, t = g_drawn_pic.top, b = g_drawn_pic.bottom;
-  double native = fmax(hypot(fmax(cx, 256 - cx), fmax(cy, 224 - cy)), 1);
-  double wide = hypot(fmax(cx + l, 256 + r - cx), fmax(cy + t, 224 + b - cy));
-  return fmax(1.0, wide / native);
+    return p;
+  const SmwPicture *pic = &g_drawn_pic;
+  p.cx += (pic->right - pic->left) / 2;
+  p.cy += (pic->bottom - pic->top) / 2;
+  double gx = g_iris.cx, gy = g_iris.cy;
+  double native = fmax(hypot(fmax(gx, 256 - gx), fmax(gy, 224 - gy)), 1);
+  double wide = hypot(fmax(p.cx + pic->left, 256 + pic->right - p.cx), fmax(p.cy + pic->top, 224 + pic->bottom - p.cy));
+  p.s = fmax(1.0, wide / native);
+  return p;
 }
 
 static void IrisWindow(Ppu *ppu, int line) {
-  double s = TitleIrisScale(ppu);
+  IrisPlace ip = PlaceIris(ppu);
   int row = line - 1;  // HDMA row of this line (row 0 is line 1)
-  bool above = row < g_iris.cy;
-  int dy = (int)((above ? g_iris.cy - row : row - g_iris.cy + 1) / s + 0.5);
+  bool above = row < ip.cy;
+  int dy = (int)((above ? ip.cy - row : row - ip.cy + 1) / ip.s + 0.5);
+  dy = IntMax(dy, 1);  // row distances start at 1 on both halves
   int w = dy < 256 ? (above ? g_iris.top[dy] : g_iris.bottom[dy]) : -1;
   if (w < 0) {
     ppu->w1WideL = 1, ppu->w1WideR = 0;  // empty, as the game's (255, 0)
   } else {
-    w = (int)(w * s + 0.5);
-    ppu->w1WideL = (int16)(g_iris.cx - w);
-    ppu->w1WideR = (int16)(g_iris.cx + w);
+    w = (int)(w * ip.s + 0.5);
+    ppu->w1WideL = (int16)(ip.cx - w);
+    ppu->w1WideR = (int16)(ip.cx + w);
   }
   // SMW_PROBE_IRIS: on native lines the clamped wide window must equal the game's HDMA one.
   static int probe = -1;
   if (probe < 0)
     probe = getenv("SMW_PROBE_IRIS") != NULL;
-  if (probe && s == 1.0 && line >= 1 && line <= 224) {
+  if (probe && g_screen_kind != kScreen_TitleLevel && line >= 1 && line <= 224) {
     int l = IntMax(ppu->w1WideL, 0), r = IntMin(ppu->w1WideR, 255);
     bool empty = l > r, hw_empty = ppu->window1left > ppu->window1right;
     if (empty != hw_empty || (!empty && (l != ppu->window1left || r != ppu->window1right)))

@@ -18,6 +18,8 @@ bool SmwScreenShape_WantMargins(Ppu *ppu);
 
 // Title and file select: BG3 (logo, menus) stays inside the native view on every line.
 bool SmwScreenShape_Bg3AlwaysInView(void);
+// Rows BG3 reads lower than the line it draws on an extended frame (centres the title's BG3).
+int SmwScreenShape_Bg3RowOffset(void);
 
 // Sets up the PPU for this frame. Returns the margin rows before the view and puts the
 // rows after it in *rows_after (both 0 = native).
