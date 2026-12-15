@@ -1,4 +1,5 @@
 #include "common_rtl.h"
+#include "smw_screen_shape.h"
 #include "common_cpu_infra.h"
 #include "smw_spc_player.h"
 #include "util.h"
@@ -548,6 +549,8 @@ void RtlSaveLoad(int cmd, int slot) {
     }
     RtlLoadFromFile(f, cmd == kSaveLoad_Replay);
     fclose(f);
+    if (game_id == kGameID_SMW)
+      SmwScreenShape_Relatch();  // the restored state may stop in a fade
   } else {
     RtlSaveSnapshot(name, false);
   }
