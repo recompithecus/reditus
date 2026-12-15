@@ -8,8 +8,12 @@
 // a high X bit): the value nearest the object, with an agreeing high bit. Unlike the screen
 // shape's hints, which only need some nearby sprite, a tile here must sit within
 // kOwnerReach of its object, and the player is a candidate, so the player's tiles never
-// move with a sprite beside him. Tiles near no object (extended and minor sprites, the
-// item box item) have no owner and are matched by OAM slot.
+// move with a sprite beside him.
+//
+// Only OAM entries 64-127 ($0300, where the player and normal sprites draw) can have an
+// owner. Entries 0-63 ($0200) belong to score, extended, minor extended, smoke, bounce
+// and cluster sprites (their OAM index tables): those have no owner and move by their own
+// OAM motion, so a score popup never follows the player.
 #include "smw_motion.h"
 
 #include <stdlib.h>
@@ -48,7 +52,7 @@ void SmwMotion_Owners(MotionOwners *out, const uint16_t *oam, const uint8_t *hig
              (int16)GetSprXPos(k), (int16)GetSprYPos(k));
   }
   AddOwner(out, kPlayerId, (int16)player_xpos, (int16)player_ypos);
-  for (int e = 0; e < 128; e++) {
+  for (int e = 64; e < 128; e++) {
     int y8 = oam[e * 2] >> 8;
     if (y8 == 0xf0)
       continue;
