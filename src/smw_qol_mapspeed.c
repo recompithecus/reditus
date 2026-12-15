@@ -7,6 +7,7 @@
 // runs every frame as usual. Everything on the map moves at that speed during the walk
 // (water, clouds, map sprites); it returns to normal on the frame Mario stands still.
 #include "smw_qol.h"
+#include "smw_rtl.h"
 #include "variables.h"
 
 enum {
