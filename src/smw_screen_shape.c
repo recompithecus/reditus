@@ -645,8 +645,14 @@ static void MarginSelfCheck(Ppu *ppu) {
         if (t < 0)
           continue;
         checked[layer]++;
-        if ((uint16)t != PpuVramTileEntry(ppu, layer, wx, wy))
+        if ((uint16)t != PpuVramTileEntry(ppu, layer, wx, wy)) {
           mismatched[layer]++;
+          // SMW_MARGIN_CHECK=2: also name each mismatched tile (view x, y; source; VRAM).
+          if (getenv("SMW_MARGIN_CHECK")[0] == '2')
+            fprintf(stderr, "margin-miss f=%d L%d view=%d,%d world=%d,%d map16=%04x vram=%04x\n", snes_frame_counter,
+                    layer + 1, x, y, wx + g_layer[layer].hi_x, wy + g_layer[layer].hi_y, t,
+                    PpuVramTileEntry(ppu, layer, wx, wy));
+        }
       }
     }
   }
