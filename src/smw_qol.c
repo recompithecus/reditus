@@ -75,18 +75,41 @@ bool SmwQol_WantMineOnly(void) {
 }
 
 void SmwQol_BeforeFrame(void) {
+  SmwQolMessages_TestAid();
   if (g_qol.continue_latest)
     SmwQolContinue_BeforeFrame();
+  if (g_qol.skip_intro || g_qol.skip_seen_messages)
+    SmwQolMessages_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {
   if (g_qol.continue_latest)
     SmwQolContinue_AfterFrame();
+  if (g_qol.skip_seen_messages)
+    SmwQolMessages_AfterFrame();
+}
+
+bool SmwQol_WantFastForward(void) {
+  return g_qol.skip_seen_messages && SmwQolMessages_WantFastForward();
 }
 
 // True when any [Enhancements] setting that keeps sidecar state is on.
 static bool KeepsSidecar(void) {
-  return g_qol.continue_latest;
+  return g_qol.continue_latest || g_qol.skip_seen_messages;
+}
+
+void SmwQol_OnFileChosen(uint8 file, bool has_save) {
+  if (g_qol.skip_seen_messages)
+    SmwQolMessages_OnFileChosen(file, has_save);
+}
+
+void SmwQol_OnErase(uint8 file) {
+  if (!KeepsSidecar() || file >= kQolFiles)
+    return;
+  SmwQolMessages_OnErase(file);
+  if (g_qol_save.last_file == file)
+    g_qol_save.last_file = -1;
+  SmwQol_WriteSidecar();
 }
 
 void SmwQol_OnSave(uint8 file) {

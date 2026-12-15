@@ -61,6 +61,13 @@ static void TestFeatures(void) {
   Qol_SetKey("Continue", "On");  // the ini says On ...
   Qol_ApplyFlags();
   CHECK(!g_qol.continue_latest);  // ... the flag wins
+  CHECK(Qol_SetKey("SkipIntro", "On") && g_qol.skip_intro);
+  CHECK(Qol_SetKey("SkipSeenMessages", "On") && g_qol.skip_seen_messages);
+  char *a3[] = { "--skip-seen-messages", "off", "--skip-intro" };
+  CHECK(Qol_TakeFlag(3, a3, msg, sizeof(msg)) == 2);
+  CHECK(Qol_TakeFlag(1, a3 + 2, msg, sizeof(msg)) == 1);
+  Qol_ApplyFlags();
+  CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
 }
 
 int main(void) {

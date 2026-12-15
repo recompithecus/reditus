@@ -35,9 +35,13 @@ typedef struct QolKey {
 } QolKey;
 
 static bool SetContinue(const char *v) { return SetBool(&g_qol.continue_latest, v); }
+static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); }
+static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
 
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
+  { "SkipIntro", "skip-intro", true, SetSkipIntro },
+  { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };
