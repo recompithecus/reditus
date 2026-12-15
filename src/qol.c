@@ -34,7 +34,10 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetContinue(const char *v) { return SetBool(&g_qol.continue_latest, v); }
+
 static const QolKey kQolKeys[] = {
+  { "Continue", "continue", true, SetContinue },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

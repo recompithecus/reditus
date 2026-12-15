@@ -17,7 +17,7 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool continue_latest;  // Continue: start in the newest save
 } QolConfig;
 
 extern QolConfig g_qol;

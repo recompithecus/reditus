@@ -24,6 +24,8 @@ bool SmwQol_WantMineOnly(void);
 // Frame hooks (common_rtl.c). BeforeFrame runs between frames, outside replays.
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
+// Game hooks (C side).
+void SmwQol_OnSave(uint8 file);  // SaveGame wrote this file to SRAM
 
 // --- shared between the smw_qol*.c files ---
 
@@ -31,5 +33,10 @@ extern QolSave g_qol_save;
 void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
+
+// Continue (smw_qol_continue.c).
+void SmwQolContinue_BeforeFrame(void);
+void SmwQolContinue_AfterFrame(void);
+int SmwQolContinue_NewestFile(void);
 
 #endif  // SMW_SMW_QOL_H_

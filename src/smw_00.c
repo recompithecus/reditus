@@ -2,6 +2,7 @@
 #include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -1737,6 +1738,7 @@ void SaveGame() {  // 009bc9
   }
   RtlWriteSram();
   SmwCollect_OnSave(misc_current_save_file);
+  SmwQol_OnSave(misc_current_save_file);
 }
 
 void CloseOwPrompt() {  // 009c13
@@ -1824,28 +1826,35 @@ void GameMode08_FileSelect() {  // 009cd1
     misc_which_file_to_erase = 0;
     BufferFileSelectText_Entry3(0, 0);
   } else {
-    misc_current_save_file = v0;
-    PairU16 v1 = BufferFileSelectText_009DB5(v0);
-    SmwCollect_OnFileChosen(v0, v1.first != 0xffff);
-    uint16 first = v1.first;
-    uint16 second = v1.second;
-    if (first != 0xffff) {
-      uint16 v6 = first;
-      misc_intro_level_flag = 0;
-      uint8 r0 = -113;
-      do {
-        g_sram[second++] = g_sram[first++];
-        --r0;
-      } while (r0);
-      uint16 v4 = v6;
-      for (uint16 i = 0; i < 0x8D; ++i)
-        ow_save_buffer[i] = g_sram[v4++];
-
-      RtlWriteSram();
-    }
+    GameMode08_FileSelect_LoadFile(v0);
     ++misc_game_mode;
     GameMode08_FileSelect_SetStripeImage(0x12);
   }
+}
+
+// The chosen file into the save buffer (also the Continue enhancement's load path).
+// Returns false when the file holds no save.
+bool GameMode08_FileSelect_LoadFile(uint8 v0) {
+  misc_current_save_file = v0;
+  PairU16 v1 = BufferFileSelectText_009DB5(v0);
+  SmwCollect_OnFileChosen(v0, v1.first != 0xffff);
+  uint16 first = v1.first;
+  uint16 second = v1.second;
+  if (first == 0xffff)
+    return false;
+  uint16 v6 = first;
+  misc_intro_level_flag = 0;
+  uint8 r0 = -113;
+  do {
+    g_sram[second++] = g_sram[first++];
+    --r0;
+  } while (r0);
+  uint16 v4 = v6;
+  for (uint16 i = 0; i < 0x8D; ++i)
+    ow_save_buffer[i] = g_sram[v4++];
+
+  RtlWriteSram();
+  return true;
 }
 
 void GameMode08_FileSelect_SetStripeImage(uint8 j) {  // 009d29

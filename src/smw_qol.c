@@ -75,7 +75,23 @@ bool SmwQol_WantMineOnly(void) {
 }
 
 void SmwQol_BeforeFrame(void) {
+  if (g_qol.continue_latest)
+    SmwQolContinue_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {
+  if (g_qol.continue_latest)
+    SmwQolContinue_AfterFrame();
+}
+
+// True when any [Enhancements] setting that keeps sidecar state is on.
+static bool KeepsSidecar(void) {
+  return g_qol.continue_latest;
+}
+
+void SmwQol_OnSave(uint8 file) {
+  if (file >= kQolFiles || !KeepsSidecar())
+    return;
+  g_qol_save.last_file = file;
+  SmwQol_WriteSidecar();
 }

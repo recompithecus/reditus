@@ -46,6 +46,21 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  char msg[128];
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("Continue", "On") && g_qol.continue_latest);
+  CHECK(Qol_SetKey("continue", "off") && !g_qol.continue_latest);
+  CHECK(!Qol_SetKey("Continue", "maybe"));
+  char *a1[] = { "--continue", "rom.sfc" };
+  CHECK(Qol_TakeFlag(2, a1, msg, sizeof(msg)) == 1);  // no value: On; the ROM stays
+  CHECK(!g_qol.continue_latest);                       // not before the ini is read
+  Qol_ApplyFlags();
+  CHECK(g_qol.continue_latest);
+  char *a2[] = { "--continue", "Off" };
+  CHECK(Qol_TakeFlag(2, a2, msg, sizeof(msg)) == 2);
+  Qol_SetKey("Continue", "On");  // the ini says On ...
+  Qol_ApplyFlags();
+  CHECK(!g_qol.continue_latest);  // ... the flag wins
 }
 
 int main(void) {
