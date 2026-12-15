@@ -33,6 +33,7 @@ typedef struct StepRecord {
   uint16_t h[kLines][kLayers], v[kLines][kLayers];
   int16_t obj_x[128], obj_y[128];    // 9-bit X (plus the docked HUD's move), 8-bit Y as in OAM
   uint8_t obj_big[128];
+  MotionOwners owners;
 } StepRecord;
 
 // Everything a render reads or writes: the PPUs, DMA (HDMA tables), the SNES state (IRQ
@@ -53,6 +54,7 @@ typedef struct LineShift {
 static struct {
   StepRecord rec[2];
   int cur;                           // rec[cur] = last step, rec[cur ^ 1] = the one before
+  MotionOwnerFunc *owner_func;
   int mode;                          // kRecord | kShift while a render runs
   bool line_shifted;                 // the current line's registers are shifted
   bool spoiled;                      // a step render stopped shifting part way
@@ -260,8 +262,34 @@ static void LineHook(Ppu *ppu, int line, bool after) {
   g_mp.line_shifted = true;
 }
 
-// Sprites: blend each OAM entry's position between the two steps, by entry. An entry
-// that is hidden in either step, changed size, or jumped too far draws where it is now.
+// How far an OAM entry moved on the canvas between the two steps. False: draw it where
+// it is now (hidden, spawned, its slot reused, changed size).
+static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, int *dx, int *dy) {
+  if (cur->obj_y[e] == 0xf0)
+    return false;
+  int o = cur->owners.of_entry[e];
+  if (o >= 0) {
+    // An owned entry moves with its owner: level motion against the camera.
+    const MotionOwner *a = &cur->owners.owner[o];
+    for (int i = 0; i < prev->owners.count; i++) {
+      const MotionOwner *b = &prev->owners.owner[i];
+      if (b->id != a->id)
+        continue;
+      *dx = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x;
+      *dy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y);
+      return true;
+    }
+    return false;
+  }
+  if (prev->owners.of_entry[e] >= 0 || prev->obj_y[e] == 0xf0 || cur->obj_big[e] != prev->obj_big[e])
+    return false;
+  *dx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
+  *dy = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
+  return true;
+}
+
+// Sprites: blend each OAM entry's position between the two steps (EntryMotion). An entry
+// that jumped too far draws where it is now.
 static void ShiftSprites(Ppu *ppu) {
   const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
   double back = 1.0 - g_mp.alpha;
@@ -270,10 +298,9 @@ static void ShiftSprites(Ppu *ppu) {
   g_mp.oam_shifted = true;
   for (int e = 0; e < 128; e++) {
     g_mp.obj_sx[e] = g_mp.obj_sy[e] = 0;
-    if (cur->obj_y[e] == 0xf0 || prev->obj_y[e] == 0xf0 || cur->obj_big[e] != prev->obj_big[e])
+    int dx, dy;
+    if (!EntryMotion(cur, prev, e, &dx, &dy))
       continue;
-    int dx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
-    int dy = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
     if (abs(dx) > kMotionMaxJump || abs(dy) > kMotionMaxJump || (dx == 0 && dy == 0))
       continue;
     double ox = -back * dx, oy = -back * dy;
@@ -359,6 +386,10 @@ void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift)
   r->have_origin = false;
   r->picture_w = picture_w;
   r->picture_h = picture_h;
+  r->owners.count = 0;
+  memset(r->owners.of_entry, -1, sizeof(r->owners.of_entry));
+  if (g_mp.owner_func)
+    g_mp.owner_func(&r->owners);
   SaveState(&g_mp.pre);
   g_mp.mode = kRecord;
   g_mp.spoiled = false;
@@ -459,6 +490,10 @@ int MotionPpu_EndInBetween(const MotionGroup **groups) {
   LoadState(&g_mp.post);
   *groups = g_mp.groups;
   return g_mp.group_count;
+}
+
+void MotionPpu_SetOwnerFunc(MotionOwnerFunc *func) {
+  g_mp.owner_func = func;
 }
 
 const int *MotionPpu_Debug(void) {

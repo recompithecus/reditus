@@ -28,6 +28,7 @@
 #include "smw_screen_shape.h"
 #include "motion_interp.h"
 #include "motion_ppu.h"
+#include "smw_motion.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -616,8 +617,10 @@ int main(int argc, char** argv) {
   }
 
   Snes *snes = SnesInit(kRom, kRom_SIZE);
-  if (snes && g_rtl_game_info->game_id == kGameID_SMW)
+  if (snes && g_rtl_game_info->game_id == kGameID_SMW) {
     g_rtl_want_mine_only = &SmwScreenShape_WantMineOnly;
+    MotionPpu_SetOwnerFunc(&SmwMotion_Owners);
+  }
   if (snes == NULL) {
 error_reading:;
 #ifdef __SWITCH__
