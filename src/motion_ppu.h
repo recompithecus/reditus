@@ -23,10 +23,9 @@ enum {
   kMotionMaxJump = 24,     // game pixels per step; a larger change snaps (room, pipe, wrap)
 };
 
-// Who drew each OAM entry (game-specific data, MotionPpu_SetOwnerFunc). An entry with an
-// owner moves by its own OAM motion while it holds the same tile under the same owner,
-// else by the owner's level motion against the camera (a sprite drawn into other OAM slots
-// or another animation frame). An owner missing from the previous step
+// Who drew each OAM entry (game-specific data, MotionPpu_SetOwnerFunc). All entries of an
+// owner move together, by the owner's level motion against the camera, so the object stays
+// whole between steps (its animation changes at the step). An owner missing from the previous step
 // (spawned, or its slot reused) draws where it is now. Entries without an owner are
 // matched by OAM slot.
 enum { kMotionMaxOwners = 24 };
