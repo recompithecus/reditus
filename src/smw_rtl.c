@@ -119,6 +119,7 @@ void SmwDrawPpuFrame(void) {
       irq_line = trigger > c ? trigger : INT_MIN;
     }
   }
+  SmwScreenShape_EndFrame(g_ppu);
 }
 
 void SmwRunOneFrameOfGame(void) {

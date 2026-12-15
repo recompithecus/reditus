@@ -24,8 +24,10 @@ enum {
 };
 
 // Who drew each OAM entry (game-specific data, MotionPpu_SetOwnerFunc). All entries of an
-// owner move together, by the owner's level motion against the camera, so the object stays
-// whole between steps (its animation changes at the step). An owner missing from the previous step
+// owner move together, by the owner's motion on screen, so the object stays whole between
+// steps (its animation changes at the step). An owner with an id (in `owner`) must be in
+// both steps with that id, or its tiles draw where they are now (spawned, slot reused). An
+// owner with only a position (has_pos) moves by its position change on the same entry. An owner missing from the previous step
 // (spawned, or its slot reused) draws where it is now. Entries without an owner are
 // matched by OAM slot.
 enum { kMotionMaxOwners = 24 };
@@ -36,7 +38,9 @@ typedef struct MotionOwner {
 typedef struct MotionOwners {
   int count;
   MotionOwner owner[kMotionMaxOwners];
-  int8_t of_entry[128];  // owner index per OAM entry, -1 = none
+  int8_t of_entry[128];  // owner with an id per OAM entry, -1 = none
+  bool has_pos[128];     // the entry has an owner position (pos_x, pos_y)
+  int16_t pos_x[128], pos_y[128];  // the owner's position on screen (camera-relative)
   int16_t cam_x, cam_y;  // camera (the layer sprites are placed against)
 } MotionOwners;
 typedef void MotionOwnerFunc(MotionOwners *out, const uint16_t *oam, const uint8_t *high_oam);

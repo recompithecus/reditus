@@ -279,9 +279,17 @@ static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, in
   int rx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
   int ry = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
   int o = cur->owners.of_entry[e];
+  if (o < 0 && cur->owners.has_pos[e]) {
+    // An owner without an id: its position change, if this entry had an owner before.
+    if (!prev->owners.has_pos[e] || prev->owners.of_entry[e] >= 0)
+      return false;
+    *dx = (int16_t)(cur->owners.pos_x[e] - prev->owners.pos_x[e]) + g_mp.slide_x;
+    *dy = (int16_t)(cur->owners.pos_y[e] - prev->owners.pos_y[e]);
+    return true;
+  }
   if (o < 0) {
     // No owner: by OAM slot, and never against a slot an owner had.
-    if (!raw || prev->owners.of_entry[e] >= 0)
+    if (!raw || prev->owners.has_pos[e])
       return false;
     *dx = rx, *dy = ry;
     return true;
@@ -400,6 +408,7 @@ void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift)
   r->picture_h = picture_h;
   r->owners.count = 0;
   memset(r->owners.of_entry, -1, sizeof(r->owners.of_entry));
+  memset(r->owners.has_pos, 0, sizeof(r->owners.has_pos));
   if (g_mp.owner_func)
     g_mp.owner_func(&r->owners, g_ppu->oam, g_ppu->highOam);
   SaveState(&g_mp.pre);

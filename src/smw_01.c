@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -783,7 +784,9 @@ void ProcessNormalSprites() {  // 01808c
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
+    OamOwner_Begin();
     ProcessNormalSprites_HandleSprite(i);
+    OamOwner_EndAt(GetSprXPos(i), GetSprYPos(i));
   }
   if (flag_run_cluster_sprites)
     ProcessClusterSprites();
@@ -8553,6 +8556,8 @@ void Spr02C_YoshiEgg_01F7C8(uint8 k) {  // 01f7c8
 LABEL_8:
         mextspr_spriteid[j] = 3;
         mextspr_xpos_lo[j] = kSpr02C_YoshiEgg_EggShellInitialXPosLo[v1] + r0;
+        // Screen shape: the X high byte for the margins (upstream sets only Y's).
+        SmwMarginSetHi(&mextspr_xpos_hi[j], mextspr_xpos_lo[j], GetSprXPos(k));
         mextspr_ypos_lo[j] = kSpr02C_YoshiEgg_EggShellInitialYPosLo[v1] + r2w;
         mextspr_ypos_hi[j] = r2w >> 8;
         mextspr_yspeed[j] = kSpr02C_YoshiEgg_EggShellInitialYSpeed[v1];
