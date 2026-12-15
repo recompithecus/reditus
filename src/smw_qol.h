@@ -25,8 +25,8 @@ bool SmwQol_WantMineOnly(void);
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
 // Draws the enhancements' overlays over the finished frame (canvas: the picture's top-left
-// pixel, cw x ch).
-void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch);
+// pixel, cw x ch; (view_x, view_y): the native view's corner in it).
+void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);
 // Game hooks (C side).
 bool SmwQol_SaveEveryExit(void);  // OwProcess02_HandleLevelBeaten: treat this exit as a save tile
 

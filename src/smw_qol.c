@@ -84,7 +84,7 @@ void SmwQol_AfterFrame(bool is_replay) {
   SmwQolToast_Tick();
 }
 
-void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch) {
+void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
   Canvas c = { canvas, pitch, cw, ch };
   SmwQolToast_Draw(ppu, &c);
 }
