@@ -4,6 +4,10 @@
 #include "util.h"
 #include "config.h"
 #include "snes/snes.h"
+#include <SDL.h>
+
+// Ticks the last RtlRunFrame spent in the game itself (the rest is input and APU queue).
+uint64 g_perf_game_ticks;
 
 struct StateRecorder;
 
@@ -447,7 +451,9 @@ bool RtlRunFrame(uint32 inputs) {
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 
+  uint64 perf_t0 = SDL_GetPerformanceCounter();
   RtlRunFrameCompare();
+  g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
 
   snes_frame_counter++;
 

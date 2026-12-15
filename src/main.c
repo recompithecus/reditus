@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "frame_pacer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -232,6 +233,12 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 // SMW_FRAME_LOG=FILE: one line per frame with the time each step took, for pacing work.
 // Columns: frame, ms since start, frame interval, game update, PPU render + copy, present,
 // sleep (all ms).
+extern uint64 g_perf_game_ticks;
+static SDL_threadID g_main_thread_id;
+static uint64 PacerNow(void *ctx) { return SDL_GetPerformanceCounter(); }
+static void PacerSleepMs(void *ctx, uint32_t ms) { SDL_Delay(ms); }
+static void PacerYield(void *ctx) { SDL_Delay(0); }
+
 static FILE *g_frame_log;
 static uint64 g_frame_log_t0, g_frame_log_prev;
 static double g_frame_log_render_ms, g_frame_log_present_ms;
@@ -282,8 +289,16 @@ static int g_frames_per_block;
 static uint8 g_audio_channels;
 static SDL_AudioDeviceID g_audio_device;
 
+// Ticks the main thread waited for the audio thread's lock this frame (frame log).
+static uint64 g_apu_lock_wait_ticks;
+
 void RtlApuLock(void) {
+  if (SDL_TryLockMutex(g_audio_mutex) == 0)
+    return;
+  uint64 t = SDL_GetPerformanceCounter();
   SDL_LockMutex(g_audio_mutex);
+  if (SDL_ThreadID() == g_main_thread_id)
+    g_apu_lock_wait_ticks += SDL_GetPerformanceCounter() - t;
 }
 
 void RtlApuUnlock(void) {
@@ -556,8 +571,9 @@ error_reading:;
     g_frame_log_t0 = g_frame_log_prev = SDL_GetPerformanceCounter();
   }
   bool running = true;
-  uint32 lastTick = SDL_GetTicks();
-  uint32 curTick = 0;
+  g_main_thread_id = SDL_ThreadID();
+  FramePacer pacer;
+  FramePacer_Init(&pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() }, 60);
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
@@ -625,6 +641,7 @@ error_reading:;
 
     if (g_paused) {
       SDL_Delay(16);
+      FramePacer_Reset(&pacer);
       continue;
     }
 
@@ -636,6 +653,7 @@ error_reading:;
     uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
     uint64 frame_log_start = SDL_GetPerformanceCounter();
     g_frame_log_render_ms = g_frame_log_present_ms = 0;
+    g_apu_lock_wait_ticks = 0;
     uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
     double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
     double frame_log_sleep_ms = 0;
@@ -659,31 +677,19 @@ error_reading:;
     }
 
     // if vsync isn't working, delay manually
-    curTick = SDL_GetTicks();
-
-    if (!g_snes->disableRender && !g_config.disable_frame_delay) {
-      static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
-      lastTick += delays[frameCtr % 3];
-
-      if (lastTick > curTick) {
-        uint32 delta = lastTick - curTick;
-        if (delta > 500) {
-          lastTick = curTick - 500;
-          delta = 500;
-        }
-        //        printf("Sleeping %d\n", delta);
-        uint64 frame_log_sleep = SDL_GetPerformanceCounter();
-        SDL_Delay(delta);
-        frame_log_sleep_ms = FrameLogMs(frame_log_sleep, SDL_GetPerformanceCounter());
-      } else if (curTick - lastTick > 500) {
-        lastTick = curTick;
-      }
-    }
+    // 60 fps on the high-resolution counter (upstream slept 17, 17, 16 whole ms on
+    // SDL_GetTicks, which gave +-1 ms of frame-to-frame jitter).
+    if (!g_snes->disableRender && !g_config.disable_frame_delay)
+      frame_log_sleep_ms = FrameLogMs(0, FramePacer_Wait(&pacer));
+    else
+      FramePacer_Reset(&pacer);
     if (g_frame_log) {
       uint64 now = SDL_GetPerformanceCounter();
-      fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f\n", frameCtr, FrameLogMs(g_frame_log_t0, frame_log_start),
+      // Extra columns: game part of the update, main-thread wait for the audio lock (ms),
+      // and the game mode byte (SMW: $0100).
+      fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x\n", frameCtr, FrameLogMs(g_frame_log_t0, frame_log_start),
               FrameLogMs(g_frame_log_prev, now), frame_log_update_ms, g_frame_log_render_ms, g_frame_log_present_ms,
-              frame_log_sleep_ms);
+              frame_log_sleep_ms, FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100]);
       g_frame_log_prev = now;
     }
   }
