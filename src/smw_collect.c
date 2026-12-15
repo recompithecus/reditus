@@ -154,55 +154,97 @@ static void PatchWord(uint32 addr, uint16 v) {
   RtlRecordPatchByte(&g_ram[addr], 2);
 }
 
-// Test aid, off unless set: SMW_TEST_COIN_TOUCH=D-N-E/D-N-E/... gives one step per
-// room load, in order. D frames after the load it moves the player onto the room's next
-// untaken coin, N times 30 frames apart, so the game's own block code takes it. Then E:
-// 0 nothing, 1 drop him below the level (the game's own death), 2 stand him on the room's
-// first enterable pipe (Map16 0x137) for 4 s for a route to press Down, 3 end the level
-// as the goal does. The writes go into the replay log like the coin patches.
-static int g_room_loads;
+// Test aid, off unless set: SMW_TEST_COIN_TOUCH=D-N-E/D-N-E/... gives one step per room
+// (each load, or the room found after a snapshot load), in order. D frames into the room
+// it moves the player to the room's next untaken coin, N coins one after another, so the
+// game's own block code takes each. He glides there at 8 px a frame and the camera
+// follows as in play, so the game streams the tilemap columns it passes (a jump of
+// hundreds of pixels in one frame skips that streaming and leaves stale columns in VRAM;
+// SMW_TEST_COIN_JUMP=1 keeps such a jump, to reproduce it). Then E: 0 nothing, 1 drop him
+// below the level (the game's own death), 2 stand him on the room's first enterable pipe
+// (Map16 0x137) for 4 s for a route to press Down, 3 end the level as the goal does.
+// The writes go into the replay log like the coin patches.
+static int g_room_steps;   // rooms the aid has seen (loads and snapshot matches)
+static int g_aid_taken, g_aid_done_frame;
+
+static void AidPlace(int x, int y) {
+  PatchWord(0x94, (uint16)x);
+  PatchWord(0x96, (uint16)y);
+  g_ram[0x7b] = g_ram[0x7d] = 0;
+  RtlRecordPatchByte(&g_ram[0x7b], 1);
+  RtlRecordPatchByte(&g_ram[0x7d], 1);
+}
+
+static int AidNextCoin(void) {
+  for (int i = 0; i < g_collect_room.count; i++)
+    if (g_collect_room.state[i] == kRoomCoin_Present && g_ram[g_collect_room.addr[i]] == kTileCoinTop)
+      return i;
+  return -1;
+}
+
+static void AidMoveToCoin(int i) {
+  int tx = g_collect_room.x[i], ty = g_collect_room.y[i] - 8;
+  static int jump = -1;
+  if (jump < 0)
+    jump = getenv("SMW_TEST_COIN_JUMP") != NULL;
+  int dx = tx - (int)player_xpos;
+  if (!jump)
+    dx = dx > 8 ? 8 : dx < -8 ? -8 : dx;
+  AidPlace(player_xpos + dx, ty);
+}
 
 static void TestTouchCoins(void) {
   const char *e = getenv("SMW_TEST_COIN_TOUCH");
-  if (!e || !g_collect_room.known || misc_game_mode != 0x14 || g_room_loads < 1)
+  if (!e || !g_collect_room.known || misc_game_mode != 0x14 || g_room_steps < 1)
     return;
-  for (int i = 1; i < g_room_loads && e; i++)
+  for (int i = 1; i < g_room_steps && e; i++)
     e = (e = strchr(e, '/')) ? e + 1 : NULL;
   int delay, count, end = 0;
   if (!e || sscanf(e, "%d-%d-%d", &delay, &count, &end) < 2)
     return;
   int k = g_frames_in_room - delay;
-  if (k >= 0 && k % 30 == 0 && k / 30 < count) {
-    for (int i = 0; i < g_collect_room.count; i++) {
-      if (g_collect_room.state[i] == kRoomCoin_Present && g_ram[g_collect_room.addr[i]] == kTileCoinTop) {
-        PatchWord(0x94, (uint16)(g_collect_room.x[i]));
-        PatchWord(0x96, (uint16)(g_collect_room.y[i] - 8));
-        g_ram[0x7b] = g_ram[0x7d] = 0;
-        RtlRecordPatchByte(&g_ram[0x7b], 1);
-        RtlRecordPatchByte(&g_ram[0x7d], 1);
-        fprintf(stderr, "collect: test touch coin %04X at f=%d\n", g_collect_room.addr[i], snes_frame_counter);
-        break;
-      }
+  if (k < 0)
+    return;
+  if (k == 0)
+    g_aid_taken = 0, g_aid_done_frame = count ? -1 : 0;
+  if (g_aid_taken < count) {
+    int i = AidNextCoin();
+    if (i < 0) {
+      g_aid_taken = count;
+      g_aid_done_frame = k;
+    } else {
+      AidMoveToCoin(i);
     }
-  } else if (end == 1 && k == 30 * count + 60) {
+    return;
+  }
+  if (g_aid_done_frame < 0)
+    g_aid_done_frame = k;
+  int after = k - g_aid_done_frame;
+  if (end == 1 && after == 60) {
     PatchWord(0x96, (uint16)((g_lunar_magic ? lm_level_height : 0x1b0) + 32));
     fprintf(stderr, "collect: test drop at f=%d\n", snes_frame_counter);
-  } else if (end == 3 && k == 30 * count + 60) {
+  } else if (end == 3 && after == 60) {
     g_ram[0x1493] = 0xff;  // timer_end_level, as SMW_TEST_GOAL_AT does
     g_ram[0x0dda] = 0xff;  // misc_music_register_backup
     RtlRecordPatchByte(&g_ram[0x1493], 1);
     RtlRecordPatchByte(&g_ram[0x0dda], 1);
     fprintf(stderr, "collect: test goal at f=%d\n", snes_frame_counter);
-  } else if (end == 2 && k >= 30 * count + 30 && k < 30 * count + 270) {
+  } else if (end == 2 && after >= 30) {
+    // Glide to the pipe, then hold him on it for 4 s.
+    static int arrived;
+    if (after == 30)
+      arrived = -1;
+    if (arrived >= 0 && after >= arrived + 240)
+      return;
     for (uint32 a = 0xc800; a < 0x10000; a++) {
       int x, y;
       if (g_ram[a] == 0x37 && g_ram[0x10000 + a] == 1 && SmwCollect_AddrToPos((uint16)a, &x, &y)) {
-        PatchWord(0x94, (uint16)(x + 8));
-        PatchWord(0x96, (uint16)(y - 32));
-        g_ram[0x7b] = 0;
-        RtlRecordPatchByte(&g_ram[0x7b], 1);
-        if (k == 30 * count + 30)
+        int dx = x + 8 - (int)player_xpos;
+        AidPlace(player_xpos + (dx > 8 ? 8 : dx < -8 ? -8 : dx), y - 32);
+        if (dx == 0 && arrived < 0) {
+          arrived = after;
           fprintf(stderr, "collect: test pipe %04X at %d,%d f=%d\n", a, x, y, snes_frame_counter);
+        }
         break;
       }
     }
@@ -334,6 +376,7 @@ static void DetectTaken(void) {
     if (r->state[i] == kRoomCoin_Removed || r->state[i] == kRoomCoin_Taken || g_ram[r->addr[i]] == kTileCoinTop)
       continue;
     r->state[i] = kRoomCoin_Taken;
+    g_aid_taken++;
     CollectCoin c = { r->translevel, r->room, r->addr[i] };
     Collect_Add(&g_collect_live, c);
     if (getenv("SMW_COLLECT_LOG"))
@@ -354,6 +397,10 @@ void SmwCollect_AfterFrame(bool is_replay) {
     g_loaded_this_frame = false;
     return;
   }
+  if (g_collect_live_file < 0 && mode >= 0x0b && misc_current_save_file < kCollectFiles) {
+    // A snapshot loaded into play (F1) skips the file select: follow the file it holds.
+    SmwCollect_OnFileChosen(misc_current_save_file, true);
+  }
   if (g_collect_live_file < 0) {
     g_loaded_this_frame = false;
     return;
@@ -362,10 +409,14 @@ void SmwCollect_AfterFrame(bool is_replay) {
   if (g_loaded_this_frame) {
     g_loaded_this_frame = false;
     g_frames_in_room = 0;
-    g_room_loads++;
+    g_room_steps++;
     OnRoomLoaded(is_replay);
   } else if (mode == 0x14 && !g_collect_room.known) {
     MatchRoom();
+    if (g_collect_room.known) {  // a snapshot load: the aid starts a step here too
+      g_frames_in_room = 0;
+      g_room_steps++;
+    }
   } else if (mode < 0x11) {
     g_collect_room.known = false;
   }
