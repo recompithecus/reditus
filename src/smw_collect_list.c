@@ -145,8 +145,17 @@ static void DrawRow(Canvas *c, Ppu *ppu, int x, int y, int t, bool cursor) {
   const CollectLevelInfo *info = &g_collect_info[t];
   CollectMarks m = SmwCollect_MarksFor(t);
   int px = x + p->name_tiles * kCollectGlyph + kCollectGap;
-  int slots = m.coins_total < kCollectPips ? m.coins_total : kCollectPips;
-  Collect_DrawPips(c, ppu, px, y, &m, slots, 15);
+  if (m.total_known) {
+    int slots = m.coins_total < kCollectPips ? m.coins_total : kCollectPips;
+    Collect_DrawPips(c, ppu, px, y, &m, slots, 15);
+  } else {
+    // Total not known for sure: the coins taken so far, then "?".
+    CollectMarks lit = m;
+    lit.coins_done = true;
+    int n = m.coins_any < kCollectPips - 1 ? m.coins_any : kCollectPips - 1;
+    Collect_DrawPips(c, ppu, px, y, &lit, n, 15);
+    Collect_DrawGlyph(c, ppu, px + n * kCollectGlyph, y, kCollectTileQuestion, g_collect_pal_text, kGlyph_Normal, 15);
+  }
   int mx = px + kCollectPips * kCollectGlyph + kCollectGap;
   DrawMark(c, ppu, mx, y, info->has_normal_exit, m.normal_done, 'E');
   DrawMark(c, ppu, mx + 8, y, info->has_secret_exit, m.secret_done, 'S');

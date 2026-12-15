@@ -23,6 +23,7 @@ enum {
   kCollectTileBlank = 0xfc,
   kCollectTileNameBase = 0x100,  // level names: 0x100 + name byte
   kCollectTileNameSpace = 0x1f,  // the name byte for a blank
+  kCollectTileQuestion = 0x13d,  // the name font's "?"
 };
 
 extern uint16 g_collect_pal_coin[4], g_collect_pal_star[4], g_collect_pal_text[4];
@@ -32,8 +33,9 @@ extern int g_collect_banner_level;  // the level the overworld banner names, or 
 void Collect_DrawGlyph(Canvas *c, struct Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright);
 void Collect_DimRect(Canvas *c, int x0, int y0, int x1, int y1, int mul);
 void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, int alpha);
-int Collect_CountWidth(int have, int total);
-int Collect_DrawCount(Canvas *c, struct Ppu *ppu, int x, int y, int have, int total, int bright);
+int Collect_CountHave(const CollectMarks *m);
+int Collect_CountWidth(const CollectMarks *m);
+int Collect_DrawCount(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMarks *m, int bright);
 void Collect_DrawPips(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMarks *m, int slots, int bright);
 
 void SmwCollect_DrawChecklist(struct Ppu *ppu, Canvas *c);

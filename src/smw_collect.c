@@ -362,6 +362,16 @@ static void MatchRoom(void) {
     return;
   SmwRoomScan scan;
   SmwCollect_ScanRoom(&scan);
+  if (getenv("SMW_COLLECT_LOG")) {
+    static int logged_frame = -100;
+    if (snes_frame_counter - logged_frame > 120) {
+      logged_frame = snes_frame_counter;
+      fprintf(stderr, "collect: f=%d room not known (level %02X), coins in RAM:", snes_frame_counter, t);
+      for (int k = 0; k < scan.coins; k++)
+        fprintf(stderr, " %04X", scan.coin_addr[k]);
+      fprintf(stderr, "\n");
+    }
+  }
   const CollectLevelInfo *info = &g_collect_info[t];
   for (int i = 0; i < info->coin_count; i++) {
     uint16 room = info->coins[i].room;

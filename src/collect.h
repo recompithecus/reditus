@@ -54,6 +54,7 @@ bool Collect_Parse(const char *text, CollectSave *out);
 // levels themselves (Collect catalog).
 typedef struct CollectLevelInfo {
   bool present;             // the level is on the overworld (has a tile)
+  bool total_known;         // every room with coins in reach is this level's alone: coin_count is its total
   uint8_t coin_count;
   CollectCoin coins[kCollectLevelCoinsMax];  // in room order, then address order
   bool has_moon;
@@ -75,6 +76,8 @@ typedef struct CollectGameFlags {
 
 typedef struct CollectMarks {
   uint8_t coins_have, coins_total;
+  bool total_known;            // coins_total is the level's real total (see CollectLevelInfo)
+  uint8_t coins_any;           // coins remembered for this level in any room (an unknown total's count)
   uint16_t coin_mask;          // bit i: catalog coin i is collected
   bool coins_done;             // all coins (also when the game's own flag says so)
   bool normal_done, secret_done;

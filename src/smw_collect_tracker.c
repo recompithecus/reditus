@@ -37,8 +37,14 @@ static size_t LevelJson(char *p, size_t cap, int t) {
   CollectMarks m = SmwCollect_MarksFor(t);
   char coins[kCollectLevelCoinsMax + 1];
   int slots = m.coins_total < 5 ? m.coins_total : 5;
-  for (int i = 0; i < slots; i++)
-    coins[i] = (m.coins_done || (m.coin_mask >> i & 1)) ? '1' : '0';
+  if (m.total_known) {
+    for (int i = 0; i < slots; i++)
+      coins[i] = (m.coins_done || (m.coin_mask >> i & 1)) ? '1' : '0';
+  } else {
+    slots = m.coins_any < 4 ? m.coins_any : 4;
+    memset(coins, '1', (size_t)slots);
+    coins[slots++] = '?';
+  }
   coins[slots] = 0;
   // Marks: 0 the level has none, 1 missing, 2 done.
   int snprintf_n = snprintf(p, cap,

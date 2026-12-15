@@ -143,6 +143,16 @@ static void TestMarks(void) {
   m = Collect_Marks(&house, 2, f, &flags);
   EXPECT(m.perfect);
 
+  // An unknown total: the count is every coin remembered for the level, in any room.
+  CollectLevelInfo shared = Level(2, false, false, false);
+  shared.total_known = false;
+  Collect_Add(f, (CollectCoin){ 0x07, 0x009, 0xcaba });  // a room another level reaches too
+  m = Collect_Marks(&shared, 7, f, &flags);
+  EXPECT(!m.total_known && m.coins_any == 1 && m.coins_have == 0);
+  info.total_known = true;
+  m = Collect_Marks(&info, 5, f, &flags);
+  EXPECT(m.total_known && m.coins_any == 4);
+
   // No file (outside a game): only the game's flags count.
   m = Collect_Marks(&info, 6, NULL, &flags);
   EXPECT(m.coins_have == 0);

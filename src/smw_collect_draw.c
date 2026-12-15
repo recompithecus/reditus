@@ -163,16 +163,27 @@ static int DrawNumber(Canvas *c, Ppu *ppu, int x, int y, int v, int bright) {
   return x;
 }
 
-int Collect_CountWidth(int have, int total) {
-  char s[24];
-  return (1 + snprintf(s, sizeof(s), "%d/%d", have, total)) * kCollectGlyph;
+// The count a level shows: coins of its known total, or every coin remembered for it.
+int Collect_CountHave(const CollectMarks *m) {
+  return m->total_known ? m->coins_have : m->coins_any;
 }
 
-// The compact count: the coin icon, then "have/total" in the status bar's digits.
-int Collect_DrawCount(Canvas *c, Ppu *ppu, int x, int y, int have, int total, int bright) {
+int Collect_CountWidth(const CollectMarks *m) {
+  char s[24];
+  int n = m->total_known ? snprintf(s, sizeof(s), "%d/%d", m->coins_have, m->coins_total)
+                         : snprintf(s, sizeof(s), "%d", m->coins_any);
+  return (1 + n) * kCollectGlyph;
+}
+
+// The compact count: the coin icon, then "have/total" in the status bar's digits, or
+// only "have" when the level's total is not known for sure.
+int Collect_DrawCount(Canvas *c, Ppu *ppu, int x, int y, const CollectMarks *m, int bright) {
   int x0 = x;
   Collect_DrawGlyph(c, ppu, x, y, kCollectTileCoin, g_collect_pal_coin, kGlyph_Normal, bright);
-  x = DrawNumber(c, ppu, x + kCollectGlyph, y, have, bright);
+  x = DrawNumber(c, ppu, x + kCollectGlyph, y, Collect_CountHave(m), bright);
+  if (!m->total_known)
+    return x - x0;
+  int total = m->coins_total;
   for (int r = 0; r < 8; r++)
     for (int i = 0; i < 8; i++)
       if (kSlash[r][i] != ' ')
@@ -200,7 +211,7 @@ static int HudLevel(Ppu *ppu) {
       misc_game_mode < 0x12 || misc_game_mode > 0x14 || SmwCollect_ChecklistOpen())
     return -1;
   int t = LevelForHud();
-  return t >= 0 && g_collect_info[t].coin_count ? t : -1;
+  return t >= 0 && (g_collect_info[t].coin_count || !g_collect_info[t].total_known) ? t : -1;
 }
 
 void SmwCollect_BeforeDraw(Ppu *ppu) {
@@ -233,7 +244,7 @@ static void DrawHud(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   // With margins the status bar sits at the top of the canvas (screen shape moves it up).
   int x = view_x + nx + shift, y = ppu->extended ? ny : view_y + ny;
   int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
-  Collect_DrawCount(c, ppu, x, y, m.coins_have, m.coins_total, bright);
+  Collect_DrawCount(c, ppu, x, y, &m, bright);
 }
 
 // A small star on each overworld level tile with everything done.

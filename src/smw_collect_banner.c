@@ -85,7 +85,8 @@ void SmwCollect_DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     return;
   CollectMarks m = SmwCollect_MarksFor(t);
   // The marks: "[coin]have/total" (coins over all visits), then the perfect star.
-  int count_w = g_config.collect_banner && m.coins_total ? Collect_CountWidth(m.coins_have, m.coins_total) : 0;
+  const CollectLevelInfo *info = &g_collect_info[t];
+  int count_w = g_config.collect_banner && (info->coin_count || !info->total_known) ? Collect_CountWidth(&m) : 0;
   bool star = g_config.collect_marks && m.perfect;
   int marks_w = count_w + (star ? (count_w ? 2 : 1) * kCollectGlyph : 0);
   int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
@@ -112,7 +113,7 @@ void SmwCollect_DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     return;
   int my = view_y + bp.marks_row * kCollectGlyph - ppu->vScroll[2] - 1;
   if (count_w)
-    Collect_DrawCount(c, ppu, bp.marks_x, my, m.coins_have, m.coins_total, bright);
+    Collect_DrawCount(c, ppu, bp.marks_x, my, &m, bright);
   if (star)
     Collect_DrawGlyph(c, ppu, bp.marks_x + marks_w - kCollectGlyph, my, kCollectTileStar, g_collect_pal_star,
                       kGlyph_Normal, bright);

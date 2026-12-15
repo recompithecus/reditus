@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "smw_collect.h"
+#include "smw_collect_draw.h"
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -156,6 +157,7 @@ typedef struct RoomInfo {
   SmwRoomScan scan;
   int exit_to[32];       // ExitDestination per screen
   bool keyhole, secret_goal;
+  bool entrance[32];     // the screen has a door or an enterable pipe (its exit can be used)
   uint8 levels;          // how many overworld levels reach it
 } RoomInfo;
 static RoomInfo *g_rooms;  // [0x200], only while the catalog is built
@@ -168,6 +170,24 @@ static void ScanSprites(RoomInfo *ri) {
       ri->keyhole = true;
     else if (p[2] == 0x7b && (p[0] & 0x0c))
       ri->secret_goal = true;
+  }
+}
+
+// Screens with a way into their screen exit: a door (Map16 0x1F small, 0x20, 0x27 and 0x28
+// P-switch doors, 0x9C in ghost houses) or an enterable pipe end (0x137-0x13A vertical,
+// 0x13F horizontal). A screen exit left in a screen without one cannot be taken.
+static void FindEntrances(RoomInfo *ri) {
+  memset(ri->entrance, 0, sizeof(ri->entrance));
+  for (uint32 a = kMap16Lo; a < kMap16End; a++) {
+    uint8 lo = g_ram[a], hi = g_ram[0x10000 + a];
+    bool door = hi == 0 && (lo == 0x1f || lo == 0x20 || lo == 0x27 || lo == 0x28 || lo == 0x9c);
+    bool pipe = hi == 1 && ((lo >= 0x37 && lo <= 0x3a) || lo == 0x3f);
+    int x, y;
+    if ((door || pipe) && SmwCollect_AddrToPos((uint16)a, &x, &y)) {
+      int screen = (misc_level_layout_flags & 1) ? y >> 8 : x >> 8;
+      if (screen >= 0 && screen < 32)
+        ri->entrance[screen] = true;
+    }
   }
 }
 
@@ -184,6 +204,7 @@ static RoomInfo *LoadRoomInfo(uint16 room, int translevel) {
   if (ri->ok) {
     SmwCollect_ScanRoom(&ri->scan);
     ScanSprites(ri);
+    FindEntrances(ri);
     for (int s = 0; s < 32; s++)
       ri->exit_to[s] = ExitDestination(misc_subscreen_exit_entrance_number_lo[s], misc_subscreen_exit_properties[s],
                                        translevel);
@@ -219,6 +240,8 @@ static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
     out->secret |= ri->keyhole || ri->secret_goal;
     for (int s = 0; s < 32; s++) {
       int d = ri->exit_to[s];
+      if (!ri->entrance[s] && getenv("SMW_COLLECT_ALL_EXITS") == NULL)
+        continue;
       if (d == -2)
         out->secret = true;
       if (d < 0 || is_main[d])
@@ -230,6 +253,21 @@ static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
         out->room[out->n++] = (uint16)d;
     }
   }
+}
+
+// The overworld's levels: the overworld's per-tile level numbers ($7E:D000, 0x800 bytes for
+// the main map and the submaps), decompressed as LoadOverworldLayer1AndEvents does. A level
+// number with no tile is not a level: its main room may serve another level as a room.
+static void ReadOverworldLevels(bool *on_map) {
+  if (!kOwLayer1AndEvents_SIZE) {
+    for (int t = 0; t < kCollectTranslevels; t++)
+      on_map[t] = true;
+    return;
+  }
+  DecompressTo(kOwLayer1AndEvents, g_ram + 0xd000);  // RAM is restored by the caller
+  for (int i = 0; i < 0x800; i++)
+    if (g_ram[0xd000 + i] && g_ram[0xd000 + i] < kCollectTranslevels)
+      on_map[g_ram[0xd000 + i]] = true;
 }
 
 // A level's coins: whole rooms in walk order, rooms of this level alone first, then rooms
@@ -249,13 +287,22 @@ static void PickCoins(int t, const LevelRooms *lr) {
       info->has_hidden_1up |= ri->scan.checkpoints;
     }
   }
+  // The total is known when every room with coins in reach is this level's alone and the
+  // list holds all of them.
+  int all = 0;
+  bool alone = true;
   for (int r = 0; r < lr->n; r++) {
     const RoomInfo *ri = &g_rooms[lr->room[r]];
-    if (ri->ok && ri->levels <= 2) {
+    if (!ri->ok)
+      continue;
+    all += ri->scan.coins;
+    alone &= ri->scan.coins == 0 || ri->levels == 1;
+    if (ri->levels <= 2) {
       info->has_moon |= ri->scan.moon;
       info->has_hidden_1up |= ri->scan.checkpoints;
     }
   }
+  info->total_known = alone && all == info->coin_count;
 }
 
 static void DumpCatalog(const LevelRooms *walks) {
@@ -263,9 +310,11 @@ static void DumpCatalog(const LevelRooms *walks) {
     CollectLevelInfo *info = &g_collect_info[t];
     uint8 name[19] = { 0 };
     SmwCollect_LevelName(t, name);
-    fprintf(stderr, "collect: level %02X event=%02X normal=%d secret=%d moon=%d 1up=%d coins=%d rooms=",
+    if (!info->present)
+      continue;
+    fprintf(stderr, "collect: level %02X event=%02X normal=%d secret=%d moon=%d 1up=%d coins=%d known=%d rooms=",
             t, info->event, info->has_normal_exit, info->has_secret_exit, info->has_moon, info->has_hidden_1up,
-            info->coin_count);
+            info->coin_count, info->total_known);
     for (int r = 0; r < walks[t].n; r++)
       fprintf(stderr, "%s%03X/%d", r ? "," : "", walks[t].room[r], g_rooms[walks[t].room[r]].levels);
     fprintf(stderr, " name=");
@@ -289,10 +338,24 @@ void SmwCollect_BuildCatalog(void) {
   uint8 l2bg = ptr_layer2_is_bg, scrbak = blocks_screen_to_place_next_object_bak;
   g_in_sandbox = true;
   memset(g_collect_info, 0, sizeof(g_collect_info));
+  bool on_map[kCollectTranslevels] = { 0 };
+  {
+    uint8 *saved = malloc(0x20000);
+    if (saved) {
+      memcpy(saved, g_ram, 0x20000);
+      ReadOverworldLevels(on_map);
+      memcpy(g_ram, saved, 0x20000);
+      free(saved);
+    }
+  }
   bool is_main[0x200] = { 0 };
   for (int t = 0; t < kCollectTranslevels; t++)
-    is_main[MainRoom(t)] = true;
+    is_main[MainRoom(t)] = on_map[t];
   for (int t = 0; t < kCollectTranslevels; t++) {
+    walks[t].n = 0;
+    walks[t].secret = false;
+    if (!on_map[t])
+      continue;  // not a level: its rooms count only where a level reaches them
     WalkLevel(t, is_main, &walks[t]);
     for (int r = 0; r < walks[t].n; r++)
       if (g_rooms[walks[t].room[r]].levels < 255)
@@ -301,7 +364,8 @@ void SmwCollect_BuildCatalog(void) {
   for (int t = 0; t < kCollectTranslevels; t++) {
     CollectLevelInfo *info = &g_collect_info[t];
     uint8 name[19];
-    info->present = SmwCollect_LevelName(t, name);
+    info->present = on_map[t] && SmwCollect_LevelName(t, name);
+    g_collect_on_map[t] |= info->present;
     info->event = kLoadLevel_DATA_05D608[t];
     // Event 0 is no exit (Yoshi's House): leaving it triggers nothing.
     info->has_normal_exit = info->event != kNoExit && info->event != 0;

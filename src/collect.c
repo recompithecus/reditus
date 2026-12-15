@@ -91,6 +91,9 @@ CollectMarks Collect_Marks(const CollectLevelInfo *info, int translevel, const C
   CollectMarks m;
   memset(&m, 0, sizeof(m));
   m.coins_total = info->coin_count;
+  m.total_known = info->total_known;
+  for (int i = 0; file && i < file->count; i++)
+    m.coins_any += file->coins[i].translevel == translevel && m.coins_any < 255;
   bool game_all5 = Collect_Bit(flags->coins5, translevel);
   for (int i = 0; i < info->coin_count; i++) {
     if (game_all5 || (file && Collect_Has(file, info->coins[i]))) {
