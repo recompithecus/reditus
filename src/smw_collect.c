@@ -476,6 +476,16 @@ void SmwCollect_AfterFrame(bool is_replay) {
   }
 }
 
+// Exits, counted as the game counts them: found is the game's own counter ($1F2E, the
+// number on the file select); the total is every exit of the overworld's levels.
+void SmwCollect_ExitTotals(int *found, int *total) {
+  *found = g_collect_live_file >= 0 ? counter_events_triggered : 0;
+  *total = 0;
+  for (int t = 0; t < kCollectTranslevels; t++)
+    if (g_collect_info[t].present)
+      *total += g_collect_info[t].has_normal_exit + g_collect_info[t].has_secret_exit;
+}
+
 CollectMarks SmwCollect_MarksFor(int t) {
   CollectGameFlags flags = {
     .events = ow_event_flags, .coins5 = flag_collected5_yoshi_coins, .moons = flag_collected_moons,

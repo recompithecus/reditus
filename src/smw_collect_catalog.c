@@ -151,6 +151,16 @@ static bool SandboxLoadRoom(uint16 room) {
   return true;
 }
 
+// Whether an overworld event changes the map: layer 2 event tiles (kLayer2EventData_Ptrs)
+// or a layer 1 tile (kChangingLayer1OverworldTiles), as the event process draws them.
+static bool EventChangesMap(int e) {
+  if (e < 0 || e >= 120)
+    return false;
+  if (kLayer2EventData_Ptrs_04E359[e + 1] != kLayer2EventData_Ptrs_04E359[e])
+    return true;
+  return e < 112 && kChangingLayer1OverworldTiles_Layer1TileLocation[e] != 0;
+}
+
 // One room as the catalog sees it.
 typedef struct RoomInfo {
   bool loaded, ok;
@@ -222,6 +232,7 @@ typedef struct LevelRooms {
   int n;
   uint16 room[kMaxRoomsPerLevel];
   bool secret;  // a keyhole, a secret goal or a secret overworld exit in reach
+  uint8 secret_why;  // bit 0 keyhole, bit 1 secret goal tape, bit 2 Lunar Magic secret exit
   bool doubt;   // a screen exit with no door or pipe found leads to a room with coins
 } LevelRooms;
 
@@ -230,6 +241,7 @@ typedef struct LevelRooms {
 static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
   out->n = 0;
   out->secret = false;
+  out->secret_why = 0;
   out->doubt = false;
   int skipped[64], nskipped = 0;
   out->room[out->n++] = (uint16)MainRoom(t);
@@ -241,6 +253,7 @@ static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
     if (!ri->ok)
       continue;
     out->secret |= ri->keyhole || ri->secret_goal;
+    out->secret_why |= (ri->keyhole ? 1 : 0) | (ri->secret_goal ? 2 : 0);
     for (int s = 0; s < 32; s++) {
       int d = ri->exit_to[s];
       if (!ri->entrance[s] && getenv("SMW_COLLECT_ALL_EXITS") == NULL) {
@@ -249,7 +262,7 @@ static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
         continue;
       }
       if (d == -2)
-        out->secret = true;
+        out->secret = true, out->secret_why |= 4;
       if (d < 0 || is_main[d])
         continue;
       bool seen = false;
@@ -338,7 +351,7 @@ static void DumpCatalog(const LevelRooms *walks) {
             info->coin_count, info->total_known);
     for (int r = 0; r < walks[t].n; r++)
       fprintf(stderr, "%s%03X/%d", r ? "," : "", walks[t].room[r], g_rooms[walks[t].room[r]].levels);
-    fprintf(stderr, " name=");
+    fprintf(stderr, " why=%d name=", walks[t].secret_why);
     for (int i = 0; i < 19; i++)
       fprintf(stderr, "%02x", name[i]);
     for (int i = 0; i < info->coin_count; i++)
@@ -388,9 +401,12 @@ void SmwCollect_BuildCatalog(void) {
     info->present = on_map[t] && SmwCollect_LevelName(t, name);
     g_collect_on_map[t] |= info->present;
     info->event = kLoadLevel_DATA_05D608[t];
-    // Event 0 is no exit (Yoshi's House): leaving it triggers nothing.
-    info->has_normal_exit = info->event != kNoExit && info->event != 0;
-    info->has_secret_exit = info->has_normal_exit && walks[t].secret;
+        // An exit is an overworld event the level's exit triggers and that changes the map
+    // (layer 2 event tiles or a layer 1 tile). Events that change nothing are no exit:
+    // Yoshi's House (event 0), the ending (Bowser's Castle) and two house exits in RTDL.
+    bool has_event = info->event != kNoExit && info->event != 0;
+    info->has_normal_exit = has_event && EventChangesMap(info->event);
+    info->has_secret_exit = has_event && walks[t].secret && EventChangesMap(info->event + 1);
     PickCoins(t, &walks[t]);
   }
   g_in_sandbox = false;
