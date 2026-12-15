@@ -229,11 +229,10 @@ static void UpdateScreenKind(void) {
   uint8 mode = misc_game_mode;
   if (mode & 1)
     return;
+  // The title and file select scene (0x06-0x0A) is a one-screen level, not a tiling: it
+  // keeps the native frame. kScreen_TitleLevel stays available for a later pass.
   g_screen_kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
-                  (mode == 0x08 || mode == 0x0A) ? kScreen_TitleLevel :
                   (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
-  if (mode == 0x06)  // the title's circle fade-in precedes 0x07 (odd), so latch it here
-    g_screen_kind = kScreen_TitleLevel;
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
