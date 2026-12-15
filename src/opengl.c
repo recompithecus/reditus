@@ -164,17 +164,11 @@ static void OpenGLRenderer_EndDraw(void) {
 
   SDL_GL_GetDrawableSize(g_window, &drawable_width, &drawable_height);
   
-  int viewport_width = drawable_width, viewport_height = drawable_height;
-
-  if (!g_config.ignore_aspect_ratio) {
-    if (viewport_width * g_draw_height < viewport_height * g_draw_width)
-      viewport_height = viewport_width * g_draw_height / g_draw_width;  // limit height
-    else
-      viewport_width = viewport_height * g_draw_width / g_draw_height;  // limit width
-  }
-
-  int viewport_x = (drawable_width - viewport_width) >> 1;
-  int viewport_y = (viewport_height - viewport_height) >> 1;
+  // The screen shape places the picture at integer scale, centred (GL's y runs up).
+  extern SDL_Rect g_present_rect;
+  int viewport_width = g_present_rect.w, viewport_height = g_present_rect.h;
+  int viewport_x = g_present_rect.x;
+  int viewport_y = drawable_height - g_present_rect.y - g_present_rect.h;
 
   glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
   if (g_draw_width == g_texture.width && g_draw_height == g_texture.height) {

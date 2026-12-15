@@ -1,0 +1,91 @@
+#ifndef SMW_COLLECT_H_
+#define SMW_COLLECT_H_
+
+// Collectibles: per-coin memory for dragon (Yoshi) coins, kept in a sidecar file beside
+// the game's own save, and the per-level completion marks derived from it. Pure: no SDL,
+// no game state. The game side (smw_collect.c) feeds it.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+  kCollectFiles = 3,          // save files A, B, C
+  kCollectMaxCoins = 1024,    // coins remembered per save file
+  kCollectSidecarVersion = 1,
+  kCollectTranslevels = 0x60, // the overworld's level numbers ($13BF): 0x00-0x5F
+  kCollectLevelCoinsMax = 16, // coins one level may hold (vanilla levels hold 5)
+};
+
+// One dragon coin's identity: the overworld level it counts for, the level (room) it
+// lies in (0x000-0x1FF, Lunar Magic numbering) and the RAM address of its top Map16
+// tile in that room ($7E:C800-$7E:FFFF). The game builds the same Map16 layout every
+// time it loads a room, so the address is stable across visits.
+typedef struct CollectCoin {
+  uint8_t translevel;
+  uint16_t room;
+  uint16_t addr;
+} CollectCoin;
+
+typedef struct CollectFile {
+  int count;
+  CollectCoin coins[kCollectMaxCoins];
+} CollectFile;
+
+typedef struct CollectSave {
+  CollectFile file[kCollectFiles];
+} CollectSave;
+
+bool Collect_Same(CollectCoin a, CollectCoin b);
+bool Collect_Has(const CollectFile *f, CollectCoin c);
+// Adds c. Returns false when it is already there or the file is full.
+bool Collect_Add(CollectFile *f, CollectCoin c);
+void Collect_Clear(CollectFile *f);
+
+// Sidecar text: a header line with the version, then "file A".."file C" sections with one
+// "coin TT RRR AAAA" line (hex) per remembered coin. Serialize returns the length written
+// (excluding the NUL), or 0 when cap is too small.
+size_t Collect_Serialize(const CollectSave *s, char *buf, size_t cap);
+// Returns false (and leaves *out cleared) when the text is not a sidecar of a version this
+// code reads. Unknown lines inside a known version are skipped.
+bool Collect_Parse(const char *text, CollectSave *out);
+
+// What the game data says one overworld level holds. Filled by the game side from the
+// levels themselves (Collect catalog).
+typedef struct CollectLevelInfo {
+  bool present;             // the level is on the overworld (has a tile)
+  uint8_t coin_count;
+  CollectCoin coins[kCollectLevelCoinsMax];  // in room order, then address order
+  bool has_moon;
+  bool has_hidden_1up;      // the four 1-up checkpoints
+  bool has_normal_exit;     // the level's exit triggers an overworld event
+  bool has_secret_exit;
+  uint8_t event;            // the normal exit's event number (secret exit: event + 1)
+} CollectLevelInfo;
+
+// The game's own per-file progress in RAM, as bit arrays indexed by overworld level or
+// event number.
+typedef struct CollectGameFlags {
+  const uint8_t *events;       // $1F02, 15 bytes
+  const uint8_t *coins5;       // $1F2F, 12 bytes: all five coins taken
+  const uint8_t *moons;        // $1FEE, 12 bytes
+  const uint8_t *hidden_1ups;  // $1F3C, 12 bytes
+  const uint8_t *tile_flags;   // $1EA2, one byte per level (bit 7: beaten)
+} CollectGameFlags;
+
+typedef struct CollectMarks {
+  uint8_t coins_have, coins_total;
+  uint16_t coin_mask;          // bit i: catalog coin i is collected
+  bool coins_done;             // all coins (also when the game's own flag says so)
+  bool normal_done, secret_done;
+  bool moon_done, hidden_1up_done;
+  bool perfect;                // everything this level has is done
+} CollectMarks;
+
+// Bit `n` of a SNES-style bit array (bit 7 of byte 0 is entry 0).
+bool Collect_Bit(const uint8_t *bits, int n);
+
+CollectMarks Collect_Marks(const CollectLevelInfo *info, int translevel, const CollectFile *file,
+                           const CollectGameFlags *flags);
+
+#endif  // SMW_COLLECT_H_

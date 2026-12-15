@@ -1,4 +1,7 @@
 #include "consts.h"
+#include "smw_oam_owner.h"
+#include "smw_screen_shape.h"
+#include "smw_collect.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -334,6 +337,8 @@ void SmwRunOneFrameOfGame_Internal() {
 }
 
 void ResetSpritesFunc(int wh) {
+  if (wh == 0)
+    OamOwner_Clear();
   for (; wh < 128; wh++)
     g_ram[0x201 + wh * 4] = 0xf0;
 }
@@ -1652,6 +1657,7 @@ void GameMode09_EraseFile() {  // 009b1a
         int8 v2 = misc_which_file_to_erase & 1;
         misc_which_file_to_erase >>= 1;
         if (v2) {
+          SmwCollect_OnErase(i);
           uint8 v6 = i;
           HIBYTE(v3) = kSaveFileLocations_Hi[i];
           LOBYTE(v3) = kSaveFileLocations_Lo[i];
@@ -1730,6 +1736,7 @@ void SaveGame() {  // 009bc9
       break;
   }
   RtlWriteSram();
+  SmwCollect_OnSave(misc_current_save_file);
 }
 
 void CloseOwPrompt() {  // 009c13
@@ -1819,6 +1826,7 @@ void GameMode08_FileSelect() {  // 009cd1
   } else {
     misc_current_save_file = v0;
     PairU16 v1 = BufferFileSelectText_009DB5(v0);
+    SmwCollect_OnFileChosen(v0, v1.first != 0xffff);
     uint16 first = v1.first;
     uint16 second = v1.second;
     if (first != 0xffff) {
@@ -2284,7 +2292,9 @@ void GameMode14_InLevel() {  // 00a1da
         mirror_current_layer1_ypos += shaking_layer1_disp_y;
       }
       UpdateStatusBarCounters();
+      OamOwner_Begin();
       PlayerDraw();
+      OamOwner_EndAt(player_xpos, player_ypos);
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();
       ProcessNormalSprites();
@@ -3844,6 +3854,7 @@ void UpdateHDMAWindowBuffer_IrisInOnPlayerEntry(uint8 a, HdmaPtrs hptr) {  // 00
 }
 
 void UpdateHDMAWindowBuffer_KeyholeEntry(HdmaPtrs hptr, uint8 r0, uint8 r1) {  // 00ca88
+  SmwScreenShape_RecordIris(hptr, r0, r1);  // the wide picture draws the same iris unclamped
   uint16 v1 = 2 * (2 * r1 - 1);
   uint16 v2 = 0;
   while (r1 >= timer_hdmawindow_scaling_factor) {
