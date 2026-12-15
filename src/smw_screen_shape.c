@@ -232,8 +232,11 @@ static void UpdateScreenKind(void) {
     return;
   // The title and file select scene (0x06-0x0A) is a one-screen level, not a tiling: it
   // keeps the native frame. kScreen_TitleLevel stays available for a later pass.
-  g_screen_kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
-                  (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
+  int kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
+             (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
+  if (kind != g_screen_kind && getenv("SMW_PROBE_SCROLL"))
+    fprintf(stderr, "screen-kind f=%d mode=%02x kind=%d\n", snes_frame_counter, mode, kind);
+  g_screen_kind = kind;
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
