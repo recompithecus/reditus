@@ -550,6 +550,13 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     ppu->boundLeft = ppu->boundTop = -30000;
     ppu->boundRight = ppu->boundBottom = 30000;
   }
+  if (getenv("SMW_PROBE_BOUNDS") && snes_frame_counter % 30 == 0)
+    fprintf(stderr, "bounds f=%d gm=%02x kind=%d lm=%d layout=%d last=%d,%d scr=%d l1=%d/%dx%d l2=%d/%dx%d pic L%d R%d T%d B%d bnd %d..%d %d..%d cam=%d,%d\n",
+            snes_frame_counter, misc_game_mode, g_screen_kind, misc_level_mode_setting, misc_level_layout_flags,
+            camera_last_screen_horiz, camera_last_screen_vert, misc_screens_in_lvl, g_layer[0].kind, g_layer[0].cols,
+            g_layer[0].rows, g_layer[1].kind, g_layer[1].cols, g_layer[1].rows, pic.left, pic.right, pic.top,
+            pic.bottom, ppu->boundLeft, ppu->boundRight, ppu->boundTop, ppu->boundBottom,
+            mirror_current_layer1_xpos, mirror_current_layer1_ypos);
   MarginSelfCheck(ppu);
   ProbeOam(ppu, &pic);
   ProbePlayerTiles(ppu);
