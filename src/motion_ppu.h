@@ -29,17 +29,32 @@ typedef struct MotionGroup {
   int16_t x0, y0, x1, y1;  // canvas bounding box [x0, x1) x [y0, y1)
 } MotionGroup;
 
-// A logic step's render starts and ends; picture_w/h is the canvas size it drew.
-void MotionPpu_BeginStep(void);
-void MotionPpu_EndStep(int picture_w, int picture_h);
+// A picture at alpha (0 = previous step, 1 = current) for `scale` window pixels per game
+// pixel. map receives a group id per canvas pixel (pitch = picture width); canvas is the
+// buffer the PPU draws into.
+typedef struct MotionShift {
+  double alpha;
+  int scale;
+  uint8_t *map;
+  const uint8_t *canvas;
+} MotionShift;
 
-// Prepares an in-between render at alpha (0 = previous step, 1 = current) for `scale`
-// window pixels per game pixel. map receives a group id per canvas pixel; canvas is the
-// buffer the PPU draws into. Returns false when this refresh must show the step picture
-// as is (MotionPpu_SnapReason says why).
-bool MotionPpu_BeginInBetween(double alpha, int scale, uint8_t *map, const uint8_t *canvas);
+// A logic step's render (the one the plain path does) starts and ends; picture_w/h is the
+// canvas size. With `shift` (the last step of a refresh) the same render also draws the
+// picture at alpha, so that refresh needs no second render. EndStep returns 1 when it did
+// (groups valid), 0 for a plain picture, -1 when it stopped part way (mode 7, mosaic or a
+// fade began down the frame): the picture then needs a plain redraw (BeginPlain).
+void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift);
+int MotionPpu_EndStep(const MotionGroup **groups, int *count);
+
+// Prepares an in-between render of the last step at shift->alpha. Returns false when this
+// refresh must show the step picture as is (MotionPpu_SnapReason says why).
+bool MotionPpu_BeginInBetween(const MotionShift *shift);
 // Restores the state after the in-between render. Returns the groups (index = id).
 int MotionPpu_EndInBetween(const MotionGroup **groups);
+// A plain redraw of the last step: the render between these two leaves no trace.
+void MotionPpu_BeginPlain(void);
+void MotionPpu_EndPlain(void);
 const char *MotionPpu_SnapReason(void);
 // Line 120, BG1, last in-between render: current H scroll, previous H, whole px, screen px.
 const int *MotionPpu_Debug(void);

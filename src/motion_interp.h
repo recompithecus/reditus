@@ -34,8 +34,8 @@ bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz, int max_w, int
 void MotionInterp_Reset(void);
 // Starts a refresh: how many logic steps to run and at which alpha to draw.
 MotionTick MotionInterp_BeginRefresh(void);
-// The buffer the frontend renders a logic step into, and its pitch.
-uint8_t *MotionInterp_StepBuffer(size_t *pitch);
+// The buffer the frontend renders a logic step into (for the picture pic), and its pitch.
+uint8_t *MotionInterp_StepBuffer(const MotionPicture *pic, size_t *pitch);
 // Call after each logic step's render into MotionInterp_StepBuffer.
 void MotionInterp_StepRendered(const MotionPicture *pic);
 // Draws this refresh's picture and presents it (blocks on vsync). render redraws the
@@ -52,6 +52,9 @@ typedef struct MotionLogInfo {
   double refresh_hz;      // measured
   int planes;             // planes drawn over the in-between base; -1 = the step picture
   const char *snap_reason;  // when planes < 0
+  // Parts of interp_ms: the in-between PPU render (with state save and restore), building
+  // the planes, and uploading and drawing them.
+  double inbetween_render_ms, planes_ms, draw_ms;
 } MotionLogInfo;
 MotionLogInfo MotionInterp_LogInfo(void);
 const MotionClock *MotionInterp_Clock(void);

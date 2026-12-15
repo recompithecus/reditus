@@ -26,8 +26,14 @@ static struct {
   uint8_t *map;                  // group id per canvas pixel (pitch = picture width)
   SDL_Texture *plane_tex[kMotionMaxGroups];
   uint32_t *plane_buf[kMotionMaxGroups];
+  MotionTick tick;               // this refresh
+  int steps_left;                // logic steps of this refresh not rendered yet
+  enum { kStepPlain, kStepShifted, kStepSpoiled } step_state;
+  MotionGroup step_groups[kMotionMaxGroups];
+  int step_group_count;
   int planes_drawn;              // last refresh: planes drawn, -1 = the step picture as is
   const char *snap_reason;       // why the last refresh drew the step picture
+  uint64_t t_render, t_planes, t_draw;  // last in-between picture: ticks per part
   // Clock and pacing.
   MotionClock clock;
   double nominal_hz;
@@ -95,17 +101,51 @@ MotionTick MotionInterp_BeginRefresh(void) {
   MotionTick tick = MotionClock_Advance(&g_mi.clock, stamp);
   if (tick.snap)
     g_mi.snaps++;
+  g_mi.tick = tick;
+  g_mi.steps_left = tick.steps;
   return tick;
 }
 
-uint8_t *MotionInterp_StepBuffer(size_t *pitch) {
+static bool CanBlend(const MotionPicture *pic, MotionTick tick) {
+  g_mi.snap_reason = !g_mi.blend ? "blend-off" : tick.snap ? "clock" :
+      pic->width > g_mi.max_w || pic->height > g_mi.max_h ? "too-big" : NULL;
+  return g_mi.snap_reason == NULL;
+}
+
+static MotionShift ShiftFor(const MotionPicture *pic, MotionTick tick) {
+  memset(g_mi.map, 0, (size_t)pic->width * pic->height);
+  return (MotionShift){ tick.alpha, pic->scale, g_mi.map, pic->canvas };
+}
+
+uint8_t *MotionInterp_StepBuffer(const MotionPicture *pic, size_t *pitch) {
   *pitch = g_mi.pitch;
-  MotionPpu_BeginStep();
+  // The last step of a refresh is drawn at this refresh's alpha in the same render.
+  bool last = --g_mi.steps_left <= 0;
+  MotionShift shift;
+  bool blend = last && CanBlend(pic, g_mi.tick);
+  if (blend)
+    shift = ShiftFor(pic, g_mi.tick);
+  MotionPpu_BeginStep(pic->width, pic->height, blend ? &shift : NULL);
   return g_mi.step_buf;
 }
 
 void MotionInterp_StepRendered(const MotionPicture *pic) {
-  MotionPpu_EndStep(pic->width, pic->height);
+  const MotionGroup *groups;
+  int r = MotionPpu_EndStep(&groups, &g_mi.step_group_count);
+  g_mi.step_state = r > 0 ? kStepShifted : r < 0 ? kStepSpoiled : kStepPlain;
+  if (r > 0)
+    memcpy(g_mi.step_groups, groups, sizeof(MotionGroup) * g_mi.step_group_count);
+  g_mi.step_dirty = true;
+}
+
+// The step picture without any shift (for a refresh that snaps after a shifted render).
+static void EnsurePlainStep(MotionRenderFunc *render) {
+  if (g_mi.step_state == kStepPlain)
+    return;
+  MotionPpu_BeginPlain();
+  render(g_mi.step_buf, g_mi.pitch);
+  MotionPpu_EndPlain();
+  g_mi.step_state = kStepPlain;
   g_mi.step_dirty = true;
 }
 
@@ -144,7 +184,7 @@ static void DrawStep(const MotionPicture *pic) {
 
 // Copies each group's pixels into its plane (opaque) inside the group's box; the rest of
 // the box is transparent.
-static void BuildPlanes(const MotionPicture *pic, const MotionGroup *groups, int n) {
+static void BuildPlanes(const MotionPicture *pic, const MotionGroup *groups, int n, const uint8_t *base) {
   int w = pic->width;
   int y0 = pic->height, y1 = 0;
   for (int g = 1; g < n; g++) {
@@ -156,7 +196,7 @@ static void BuildPlanes(const MotionPicture *pic, const MotionGroup *groups, int
   }
   for (int y = y0; y < y1; y++) {
     const uint8_t *m = g_mi.map + (size_t)y * w;
-    const uint32_t *src = (const uint32_t *)(g_mi.base_buf + (size_t)y * g_mi.pitch);
+    const uint32_t *src = (const uint32_t *)(base + (size_t)y * g_mi.pitch);
     for (int x = 0; x < w; x++) {
       if (m[x])
         g_mi.plane_buf[m[x]][(size_t)y * g_mi.max_w + x] = src[x] | 0xff000000;
@@ -166,10 +206,13 @@ static void BuildPlanes(const MotionPicture *pic, const MotionGroup *groups, int
 
 // The in-between picture: the base unshifted (it fills the sub-pixel gaps), then each
 // group's plane at its screen shift, lowest priority first.
-static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int n) {
+static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int n, const uint8_t *base) {
   SDL_Rect src = { 0, 0, pic->width, pic->height };
-  SDL_UpdateTexture(g_mi.base_tex, &src, g_mi.base_buf, (int)g_mi.pitch);
-  BuildPlanes(pic, groups, n);
+  uint64_t t0 = SDL_GetPerformanceCounter();
+  BuildPlanes(pic, groups, n, base);
+  uint64_t t1 = SDL_GetPerformanceCounter();
+  g_mi.t_planes = t1 - t0;
+  SDL_UpdateTexture(g_mi.base_tex, &src, base, (int)g_mi.pitch);
   SDL_RenderSetClipRect(g_mi.renderer, &pic->dst);
   SDL_RenderCopy(g_mi.renderer, g_mi.base_tex, &src, &pic->dst);
   int order[kMotionMaxGroups], count = 0;
@@ -193,23 +236,24 @@ static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int
   }
   SDL_RenderSetClipRect(g_mi.renderer, NULL);
   g_mi.planes_drawn = count;
+  g_mi.t_draw = SDL_GetPerformanceCounter() - t1;
 }
 
 // Draws the picture at alpha between the last two steps; false when it must snap.
 static bool DrawInBetween(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render) {
-  g_mi.snap_reason = !g_mi.blend ? "blend-off" : tick.snap ? "clock" :
-      pic->width > g_mi.max_w || pic->height > g_mi.max_h ? "too-big" : NULL;
-  if (g_mi.snap_reason)
+  if (!CanBlend(pic, tick))
     return false;
-  memset(g_mi.map, 0, (size_t)pic->width * pic->height);
-  if (!MotionPpu_BeginInBetween(tick.alpha, pic->scale, g_mi.map, pic->canvas)) {
+  uint64_t t0 = SDL_GetPerformanceCounter();
+  MotionShift shift = ShiftFor(pic, tick);
+  if (!MotionPpu_BeginInBetween(&shift)) {
     g_mi.snap_reason = MotionPpu_SnapReason();
     return false;
   }
   render(g_mi.base_buf, g_mi.pitch);
   const MotionGroup *groups;
   int n = MotionPpu_EndInBetween(&groups);
-  DrawLayered(pic, groups, n);
+  g_mi.t_render = SDL_GetPerformanceCounter() - t0;
+  DrawLayered(pic, groups, n, g_mi.base_buf);
   return true;
 }
 
@@ -230,8 +274,15 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
   SDL_SetRenderDrawColor(g_mi.renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_mi.renderer);
   g_mi.planes_drawn = -1;
-  if (!DrawInBetween(pic, tick, render))
+  g_mi.t_render = g_mi.t_planes = g_mi.t_draw = 0;
+  if (tick.steps > 0 && g_mi.step_state == kStepShifted) {
+    // This refresh's step render was drawn at alpha already.
+    g_mi.snap_reason = NULL;
+    DrawLayered(pic, g_mi.step_groups, g_mi.step_group_count, g_mi.step_buf);
+  } else if (!DrawInBetween(pic, tick, render)) {
+    EnsurePlainStep(render);
     DrawStep(pic);
+  }
   if (g_mi.stamp)
     DrawStamp(pic);
   uint64_t t1 = SDL_GetPerformanceCounter();
@@ -250,6 +301,9 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
     .refresh_hz = MotionClock_RefreshHz(&g_mi.clock),
     .planes = g_mi.planes_drawn,
     .snap_reason = g_mi.planes_drawn < 0 ? g_mi.snap_reason : NULL,
+    .inbetween_render_ms = TicksToMs(g_mi.t_render),
+    .planes_ms = TicksToMs(g_mi.t_planes),
+    .draw_ms = TicksToMs(g_mi.t_draw),
   };
 }
 

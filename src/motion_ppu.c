@@ -53,8 +53,13 @@ typedef struct LineShift {
 static struct {
   StepRecord rec[2];
   int cur;                           // rec[cur] = last step, rec[cur ^ 1] = the one before
-  enum { kIdle, kRecording, kInBetween } mode;
-  // In-between render state.
+  int mode;                          // kRecord | kShift while a render runs
+  bool line_shifted;                 // the current line's registers are shifted
+  bool spoiled;                      // a step render stopped shifting part way
+  bool oam_shifted;
+  uint16_t oam_saved[0x100];
+  uint8_t high_oam_saved[0x20];
+  // Shift state.
   double alpha;
   int scale;
   uint8_t *map;
@@ -73,6 +78,11 @@ static struct {
   RenderState pre, post;
 } g_mp;
 
+enum {
+  kRecord = 1,  // a logic step's render: record the lines and OAM
+  kShift = 2,   // draw at alpha: shift layers and sprites, map pixels to groups
+};
+
 static int Wrap(int d, int period) {
   d &= period - 1;
   return d >= period / 2 ? d - period : d;
@@ -85,6 +95,7 @@ static int Round(double v) {
 // ---- Recording (a logic step's render) ----
 
 static void RecordOam(StepRecord *r, const Ppu *ppu);
+static void StartSprites(Ppu *ppu);
 
 static void RecordLine(Ppu *ppu, int line) {
   int i = line + kLineBase;
@@ -97,6 +108,8 @@ static void RecordLine(Ppu *ppu, int line) {
     r->origin = (intptr_t)ppu->renderBuffer + (intptr_t)ppu->extraLeftRight * 4;
     r->pitch = ppu->renderPitch;
     RecordOam(r, ppu);
+    if (g_mp.mode & kShift)
+      StartSprites(ppu);
   }
   r->seen[i] = true;
   r->bgmode[i] = ppu->bgmode & 7;
@@ -227,15 +240,24 @@ static void MapLine(Ppu *ppu, int line) {
 }
 
 static void LineHook(Ppu *ppu, int line, bool after) {
-  if (g_mp.mode == kRecording) {
-    if (!after)
-      RecordLine(ppu, line);
-  } else if (g_mp.mode == kInBetween) {
-    if (!after)
-      ShiftLine(ppu, line);
-    else
+  if (after) {
+    if (g_mp.line_shifted)
       MapLine(ppu, line);
+    g_mp.line_shifted = false;
+    return;
   }
+  if (g_mp.mode & kRecord)
+    RecordLine(ppu, line);
+  if (!(g_mp.mode & kShift))
+    return;
+  if ((g_mp.mode & kRecord) && g_mp.rec[g_mp.cur].unsafe) {
+    // Mode 7, mosaic or a fade began part way down: the lines above are already shifted.
+    g_mp.spoiled = true;
+    g_mp.mode &= ~kShift;
+    return;
+  }
+  ShiftLine(ppu, line);
+  g_mp.line_shifted = true;
 }
 
 // Sprites: blend each OAM entry's position between the two steps, by entry. An entry
@@ -243,6 +265,9 @@ static void LineHook(Ppu *ppu, int line, bool after) {
 static void ShiftSprites(Ppu *ppu) {
   const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
   double back = 1.0 - g_mp.alpha;
+  memcpy(g_mp.oam_saved, ppu->oam, sizeof(g_mp.oam_saved));
+  memcpy(g_mp.high_oam_saved, ppu->highOam, sizeof(g_mp.high_oam_saved));
+  g_mp.oam_shifted = true;
   for (int e = 0; e < 128; e++) {
     g_mp.obj_sx[e] = g_mp.obj_sy[e] = 0;
     if (cur->obj_y[e] == 0xf0 || prev->obj_y[e] == 0xf0 || cur->obj_big[e] != prev->obj_big[e])
@@ -295,30 +320,6 @@ static void LoadState(const RenderState *s) {
   memcpy(g_ram, s->ram, sizeof(s->ram));
 }
 
-// ---- Interface ----
-
-void MotionPpu_BeginStep(void) {
-  g_mp.cur ^= 1;
-  StepRecord *r = &g_mp.rec[g_mp.cur];
-  r->valid = false;
-  r->unsafe = false;
-  memset(r->seen, 0, sizeof(r->seen));
-  r->game_mode = g_ram[0x100];
-  r->have_origin = false;
-  SaveState(&g_mp.pre);
-  g_mp.mode = kRecording;
-  g_ppu_line_hook = &LineHook;
-}
-
-void MotionPpu_EndStep(int picture_w, int picture_h) {
-  StepRecord *r = &g_mp.rec[g_mp.cur];
-  g_ppu_line_hook = NULL;
-  g_mp.mode = kIdle;
-  r->picture_w = picture_w;
-  r->picture_h = picture_h;
-  r->valid = true;
-}
-
 // How far the picture moved in the canvas between two steps (rows, columns).
 static void Slide(const StepRecord *cur, const StepRecord *prev, int *rows, int *cols) {
   intptr_t d = cur->origin - prev->origin, pitch = (intptr_t)cur->pitch;
@@ -327,13 +328,107 @@ static void Slide(const StepRecord *cur, const StepRecord *prev, int *rows, int 
   *cols = (int)((d - r * pitch) / 4);
 }
 
-static const char *SnapReason(void) {
+static void RestoreOam(Ppu *ppu) {
+  if (!g_mp.oam_shifted)
+    return;
+  memcpy(ppu->oam, g_mp.oam_saved, sizeof(g_mp.oam_saved));
+  memcpy(ppu->highOam, g_mp.high_oam_saved, sizeof(g_mp.high_oam_saved));
+  g_mp.oam_shifted = false;
+}
+
+static void SetupShift(const MotionShift *shift) {
+  g_mp.alpha = shift->alpha;
+  g_mp.scale = shift->scale;
+  g_mp.map = shift->map;
+  g_mp.canvas = shift->canvas;
+  memset(g_mp.group_of, 0, sizeof(g_mp.group_of));
+  g_mp.group_count = 1;  // id 0: unshifted
+}
+
+// ---- Interface ----
+
+static const char *SnapReasonBeforeRender(void);
+
+void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift) {
+  g_mp.cur ^= 1;
+  StepRecord *r = &g_mp.rec[g_mp.cur];
+  r->valid = false;
+  r->unsafe = false;
+  memset(r->seen, 0, sizeof(r->seen));
+  r->game_mode = g_ram[0x100];
+  r->have_origin = false;
+  r->picture_w = picture_w;
+  r->picture_h = picture_h;
+  SaveState(&g_mp.pre);
+  g_mp.mode = kRecord;
+  g_mp.spoiled = false;
+  g_mp.line_shifted = false;
+  g_mp.snap_reason = shift ? SnapReasonBeforeRender() : "not-last-step";
+  if (!g_mp.snap_reason) {
+    SetupShift(shift);
+    g_mp.mode |= kShift;
+  }
+  g_ppu_line_hook = &LineHook;
+}
+
+int MotionPpu_EndStep(const MotionGroup **groups, int *count) {
+  StepRecord *r = &g_mp.rec[g_mp.cur];
+  g_ppu_line_hook = NULL;
+  RestoreOam(g_ppu);
+  r->valid = true;
+  bool shifted = (g_mp.mode & kShift) != 0;
+  g_mp.mode = 0;
+  *groups = g_mp.groups;
+  *count = g_mp.group_count;
+  if (g_mp.spoiled)
+    return -1;
+  return shifted ? 1 : 0;
+}
+
+void MotionPpu_BeginPlain(void) {
+  SaveState(&g_mp.post);
+  LoadState(&g_mp.pre);
+}
+
+void MotionPpu_EndPlain(void) {
+  LoadState(&g_mp.post);
+}
+
+
+
+// What can be checked before the current step's render: everything but its own lines.
+static const char *SnapReasonBeforeRender(void) {
   const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
   if (!g_new_ppu) return "old-renderer";
-  if (!cur->valid || !prev->valid) return "no-previous-step";
+  if (!prev->valid) return "no-previous-step";
   if (cur->game_mode != prev->game_mode) return "game-mode";
   if (cur->picture_w != prev->picture_w || cur->picture_h != prev->picture_h) return "picture-size";
-  if (cur->unsafe || prev->unsafe) return "mode7-mosaic-fade";
+  if (prev->unsafe) return "mode7-mosaic-fade";
+  if (!prev->have_origin) return "no-origin";
+  return NULL;
+}
+
+// The first line of a shifted step render: the picture is placed, so sprites can move.
+// A vertical slide stops the shift here (nothing is shifted yet).
+static void StartSprites(Ppu *ppu) {
+  const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  int rows = 1;
+  if (cur->pitch == prev->pitch)
+    Slide(cur, prev, &rows, &g_mp.slide_x);
+  if (rows != 0) {
+    g_mp.snap_reason = "picture-slid-vertically";
+    g_mp.mode &= ~kShift;
+    return;
+  }
+  ShiftSprites(ppu);
+}
+
+static const char *SnapReason(void) {
+  const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  if (!cur->valid) return "no-previous-step";
+  const char *before = SnapReasonBeforeRender();
+  if (before) return before;
+  if (cur->unsafe) return "mode7-mosaic-fade";
   if (!cur->have_origin || !prev->have_origin || cur->pitch != prev->pitch) return "no-origin";
   int rows, cols;
   Slide(cur, prev, &rows, &cols);
@@ -341,29 +436,26 @@ static const char *SnapReason(void) {
   return NULL;
 }
 
-bool MotionPpu_BeginInBetween(double alpha, int scale, uint8_t *map, const uint8_t *canvas) {
+bool MotionPpu_BeginInBetween(const MotionShift *shift) {
   g_mp.snap_reason = SnapReason();
   if (g_mp.snap_reason)
     return false;
   int rows;
   Slide(&g_mp.rec[g_mp.cur], &g_mp.rec[g_mp.cur ^ 1], &rows, &g_mp.slide_x);
-  g_mp.alpha = alpha;
-  g_mp.scale = scale;
-  g_mp.map = map;
-  g_mp.canvas = canvas;
-  memset(g_mp.group_of, 0, sizeof(g_mp.group_of));
-  g_mp.group_count = 1;  // id 0: unshifted
+  SetupShift(shift);
   SaveState(&g_mp.post);
   LoadState(&g_mp.pre);
   ShiftSprites(g_ppu);
-  g_mp.mode = kInBetween;
+  g_mp.mode = kShift;
+  g_mp.line_shifted = false;
   g_ppu_line_hook = &LineHook;
   return true;
 }
 
 int MotionPpu_EndInBetween(const MotionGroup **groups) {
   g_ppu_line_hook = NULL;
-  g_mp.mode = kIdle;
+  g_mp.mode = 0;
+  g_mp.oam_shifted = false;  // the state load below restores OAM
   LoadState(&g_mp.post);
   *groups = g_mp.groups;
   return g_mp.group_count;
