@@ -222,6 +222,7 @@ typedef struct LevelRooms {
   int n;
   uint16 room[kMaxRoomsPerLevel];
   bool secret;  // a keyhole, a secret goal or a secret overworld exit in reach
+  bool doubt;   // a screen exit with no door or pipe found leads to a room with coins
 } LevelRooms;
 
 // Every room a level reaches through its screen exits, in breadth-first order. Another
@@ -229,6 +230,8 @@ typedef struct LevelRooms {
 static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
   out->n = 0;
   out->secret = false;
+  out->doubt = false;
+  int skipped[64], nskipped = 0;
   out->room[out->n++] = (uint16)MainRoom(t);
   for (int r = 0; r < out->n; r++) {
     // Screen exits keep their translevel rule (old-format exits take bit 8 from it), so
@@ -240,8 +243,11 @@ static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
     out->secret |= ri->keyhole || ri->secret_goal;
     for (int s = 0; s < 32; s++) {
       int d = ri->exit_to[s];
-      if (!ri->entrance[s] && getenv("SMW_COLLECT_ALL_EXITS") == NULL)
+      if (!ri->entrance[s] && getenv("SMW_COLLECT_ALL_EXITS") == NULL) {
+        if (d >= 0 && !is_main[d] && nskipped < 64)
+          skipped[nskipped++] = d;
         continue;
+      }
       if (d == -2)
         out->secret = true;
       if (d < 0 || is_main[d])
@@ -252,6 +258,21 @@ static void WalkLevel(int t, const bool *is_main, LevelRooms *out) {
       if (!seen && out->n < kMaxRoomsPerLevel)
         out->room[out->n++] = (uint16)d;
     }
+  }
+  // A screen exit with no door or pipe found may still be usable (a custom Map16 tile
+  // this scan does not know). If it leads to a room with coins the walk did not reach,
+  // this level's total is not certain.
+  for (int k = 0; k < nskipped && !out->doubt; k++) {
+    bool reached = false;
+    for (int r = 0; r < out->n; r++)
+      reached |= out->room[r] == skipped[k];
+    if (reached)
+      continue;
+    bool loaded = g_rooms[skipped[k]].loaded;
+    RoomInfo *di = LoadRoomInfo((uint16)skipped[k], t);
+    out->doubt = di->ok && di->scan.coins > 0;
+    if (!loaded)
+      g_rooms[skipped[k]].loaded = false;  // read again with its own level's exit rule
   }
 }
 
@@ -302,7 +323,7 @@ static void PickCoins(int t, const LevelRooms *lr) {
       info->has_hidden_1up |= ri->scan.checkpoints;
     }
   }
-  info->total_known = alone && all == info->coin_count;
+  info->total_known = alone && all == info->coin_count && !lr->doubt;
 }
 
 static void DumpCatalog(const LevelRooms *walks) {
@@ -353,7 +374,7 @@ void SmwCollect_BuildCatalog(void) {
     is_main[MainRoom(t)] = on_map[t];
   for (int t = 0; t < kCollectTranslevels; t++) {
     walks[t].n = 0;
-    walks[t].secret = false;
+    walks[t].secret = walks[t].doubt = false;
     if (!on_map[t])
       continue;  // not a level: its rooms count only where a level reaches them
     WalkLevel(t, is_main, &walks[t]);
