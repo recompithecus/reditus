@@ -819,6 +819,10 @@ void SpawnSparkles(uint8 r0, uint8 r2) {  // 0285ba
   mextspr_yspeed[v0] = 0;
   mextspr_ypos_lo[v0] = r0;
   mextspr_xpos_lo[v0] = r2;
+  // Screen shape: the game sets only the low bytes (sparkles spawn on the native screen);
+  // the high bytes place them in the margins. No margin: RAM as upstream.
+  SmwMarginSetHi(&mextspr_xpos_hi[v0], r2, mirror_current_layer1_xpos + 128);
+  SmwMarginSetHi(&mextspr_ypos_hi[v0], r0, mirror_current_layer1_ypos + 112);
   mextspr_timer[v0] = 23;
 }
 
@@ -2042,6 +2046,9 @@ void SmokeSpr05_Glitter(uint8 k) {  // 0298ca
         uint8 v3 = (smoke_spr_timer[k] >> 2) & 3;
         mextspr_xpos_lo[v2] = r0 + kSmokeSpr05_Glitter_DATA_0298C2[v3];
         mextspr_ypos_lo[v2] = r1 + kSmokeSpr05_Glitter_DATA_0298C6[v3];
+        // Screen shape: high bytes for the margins (glitter is where the player got a coin).
+        SmwMarginSetHi(&mextspr_xpos_hi[v2], mextspr_xpos_lo[v2], player_xpos);
+        SmwMarginSetHi(&mextspr_ypos_hi[v2], mextspr_ypos_lo[v2], player_ypos);
         mextspr_timer[v2] = 23;
       }
     }

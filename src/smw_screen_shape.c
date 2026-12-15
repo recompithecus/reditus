@@ -791,3 +791,10 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
               timer_hdmawindow_scaling_factor, g_iris.cx, g_iris.cy, ppu->w1WideL, ppu->w1WideR);
   }
 }
+
+void SmwMarginSetHi(uint8 *hi, uint8 lo, uint16 near) {
+  if (!SpriteMarginsLive())
+    return;
+  int d = (int8)(uint8)(lo - (uint8)near);  // -128..127 from near, by the low bytes
+  *hi = (uint8)((uint16)(near + d) >> 8);
+}

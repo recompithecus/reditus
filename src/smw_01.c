@@ -8556,6 +8556,8 @@ void Spr02C_YoshiEgg_01F7C8(uint8 k) {  // 01f7c8
 LABEL_8:
         mextspr_spriteid[j] = 3;
         mextspr_xpos_lo[j] = kSpr02C_YoshiEgg_EggShellInitialXPosLo[v1] + r0;
+        // Screen shape: the X high byte for the margins (upstream sets only Y's).
+        SmwMarginSetHi(&mextspr_xpos_hi[j], mextspr_xpos_lo[j], GetSprXPos(k));
         mextspr_ypos_lo[j] = kSpr02C_YoshiEgg_EggShellInitialYPosLo[v1] + r2w;
         mextspr_ypos_hi[j] = r2w >> 8;
         mextspr_yspeed[j] = kSpr02C_YoshiEgg_EggShellInitialYSpeed[v1];
