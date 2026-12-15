@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_screen_shape.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -3844,6 +3845,7 @@ void UpdateHDMAWindowBuffer_IrisInOnPlayerEntry(uint8 a, HdmaPtrs hptr) {  // 00
 }
 
 void UpdateHDMAWindowBuffer_KeyholeEntry(HdmaPtrs hptr, uint8 r0, uint8 r1) {  // 00ca88
+  SmwScreenShape_RecordIris(hptr, r0, r1);  // the wide picture draws the same iris unclamped
   uint16 v1 = 2 * (2 * r1 - 1);
   uint16 v2 = 0;
   while (r1 >= timer_hdmawindow_scaling_factor) {

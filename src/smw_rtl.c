@@ -101,6 +101,7 @@ void SmwDrawPpuFrame(void) {
   SmwHdmaLine(hdma_chans);
   for (int c = first - 1; c <= last; c++) {
     if (c >= first) {
+      SmwScreenShape_LineWindow(g_ppu, c);
       if (c >= 1 && c <= 224) {
         ppu_runLine(g_ppu, c);
         SmwHdmaLine(hdma_chans);

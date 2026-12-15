@@ -290,18 +290,42 @@ static int WrapDiff(int d, int period) {
   return d;
 }
 
-static void SetObjHints(Ppu *ppu) {
-  int rx[12], ry[12], n = 0;
-  for (int k = 0; k < 12; k++) {
-    if (spr_current_status[k] == 0)
-      continue;
-    rx[n] = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
-    ry[n] = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
-    n++;
-  }
+// Live objects that draw OAM tiles, as positions relative to the camera: the player,
+// normal, extended, minor extended, cluster, bounce and score sprites.
+static int CollectObjects(int *rx, int *ry, int cap) {
+  int n = 0;
+  uint16 cx = mirror_current_layer1_xpos, cy = mirror_current_layer1_ypos;
+#define ADD(x, y) do { if (n < cap) { rx[n] = (int16)((uint16)(x) - cx); ry[n] = (int16)((uint16)(y) - cy); n++; } } while (0)
+  ADD(player_xpos, player_ypos + 16);  // the player's tiles sit around his feet's block
+  ADD(player_xpos, player_ypos);
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k])
+      ADD(GetSprXPos(k), GetSprYPos(k));
+  for (int k = 0; k < 10; k++)
+    if (ext_spr_spriteid[k])
+      ADD(PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]), PAIR16(ext_spr_ypos_hi[k], ext_spr_ypos_lo[k]));
+  for (int k = 0; k < 12; k++)
+    if (mextspr_spriteid[k])
+      ADD(PAIR16(mextspr_xpos_hi[k], mextspr_xpos_lo[k]), PAIR16(mextspr_ypos_hi[k], mextspr_ypos_lo[k]));
+  for (int k = 0; k < 20; k++)
+    if (cluster_spr_spriteid[k])
+      ADD(PAIR16(cluster_spr_xpos_hi[k], cluster_spr_xpos_lo[k]), PAIR16(cluster_spr_ypos_hi[k], cluster_spr_ypos_lo[k]));
+  for (int k = 0; k < 4; k++)
+    if (bounce_spr_spriteid[k])
+      ADD(PAIR16(bounce_spr_xpos_hi[k], bounce_spr_xpos_lo[k]), PAIR16(bounce_spr_ypos_hi[k], bounce_spr_ypos_lo[k]));
+  for (int k = 0; k < 6; k++)
+    if (score_spr_spriteid[k])
+      ADD(PAIR16(score_spr_xpos_hi[k], score_spr_xpos_lo[k]), PAIR16(score_spr_ypos_hi[k], score_spr_ypos_lo[k]));
+#undef ADD
+  return n;
+}
+
+static void SetObjHints(Ppu *ppu, const SmwPicture *pic) {
+  int rx[80], ry[80];
+  int n = CollectObjects(rx, ry, 80);
   for (int i = 0; i < 128; i++) {
     ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
-    ppu->objOffsetX[i] = 0;
+    ppu->objOffsetX[i] = ppu->objOffsetY[i] = 0;
     int y8 = ppu->oam[i * 2] >> 8;
     if (y8 == 0xf0 || n == 0)
       continue;
@@ -310,7 +334,6 @@ static void SetObjHints(Ppu *ppu) {
     int best_cost = 1 << 30, bx = 0, by = 0;
     for (int j = 0; j < n; j++) {
       int x = rx[j] + WrapDiff(x8 - rx[j], 256), y = ry[j] + WrapDiff(y8 - ry[j], 256);
-      int cost = abs(x - rx[j]) + abs(y - ry[j]);
       if (abs(x - rx[j]) >= 112 || abs(y - ry[j]) >= 112)
         continue;
       // Where both of the game's encodings agree (-256..511), the high bit must match;
@@ -318,6 +341,16 @@ static void SetObjHints(Ppu *ppu) {
       // across the picture decoded onto it and vanished).
       if (x >= -256 && x < 512 && hi != (x < 0 || x >= 256))
         continue;
+      // A tile with the high bit clear is in the native view on both encodings unless it
+      // is 512+ px out; prefer the reading inside the view over an object that far away.
+      int cost = abs(x - rx[j]) + abs(y - ry[j]);
+      if (!hi && (x < 0 || x >= 256))
+        cost += 1024;
+      // Y has no high bit: an object about 256 px above or below (a sprite off the top of
+      // the picture over the player) reads the player's tiles as its own and moves them
+      // out of sight; the player blinked. Prefer a reading that lands in the picture.
+      if (x < -pic->left - 64 || x >= 256 + pic->right + 64 || y < -pic->top - 64 || y >= 224 + pic->bottom + 64)
+        cost += 4096;
       if (cost < best_cost)
         best_cost = cost, bx = x, by = y;
     }
@@ -353,6 +386,19 @@ static int ParallaxOffset(int slide, uint8 setting, bool vertical) {
   return slide - (slide >> shift);
 }
 
+// Layer 3 as a scrolling background (the cave rocks of tilesets 1 and 3): ScrollLayer3
+// sets its X to half of layer 1's and keeps its Y fixed. During a slide it must stay put
+// with layer 1 like layer 2 does (it raced across the picture as the camera moved).
+// Tides, the smasher and other layer 3 uses keep their own scroll.
+static void SetLayer3Shift(Ppu *ppu, int sx, int sy) {
+  if (flag_disable_layer3_scroll || flag_layer3_tide_level || !misc_level_layer3_settings ||
+      (misc_level_tileset_setting != 1 && misc_level_tileset_setting != 3) ||
+      mirror_layer3_xpos != (mirror_current_layer1_xpos >> 1))
+    return;
+  ppu->layerShiftX[2] = (int16)(sx - (sx >> 1));
+  ppu->layerShiftY[2] = (int16)sy;
+}
+
 static void SetParallaxShift(Ppu *ppu, const SmwPicture *pic, int ex, int ey) {
   for (int i = 0; i < 3; i++)
     ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
@@ -364,10 +410,34 @@ static void SetParallaxShift(Ppu *ppu, const SmwPicture *pic, int ex, int ey) {
   ppu->layerShiftY[1] = (int16)ParallaxOffset(sy, flag_layer2_vert_scroll_level_setting, true);
   if (ppu->layerShiftX[1] || ppu->layerShiftY[1])
     ppu->layerAllMargin |= 2;  // the shifted view reads Map16, not the streamed VRAM
+  SetLayer3Shift(ppu, sx, sy);
 }
 
 // SMW_PROBE_OAM=1: every 30 frames, log the picture, the player and every visible OAM
 // tile with its decoded position (sprite-position debugging).
+// SMW_PROBE_PLAYER=1: report OAM tiles at the player's screen position (8-bit, as the
+// game wrote them) that the decode placed somewhere else: the player blinking out.
+static void ProbePlayerTiles(Ppu *ppu) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_PLAYER") != NULL;
+  if (!enabled)
+    return;
+  int px = (int16)player_on_screen_pos_x, py = (int16)player_on_screen_pos_y;
+  for (int i = 0; i < 128; i++) {
+    int x8 = ppu->oam[i * 2] & 0xff, y8 = ppu->oam[i * 2] >> 8;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    int x = hi ? x8 - 256 : x8;  // the SNES's own reading
+    if (y8 == 0xf0 || abs(x - px) > 24 || y8 - py < -24 || y8 - py > 40)
+      continue;
+    if (ppu->objHintX[i] == kPpuNoObjHint)
+      continue;
+    if (abs(ppu->objHintX[i] - x) > 32 || abs(ppu->objHintY[i] - y8) > 32)
+      fprintf(stderr, "player-tile-moved f=%d oam=%d at %d,%d decoded %d,%d player %d,%d\n", snes_frame_counter, i,
+              x, y8, ppu->objHintX[i], ppu->objHintY[i], px, py);
+  }
+}
+
 static void ProbeOam(Ppu *ppu, const SmwPicture *pic) {
   static int enabled = -1, frames;
   if (enabled < 0)
@@ -429,8 +499,24 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ppu->objSplitX = pic.left + pic.right <= 256 ? 256 + pic.right + (256 - pic.left - pic.right) / 2 : 384;
   PpuEnsureMargin(ppu, IntMax(pic.left, pic.right) + 64);
   SetupLayerSources(ppu);
-  SetObjHints(ppu);
+  SetObjHints(ppu, &pic);
   SetParallaxShift(ppu, &pic, ex, ey);
+  if (getenv("SMW_PROBE_SCROLL"))
+    fprintf(stderr, "scroll f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
+            snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
+            mirror_current_layer1_ypos, mirror_current_layer2_xpos, mirror_current_layer2_ypos,
+            flag_layer2_horiz_scroll_level_setting, flag_layer2_vert_scroll_level_setting, pic.left, pic.top,
+            ppu->layerShiftX[1], ppu->layerShiftY[1], ppu->hScroll[1], ppu->vScroll[1], mirror_layer3_xpos,
+            mirror_layer3_ypos, ppu->hScroll[2], misc_level_layer3_settings, flag_disable_layer3_scroll,
+            ppu->screenEnabled[0], ppu->screenEnabled[1], ppu->extraLeftCur);
+  if (getenv("SMW_PROBE_SCROLL")) {
+    for (int k = 0; k < 10; k++)
+      if (ext_spr_spriteid[k])
+        fprintf(stderr, "ext f=%d k=%d id=%d x=%d rel=%d pow=%d\n", snes_frame_counter, k, ext_spr_spriteid[k],
+                PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]),
+                (int16)(PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]) - mirror_current_layer1_xpos),
+                player_current_power_up);
+  }
 
   HudGroupPlace hud[kHudGroup_Count];
   ScreenShape_PlanHud(kStatusBarGroups, kHudGroup_Count, pic.left, pic.right, kStatusBarInset, hud);
@@ -440,8 +526,14 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   // The item box's item is OAM entry 56 at (120, 15) (UpdateStatusBarCounters_DrawItemBoxItem);
   // it moves with the item box.
   const OamEnt *item = get_OamEnt(oam_buf, 0xe0);
-  if (player_current_item_box && item->xpos == 120 && item->ypos == 15)
+  if (player_current_item_box && item->xpos == 120 && item->ypos == 15) {
+    // Decode it as the HUD item it is, then move it with the box: across with the docked
+    // centre group, and up with the status bar rows.
+    ppu->objHintX[56] = 120;
+    ppu->objHintY[56] = 15;
     ppu->objOffsetX[56] = hud[kHudGroup_Centre].shift;
+    ppu->objOffsetY[56] = -pic.top;
+  }
 
   const LayerSource *l1 = &g_layer[0];
   if (l1->kind == kLayer_Level) {
@@ -457,6 +549,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   }
   MarginSelfCheck(ppu);
   ProbeOam(ppu, &pic);
+  ProbePlayerTiles(ppu);
   *rows_after = pic.bottom;
   return pic.top;
 }
@@ -559,5 +652,73 @@ void SmwScreenShape_ProbeBg3(Ppu *ppu) {
     for (int tx = 0; tx < 32; tx++)
       n += snprintf(line + n, sizeof(line) - n, "%04x ", PpuVramTileEntry(ppu, 2, tx * 8 + ppu->hScroll[2], ty * 8 + ppu->vScroll[2]));
     fprintf(stderr, "bg3 %02d %s\n", ty, line);
+  }
+}
+
+// Extended sprites (fireballs, hammers, baseballs...) draw while they are inside the
+// picture instead of only on the native view's screen; the OAM X high bit carries the rest.
+// With no margin this is upstream's rule: on screen means 0 <= X - camera < 256.
+bool SmwPictureOamX(uint16 rel16, uint8 *oam_x, uint8 *hi_bit) {
+  int rel = (int16)rel16;
+  int l = SmwSpriteMarginLeft(), r = SmwSpriteMarginRight();
+  if (rel < (l ? -l - 16 : 0) || rel >= 256 + r)
+    return false;
+  *oam_x = (uint8)rel;
+  *hi_bit = rel < 0 || rel >= 256;
+  return true;
+}
+
+bool SmwExtSpriteOamX(uint8 xlo, uint8 xhi, uint8 *oam_x, uint8 *hi_bit) {
+  return SmwPictureOamX(PAIR16(xhi, xlo) - mirror_current_layer1_xpos, oam_x, hi_bit);
+}
+
+static struct {
+  int stamp;           // snes_frame_counter when the game last computed the iris
+  int cx, cy;          // centre: view X, and the HDMA row where the halves meet
+  int16 top[256], bottom[256];  // half-width per distance from the centre row; -1: none
+} g_iris = { -100 };
+
+void SmwScreenShape_RecordIris(HdmaPtrs hptr, uint8 cx, uint8 cy) {
+  g_iris.stamp = snes_frame_counter;
+  g_iris.cx = cx;
+  g_iris.cy = cy;
+  for (int dy = 0; dy < 256; dy++) {
+    g_iris.top[dy] = g_iris.bottom[dy] = -1;
+    if (dy == 0 || dy >= timer_hdmawindow_scaling_factor)
+      continue;  // outside the iris (the game writes an empty window there)
+    PairU8 w = UpdateHDMAWindowBuffer_00CC14(0, hptr, (uint8)dy);
+    g_iris.top[dy] = w.first;
+    g_iris.bottom[dy] = hptr.r6 ? w.second : -1;
+  }
+}
+
+void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
+  // The game ran this frame's logic just before this draw (snes_frame_counter moved on).
+  ppu->w1Wide = ppu->extended && !ppu->objViewOnly && g_iris.stamp + 1 == snes_frame_counter &&
+      (mirror_hdmaenable & 0x80);
+  if (!ppu->w1Wide)
+    return;
+  int row = line - 1;  // HDMA row of this line (row 0 is line 1)
+  int dy = row < g_iris.cy ? g_iris.cy - row : row - g_iris.cy + 1;
+  int w = dy < 256 ? (row < g_iris.cy ? g_iris.top[dy] : g_iris.bottom[dy]) : -1;
+  if (w < 0) {
+    ppu->w1WideL = 1, ppu->w1WideR = 0;  // empty, as the game's (255, 0)
+  } else {
+    ppu->w1WideL = (int16)(g_iris.cx - w);
+    ppu->w1WideR = (int16)(g_iris.cx + w);
+  }
+  // SMW_PROBE_IRIS: on native lines the clamped wide window must equal the game's HDMA one.
+  static int probe = -1;
+  if (probe < 0)
+    probe = getenv("SMW_PROBE_IRIS") != NULL;
+  if (probe && line >= 1 && line <= 224) {
+    int l = IntMax(ppu->w1WideL, 0), r = IntMin(ppu->w1WideR, 255);
+    bool empty = l > r, hw_empty = ppu->window1left > ppu->window1right;
+    if (empty != hw_empty || (!empty && (l != ppu->window1left || r != ppu->window1right)))
+      fprintf(stderr, "iris-mismatch f=%d line=%d wide=%d..%d hdma=%d..%d\n", snes_frame_counter, line,
+              ppu->w1WideL, ppu->w1WideR, ppu->window1left, ppu->window1right);
+    else if (line == 112)
+      fprintf(stderr, "iris-ok f=%d scale=%d cx=%d cy=%d line112=%d..%d\n", snes_frame_counter,
+              timer_hdmawindow_scaling_factor, g_iris.cx, g_iris.cy, ppu->w1WideL, ppu->w1WideR);
   }
 }

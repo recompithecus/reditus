@@ -164,7 +164,11 @@ struct Ppu {
   // from its sprite tables (kPpuNoObjHint when unknown: then the 9-bit X and the split
   // rule decide). This lifts OAM's 512 px X range.
   int16_t objHintX[128], objHintY[128];
-  int16_t objOffsetX[128];  // moves an OAM entry (the item box item with the docked HUD)
+  int16_t objOffsetX[128], objOffsetY[128];  // moves an OAM entry (the item box item with the docked HUD)
+  // Window 1 for this line given by the game in canvas pixels (the iris across a wide
+  // picture); used instead of the 8-bit window1left/right while w1Wide is set.
+  bool w1Wide;
+  int16_t w1WideL, w1WideR;
   PpuHudGroup hudGroups[4];
   uint8_t hudGroupCount;
   bool objViewOnly;  // sprites stay inside the native view (overworld)

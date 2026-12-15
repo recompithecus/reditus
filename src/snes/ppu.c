@@ -94,6 +94,7 @@ void ppu_copy(Ppu *ppu, Ppu *ppu_src) {
   ppu->layerAllMargin = 0;
   for (int i = 0; i < 3; i++)
     ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
+  ppu->w1Wide = false;
 }
 
 void ppu_reset(Ppu* ppu) {
@@ -210,6 +211,15 @@ static inline bool PpuLayerUsesMargins(Ppu *ppu, uint layer) {
   return layer != 2 || !ppu->bg3ClipToView;
 }
 
+// The parallax shift of a layer (the game side's slide compensation); none on the status
+// bar lines, where BG3 is the HUD.
+static inline int PpuShiftX(Ppu *ppu, uint layer) {
+  return layer == 2 && ppu->bg3ClipToView ? 0 : ppu->layerShiftX[layer];
+}
+static inline int PpuShiftY(Ppu *ppu, uint layer) {
+  return layer == 2 && ppu->bg3ClipToView ? 0 : ppu->layerShiftY[layer];
+}
+
 static void PpuWindows_Clear(PpuWindows *win, Ppu *ppu, uint layer) {
   win->edges[0] = -(PpuLayerUsesMargins(ppu, layer) ? ppu->extraLeftCur : 0);
   win->edges[1] = 256 + (PpuLayerUsesMargins(ppu, layer) ? ppu->extraRightCur : 0);
@@ -228,14 +238,22 @@ static void PpuWindows_Calc(PpuWindows *win, Ppu *ppu, uint layer) {
   win->edges[1] = window_right;
   uint i, j;
   int t;
-  bool w1_ena = (winflags & kWindow1Enabled) && ppu->window1left <= ppu->window1right;
+  // Window 1's edges; on an extended frame the game may give wide ones (the iris), which
+  // are clamped to the picture so the edge search below always finds them.
+  int w1l = ppu->w1Wide ? ppu->w1WideL : ppu->window1left;
+  int w1r = ppu->w1Wide ? ppu->w1WideR : ppu->window1right;
+  if (w1l <= w1r) {
+    w1l = IntMax(w1l, win->edges[0]);
+    w1r = IntMin(w1r, window_right - 1);
+  }
+  bool w1_ena = (winflags & kWindow1Enabled) && w1l <= w1r;
   if (w1_ena) {
-    if (ppu->window1left > win->edges[0]) {
-      win->edges[nr] = ppu->window1left;
+    if (w1l > win->edges[0]) {
+      win->edges[nr] = w1l;
       win->edges[++nr] = window_right;
     }
-    if (ppu->window1right + 1 < window_right) {
-      win->edges[nr] = ppu->window1right + 1;
+    if (w1r + 1 < window_right) {
+      win->edges[nr] = w1r + 1;
       win->edges[++nr] = window_right;
     }
   }
@@ -262,8 +280,8 @@ static void PpuWindows_Calc(PpuWindows *win, Ppu *ppu, uint layer) {
   // get a bitmap of how regions map to windows
   uint8 w1_bits = 0, w2_bits = 0;
   if (w1_ena) {
-    for (i = 0; win->edges[i] != ppu->window1left; i++);
-    for (j = i; win->edges[j] != ppu->window1right + 1; j++);
+    for (i = 0; win->edges[i] != w1l; i++);
+    for (j = i; win->edges[j] != w1r + 1; j++);
     w1_bits = ((1 << (j - i)) - 1) << i;
   }
   if ((winflags & (kWindow1Enabled | kWindow1Inversed)) == (kWindow1Enabled | kWindow1Inversed))
@@ -499,7 +517,7 @@ static inline int FloorMod(int a, int m) {
 // z-buffer value to write, or 0 for a transparent pixel.
 static PpuZbufType PpuBgPixelAt(Ppu *ppu, uint layer, int cx, int wy, bool margin_row,
                                 PpuZbufType zhi, PpuZbufType zlo, bool bpp4) {
-  int wx = cx + ppu->hScroll[layer] + ppu->layerShiftX[layer];
+  int wx = cx + ppu->hScroll[layer] + PpuShiftX(ppu, layer);
   int tile = kPpuMarginTile_Vram;
   bool in_view = !margin_row && cx >= 0 && cx < 256 && !(ppu->layerAllMargin & (1 << layer));
   if ((!in_view || (layer == 2 && !ppu->bg3ClipToView)) && ppu->marginTile)
@@ -535,7 +553,7 @@ static void PpuDrawBackground_ExtendedMosaic(Ppu *ppu, int y, bool sub, uint lay
   int qy = y - FloorMod(y, m);
   if (layer == 2)
     qy += ppu->bg3LineOffset;
-  int wy = qy + ppu->vScroll[layer] + ppu->layerShiftY[layer];
+  int wy = qy + ppu->vScroll[layer] + PpuShiftY(ppu, layer);
   for (size_t windex = 0; windex < win->nr; windex++) {
     if (win->bits & (1 << windex))
       continue;
@@ -566,7 +584,7 @@ static void PpuDrawBgSpan(Ppu *ppu, bool sub, uint layer, int cx, int cx_end, in
   int palette_shift = bpp4 ? 6 : 8;
   PpuZbufType *dstz = ppu->bgBuffers[sub].data + cx + ppu->bufOffset;
   while (cx < cx_end) {
-    int wx = cx + xoff + ppu->hScroll[layer] + ppu->layerShiftX[layer];
+    int wx = cx + xoff + ppu->hScroll[layer] + PpuShiftX(ppu, layer);
     int sx = wx & 7;
     int n = IntMin(8 - sx, cx_end - cx);
     int tile_left = cx + xoff - sx;
@@ -621,7 +639,7 @@ static void PpuDrawBackground_Extended(Ppu *ppu, int y, bool sub, uint layer, Pp
   }
   if (layer == 2)
     y += ppu->bg3LineOffset;
-  int wy = y + ppu->vScroll[layer] + ppu->layerShiftY[layer];
+  int wy = y + ppu->vScroll[layer] + PpuShiftY(ppu, layer);
   if (layer == 2 && ppu->bg3ClipToView && ppu->hudGroupCount) {
     for (int g = 0; g < ppu->hudGroupCount; g++) {
       const PpuHudGroup *hg = &ppu->hudGroups[g];
@@ -1048,25 +1066,28 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   bool ext = ppu->extended && !ppu->objViewOnly;
   if (ppu->extended && ppu->objViewOnly && (line < 0 || line >= 224))
     return false;
-  bool margin_line = ext && (line < 0 || line >= 224);
   int extra_left = ext ? ppu->extraLeftCur : 0;
   int extra_right = ext ? ppu->extraRightCur : 0;
   for(int i = 0; i < 128; i++) {
     uint8_t y = ppu->oam[index] >> 8;
+    // An entry the game side moves (the item box item, with the docked HUD) is drawn
+    // offset: evaluate it as if this line were that much lower.
+    int sl = ext ? line - ppu->objOffsetY[index >> 1] : line;
+    bool margin_line = ext && (sl < 0 || sl >= 224);
     // check if the sprite is on this line and get the sprite size
-    uint8_t row = line - y;
+    uint8_t row = sl - y;
     int spriteSize = spriteSizes[PPU_objSize(ppu)][(ppu->highOam[index >> 3] >> ((index & 7) + 1)) & 1];
     int spriteHeight = PPU_objInterlace(ppu) ? spriteSize / 2 : spriteSize;
     bool on_line = row < spriteHeight;
     int hint_y = ext ? ppu->objHintY[index >> 1] : kPpuNoObjHint;
     if (hint_y != kPpuNoObjHint) {
       // The game says where this tile's sprite is: pick that wrap of the 8-bit Y.
-      int r = line - hint_y;  // the tile's real top, decoded by the game side
+      int r = sl - hint_y;  // the tile's real top, decoded by the game side
       on_line = y != 0xf0 && r >= 0 && r < spriteHeight;
       row = (uint8_t)r;
     } else if (margin_line) {
       int r;
-      on_line = PpuSpriteMarginRow(line, y, spriteHeight, &r);
+      on_line = PpuSpriteMarginRow(sl, y, spriteHeight, &r);
       row = (uint8_t)r;
     }
     if(on_line) {

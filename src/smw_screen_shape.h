@@ -35,6 +35,18 @@ int SmwSpriteMarginBottom(void);
 uint16 SmwWidenOffscreenX(uint16 bound, bool left_side);
 uint16 SmwWidenOffscreenY(uint16 bound, bool top_side);
 uint16 SmwMarginSpawnX(uint16 rel);
+// Sprites outside the normal sprite slots (extended, minor extended, bounce): whether a
+// tile at X relative to the camera is inside the picture, and its OAM X and high bit.
+// With no margin this is the game's own on-screen test (0 <= rel < 256).
+bool SmwPictureOamX(uint16 rel, uint8 *oam_x, uint8 *hi_bit);
+bool SmwExtSpriteOamX(uint8 xlo, uint8 xhi, uint8 *oam_x, uint8 *hi_bit);
+
+// The iris (goal, keyhole, entry): the game computes it into an 8-bit HDMA window table,
+// clamped to the native view. RecordIris keeps its shape; LineWindow gives the PPU the
+// same window, unclamped, for each canvas line of a wide frame.
+struct HdmaPtrs;
+void SmwScreenShape_RecordIris(struct HdmaPtrs hptr, uint8 cx, uint8 cy);
+void SmwScreenShape_LineWindow(Ppu *ppu, int line);
 // True while game logic must run only the C code (the ROM cross-check would undo the
 // sprite changes): levels with margins.
 bool SmwScreenShape_WantMineOnly(void);
