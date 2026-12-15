@@ -170,6 +170,8 @@ static int g_aid_taken, g_aid_done_frame;
 static void AidPlace(int x, int y) {
   PatchWord(0x94, (uint16)x);
   PatchWord(0x96, (uint16)y);
+  g_ram[0x1497] = 0x20;  // the game's after-hurt invulnerability: enemies on the way do not hurt him
+  RtlRecordPatchByte(&g_ram[0x1497], 1);
   g_ram[0x7b] = g_ram[0x7d] = 0;
   RtlRecordPatchByte(&g_ram[0x7b], 1);
   RtlRecordPatchByte(&g_ram[0x7d], 1);
