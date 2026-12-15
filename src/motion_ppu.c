@@ -36,10 +36,13 @@ typedef struct StepRecord {
   MotionOwners owners;
 } StepRecord;
 
-// Everything a render reads or writes: the PPUs, DMA (HDMA tables), the SNES state (IRQ
-// line) and RAM (the IRQ handler writes flags).
+// Everything a render reads or writes: the PPU (registers, CGRAM and OAM; VRAM is the
+// struct's last field and a render never writes it: HDMA and the IRQ handler write
+// registers and CGRAM through RtlPpuWrite into g_ppu), DMA (HDMA tables), the SNES state
+// (IRQ line) and RAM (the IRQ handler writes flags).
+enum { kPpuStateBytes = offsetof(Ppu, vram) };
 typedef struct RenderState {
-  Ppu a, b;
+  uint8_t ppu[kPpuStateBytes];
   Dma dma;
   Snes snes;
   uint8_t ram[0x20000];
@@ -76,7 +79,6 @@ static struct {
   int debug[8];                      // line 120 BG1, line 100 BG2: current H, previous H, whole px, screen px
   // The state before the last step's render (an in-between render starts from it) and
   // the state after it (restored after an in-between render).
-  Ppu *ppu_a, *ppu_b;
   RenderState pre, post;
 } g_mp;
 
@@ -319,29 +321,19 @@ static void ShiftSprites(Ppu *ppu) {
 }
 
 static void SaveState(RenderState *s) {
-  g_mp.ppu_a = g_ppu;
-  g_mp.ppu_b = g_snes->ppu != g_ppu ? g_snes->ppu : NULL;
-  memcpy(&s->a, g_mp.ppu_a, sizeof(Ppu));
-  if (g_mp.ppu_b)
-    memcpy(&s->b, g_mp.ppu_b, sizeof(Ppu));
+  memcpy(s->ppu, g_ppu, kPpuStateBytes);
   memcpy(&s->dma, g_dma, sizeof(Dma));
   memcpy(&s->snes, g_snes, sizeof(Snes));
   memcpy(s->ram, g_ram, sizeof(s->ram));
 }
 
-// Copies a saved state back, keeping where each PPU draws (the frontend sets that).
+// Copies a saved state back, keeping where the PPU draws (the frontend sets that).
 static void LoadState(const RenderState *s) {
-  Ppu *targets[2] = { g_mp.ppu_a, g_mp.ppu_b };
-  const Ppu *sources[2] = { &s->a, &s->b };
-  for (int i = 0; i < 2; i++) {
-    if (!targets[i])
-      continue;
-    uint8_t *buffer = targets[i]->renderBuffer;
-    uint32_t pitch = targets[i]->renderPitch;
-    memcpy(targets[i], sources[i], sizeof(Ppu));
-    targets[i]->renderBuffer = buffer;
-    targets[i]->renderPitch = pitch;
-  }
+  uint8_t *buffer = g_ppu->renderBuffer;
+  uint32_t pitch = g_ppu->renderPitch;
+  memcpy(g_ppu, s->ppu, kPpuStateBytes);
+  g_ppu->renderBuffer = buffer;
+  g_ppu->renderPitch = pitch;
   memcpy(g_dma, &s->dma, sizeof(Dma));
   memcpy(g_snes, &s->snes, sizeof(Snes));
   memcpy(g_ram, s->ram, sizeof(s->ram));

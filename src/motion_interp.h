@@ -50,10 +50,10 @@ typedef struct MotionLogInfo {
   uint32_t snaps;         // refreshes drawn without blending, total
   bool paced;             // vsync did not block; the frame pacer times refreshes
   double refresh_hz;      // measured
-  int planes;             // planes drawn over the in-between base; -1 = the step picture
+  int planes;             // shifted groups drawn over the picture; -1 = the step picture as is
   const char *snap_reason;  // when planes < 0
-  // Parts of interp_ms: the in-between PPU render (with state save and restore), building
-  // the planes, and uploading and drawing them.
+  // Parts of interp_ms: the in-between PPU render (with state save and restore), finding
+  // the shifted runs and their quads, and uploading and drawing.
   double inbetween_render_ms, planes_ms, draw_ms;
 } MotionLogInfo;
 MotionLogInfo MotionInterp_LogInfo(void);

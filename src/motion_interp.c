@@ -18,14 +18,18 @@ static struct {
   SDL_Texture *step_tex;
   uint8_t *step_buf;
   bool step_dirty;               // step_buf changed since the last upload
-  // The in-between picture: a base drawn unshifted and one plane per motion group.
+  // The in-between picture: drawn unshifted, then its shifted runs again (DrawLayered).
   bool blend;                    // SMW_MOTION_BLEND=0 turns in-between pictures off
   bool stamp;                    // SMW_MOTION_STAMP=1 draws the refresh number (capture checks)
   SDL_Texture *base_tex;
   uint8_t *base_buf;
   uint8_t *map;                  // group id per canvas pixel (pitch = picture width)
-  SDL_Texture *plane_tex[kMotionMaxGroups];
-  uint32_t *plane_buf[kMotionMaxGroups];
+  struct Run *runs;              // shifted runs and their quads (grown as needed)
+  int runs_cap;
+  SDL_Vertex *verts;
+  int verts_cap;
+  int *indices;
+  int indices_cap;
   MotionTick tick;               // this refresh
   int steps_left;                // logic steps of this refresh not rendered yet
   enum { kStepPlain, kStepShifted, kStepSpoiled } step_state;
@@ -76,11 +80,6 @@ bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz, int max_w, int
   g_mi.step_tex = MakeTexture(SDL_BLENDMODE_NONE);
   g_mi.base_tex = MakeTexture(SDL_BLENDMODE_NONE);
   bool ok = g_mi.step_buf && g_mi.base_buf && g_mi.map && g_mi.step_tex && g_mi.base_tex;
-  for (int i = 1; i < kMotionMaxGroups && ok; i++) {
-    g_mi.plane_buf[i] = calloc(g_mi.pitch, max_h);
-    g_mi.plane_tex[i] = MakeTexture(SDL_BLENDMODE_BLEND);
-    ok = g_mi.plane_buf[i] && g_mi.plane_tex[i];
-  }
   if (!ok) {
     fprintf(stderr, "Motion interpolation: no textures: %s\n", SDL_GetError());
     return false;
@@ -182,39 +181,50 @@ static void DrawStep(const MotionPicture *pic) {
   SDL_RenderCopy(g_mi.renderer, g_mi.step_tex, &src, &pic->dst);
 }
 
-// Copies each group's pixels into its plane (opaque) inside the group's box; the rest of
-// the box is transparent.
-static void BuildPlanes(const MotionPicture *pic, const MotionGroup *groups, int n, const uint8_t *base) {
-  int w = pic->width;
-  int y0 = pic->height, y1 = 0;
-  for (int g = 1; g < n; g++) {
-    const MotionGroup *gr = &groups[g];
-    for (int y = gr->y0; y < gr->y1; y++)
-      memset(g_mi.plane_buf[g] + (size_t)y * g_mi.max_w + gr->x0, 0, (size_t)(gr->x1 - gr->x0) * 4);
-    if (gr->y0 < y0) y0 = gr->y0;
-    if (gr->y1 > y1) y1 = gr->y1;
-  }
-  for (int y = y0; y < y1; y++) {
-    const uint8_t *m = g_mi.map + (size_t)y * w;
-    const uint32_t *src = (const uint32_t *)(base + (size_t)y * g_mi.pitch);
-    for (int x = 0; x < w; x++) {
-      if (m[x])
-        g_mi.plane_buf[m[x]][(size_t)y * g_mi.max_w + x] = src[x] | 0xff000000;
-    }
-  }
+// Runs of a group's pixels on one row of the map.
+typedef struct Run { int16_t x, y, len; uint8_t group; } Run;
+
+static bool Reserve(void **buf, int *cap, int need, size_t size) {
+  if (need <= *cap)
+    return true;
+  int n = *cap ? *cap : 4096;
+  while (n < need)
+    n *= 2;
+  void *p = realloc(*buf, (size_t)n * size);
+  if (!p)
+    return false;
+  *buf = p;
+  *cap = n;
+  return true;
 }
 
-// The in-between picture: the base unshifted (it fills the sub-pixel gaps), then each
-// group's plane at its screen shift, lowest priority first.
-static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int n, const uint8_t *base) {
-  SDL_Rect src = { 0, 0, pic->width, pic->height };
-  uint64_t t0 = SDL_GetPerformanceCounter();
-  BuildPlanes(pic, groups, n, base);
-  uint64_t t1 = SDL_GetPerformanceCounter();
-  g_mi.t_planes = t1 - t0;
-  SDL_UpdateTexture(g_mi.base_tex, &src, base, (int)g_mi.pitch);
-  SDL_RenderSetClipRect(g_mi.renderer, &pic->dst);
-  SDL_RenderCopy(g_mi.renderer, g_mi.base_tex, &src, &pic->dst);
+// Finds every run of shifted pixels (group != 0) in the map, row by row.
+static int FindRuns(const MotionPicture *pic, const MotionGroup *groups, int n) {
+  int y0 = pic->height, y1 = 0, count = 0;
+  for (int g = 1; g < n; g++) {
+    if (groups[g].y0 < y0) y0 = groups[g].y0;
+    if (groups[g].y1 > y1) y1 = groups[g].y1;
+  }
+  int w = pic->width;
+  for (int y = y0; y < y1; y++) {
+    const uint8_t *m = g_mi.map + (size_t)y * w;
+    for (int x = 0; x < w;) {
+      uint8_t g = m[x];
+      int start = x;
+      while (++x < w && m[x] == g) {}
+      if (!g)
+        continue;
+      if (!Reserve((void **)&g_mi.runs, &g_mi.runs_cap, count + 1, sizeof(Run)))
+        return count;
+      g_mi.runs[count++] = (Run){ (int16_t)start, (int16_t)y, (int16_t)(x - start), g };
+    }
+  }
+  return count;
+}
+
+// One quad per run: cut from the picture's texture, drawn at its group's shift. Groups go
+// lowest priority first, so where shifted runs overlap the right one ends on top.
+static int BuildQuads(const MotionPicture *pic, const MotionGroup *groups, int n, int runs) {
   int order[kMotionMaxGroups], count = 0;
   for (int g = 1; g < n; g++) {
     int i = count++;
@@ -224,18 +234,51 @@ static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int
     }
     order[i] = g;
   }
-  int k = pic->scale;
+  if (!Reserve((void **)&g_mi.verts, &g_mi.verts_cap, runs * 4, sizeof(SDL_Vertex)) ||
+      !Reserve((void **)&g_mi.indices, &g_mi.indices_cap, runs * 6, sizeof(int)))
+    return 0;
+  float k = (float)pic->scale, tw = (float)g_mi.max_w, th = (float)g_mi.max_h;
+  SDL_Color white = { 255, 255, 255, 255 };
+  int q = 0;
   for (int i = 0; i < count; i++) {
     int g = order[i];
-    const MotionGroup *gr = &groups[g];
-    SDL_Rect box = { gr->x0, gr->y0, gr->x1 - gr->x0, gr->y1 - gr->y0 };
-    SDL_UpdateTexture(g_mi.plane_tex[g], &box,
-                      g_mi.plane_buf[g] + (size_t)box.y * g_mi.max_w + box.x, (int)g_mi.pitch);
-    SDL_Rect dst = { pic->dst.x + box.x * k + gr->sx, pic->dst.y + box.y * k + gr->sy, box.w * k, box.h * k };
-    SDL_RenderCopy(g_mi.renderer, g_mi.plane_tex[g], &box, &dst);
+    float ox = pic->dst.x + groups[g].sx, oy = pic->dst.y + groups[g].sy;
+    for (int r = 0; r < runs; r++) {
+      const Run *run = &g_mi.runs[r];
+      if (run->group != g)
+        continue;
+      float x0 = ox + run->x * k, x1 = x0 + run->len * k, y0 = oy + run->y * k, y1 = y0 + k;
+      float u0 = run->x / tw, u1 = (run->x + run->len) / tw, v0 = run->y / th, v1 = (run->y + 1) / th;
+      SDL_Vertex *v = g_mi.verts + q * 4;
+      v[0] = (SDL_Vertex){ { x0, y0 }, white, { u0, v0 } };
+      v[1] = (SDL_Vertex){ { x1, y0 }, white, { u1, v0 } };
+      v[2] = (SDL_Vertex){ { x1, y1 }, white, { u1, v1 } };
+      v[3] = (SDL_Vertex){ { x0, y1 }, white, { u0, v1 } };
+      int *ix = g_mi.indices + q * 6;
+      ix[0] = q * 4; ix[1] = q * 4 + 1; ix[2] = q * 4 + 2;
+      ix[3] = q * 4; ix[4] = q * 4 + 2; ix[5] = q * 4 + 3;
+      q++;
+    }
   }
+  return q;
+}
+
+// The in-between picture: the whole picture unshifted (it fills the sub-pixel gaps), then
+// every shifted run again from the same texture at its group's shift. One upload.
+static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int n, const uint8_t *base) {
+  SDL_Rect src = { 0, 0, pic->width, pic->height };
+  uint64_t t0 = SDL_GetPerformanceCounter();
+  int runs = FindRuns(pic, groups, n);
+  int quads = BuildQuads(pic, groups, n, runs);
+  uint64_t t1 = SDL_GetPerformanceCounter();
+  g_mi.t_planes = t1 - t0;
+  SDL_UpdateTexture(g_mi.base_tex, &src, base, (int)g_mi.pitch);
+  SDL_RenderSetClipRect(g_mi.renderer, &pic->dst);
+  SDL_RenderCopy(g_mi.renderer, g_mi.base_tex, &src, &pic->dst);
+  if (quads)
+    SDL_RenderGeometry(g_mi.renderer, g_mi.base_tex, g_mi.verts, quads * 4, g_mi.indices, quads * 6);
   SDL_RenderSetClipRect(g_mi.renderer, NULL);
-  g_mi.planes_drawn = count;
+  g_mi.planes_drawn = n - 1;
   g_mi.t_draw = SDL_GetPerformanceCounter() - t1;
 }
 
