@@ -74,6 +74,7 @@ static struct {
   LineShift line;
   int slide_x;                       // canvas columns the picture slid since the previous step
   int8_t obj_sx[128], obj_sy[128];
+  int cobj_ix, cobj_sx, cobj_sy;      // the canvas object's shift (MotionPpu_CanvasObject)
   int16_t obj_ix[128], obj_iy[128];  // whole game pixels each OAM entry was moved by
   uint8_t group_of[16][16][16];      // [prio][sx + 8][sy + 8] -> group id (0 = none yet)
   MotionGroup groups[kMotionMaxGroups];
@@ -567,6 +568,30 @@ void MotionPpu_MarkLayerBox(int layer, int x0, int y0, int x1, int y1) {
       g_mp.map[(size_t)y * w + x] = GroupFor(15, sx, sy, x, y);
 }
 
+void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy) {
+  g_mp.cobj_ix = g_mp.cobj_sx = g_mp.cobj_sy = 0;
+  *ix = *iy = 0;
+  if (!(g_mp.mode & kShift))
+    return;
+  dx += g_mp.slide_x;  // as an OAM entry's motion (EntryMotion)
+  if (abs(dx) > kMotionMaxJump || abs(dy) > kMotionMaxJump)
+    return;
+  double back = 1.0 - g_mp.alpha, ox = -back * dx, oy = -back * dy;
+  *ix = Round(ox), *iy = Round(oy);
+  g_mp.cobj_ix = *ix;
+  g_mp.cobj_sx = Round((ox - *ix) * g_mp.scale);
+  g_mp.cobj_sy = Round((oy - *iy) * g_mp.scale);
+}
+
+void MotionPpu_MarkCanvasPixel(bool object, int x, int y) {
+  if (!(g_mp.mode & kShift) || !g_mp.map || !g_mp.canvas)
+    return;
+  int w = g_mp.rec[g_mp.cur].picture_w, h = g_mp.rec[g_mp.cur].picture_h;
+  if (x < 0 || y < 0 || x >= w || y >= h)
+    return;
+  g_mp.map[(size_t)y * w + x] = object ? GroupFor(15, g_mp.cobj_sx, g_mp.cobj_sy, x, y) : 0;
+}
+
 int MotionPpu_ObjPixels(void) {
   return g_mp.obj_pixels;
 }
@@ -610,6 +635,21 @@ static void ProbeDrawn(void) {
       }
     }
   }
+}
+
+void MotionPpu_ProbeCanvasObject(const char *name, int level_x, int view_x) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+  const StepRecord *cur = &g_mp.rec[g_mp.cur];
+  int li = 112 + kLineBase;
+  if (!enabled || !(g_mp.mode & kShift) || !g_ppu->extended || !cur->seen[li])
+    return;
+  int k = g_mp.scale;
+  int layer0 = -(cur->h[li][0] + g_mp.layer_ih[0]) * k + g_mp.layer_sx[0];
+  int drawn = (view_x + g_mp.cobj_ix) * k + g_mp.cobj_sx;
+  fprintf(stderr, "drawn-probe f=%d step=%d e=0 id=%s moved=1 wx=%d tile=%d layer0=%d rel=0\n", snes_frame_counter,
+          (g_mp.mode & kRecord) != 0, name, level_x, drawn, layer0);
 }
 
 const char *MotionPpu_SnapReason(void) {
