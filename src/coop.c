@@ -75,7 +75,20 @@ static void CatchUp(void) {
   int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
   if (wait[0] || wait[1] || flag_sprites_locked)
     return;
+  // A runner at the movement stop cannot cross the clipping plane. Pull
+  // the trailing partner forward before that stop, not after clipping.
   for (int i = 0; i < 2; ++i) {
+    int pos = (int16)player_xpos;
+    bool pushing = (pos >= right - 28 && (int8)player_xspeed > 0 && OtherX() < pos) ||
+                   (pos <= left + 12 && (int8)player_xspeed < 0 && OtherX() > pos && left > 0);
+    if (pushing && abs(pos - OtherX()) > (right - left) / 2) {
+      Exchange();
+      if (!player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
+        if (trace) fprintf(stderr, "follow %u p%d x=%d bounds=%d:%d partner=%d\n", tick, second+1, player_xpos, left, right, OtherX());
+        Join(OtherX(), OtherY() - 8, player_current_power_up, player_current_item_box, 48);
+      }
+      Exchange();
+    }
     int x = (int16)player_xpos, y = (int16)(player_ypos - mirror_current_layer1_ypos);
     bool outside = x < left + 3 || x > right - 19 || y < -30;
     if (outside && !player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
@@ -93,7 +106,7 @@ static void BeginPair(void) {
   memset(held_by, 0, sizeof held_by);
   wait[0] = wait[1] = 0;
   Exchange();
-  Join(OtherX() + 24, OtherY(), player_current_power_up, player_current_item_box, 0);
+  Join(OtherX() + (OtherX() <= 32 ? 24 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
   Exchange();
 }
 
@@ -224,11 +237,10 @@ void Coop_PlayerTurns(void) {
     return;
   }
   Exchange();
+  uint32 prior = 0;
   if (trace) {
     memcpy(before, g_ram, sizeof before);
-    fprintf(stderr, "pair %u %d,%d %d,%d %02x:%02x wait=%d,%d %08x", tick,
-            OtherX(), OtherY(), player_xpos, player_ypos, partner.bytes[0x15], io_controller_hold1,
-            wait[0], wait[1], SharedHash(false));
+    prior = SharedHash(false);
   }
   if (decrement)
     for (int i = 0x1496; i <= 0x14a6; ++i)
@@ -236,6 +248,11 @@ void Coop_PlayerTurns(void) {
   player_hide_player_tile_flags = 0;
   if (!wait[1] && !player_freeze_player_flag)
     Turn();
+  if (trace) {
+    fprintf(stderr, "pair %u %d,%d %d,%d %02x:%02x wait=%d,%d %08x", tick,
+            OtherX(), OtherY(), WORD(before[0x94]), WORD(before[0x96]), partner.bytes[0x15], before[0x15],
+            wait[0], wait[1], prior);
+  }
   player_carrying_something_flag1 = player_carrying_something_flag2;
   player_carrying_something_flag2 = misc_player_on_solid_sprite = flag_player_in_lakitus_cloud = 0;
   if (trace)
