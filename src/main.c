@@ -26,6 +26,7 @@
 #include "smw_spc_player.h"
 #include "screen_shape.h"
 #include "smw_screen_shape.h"
+#include "motion_interp.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -95,6 +96,11 @@ static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
+// MotionInterpolation = On and the renderer supports it (motion_interp.h).
+static bool g_motion_on;
+// Joypad buttons pressed since the last logic step (motion interpolation latches them, so
+// a tap between two steps still reaches the game).
+static uint32 g_input_latched;
 static uint8 g_current_window_scale;
 static uint32 g_input_state;
 static bool g_display_perf;
@@ -400,6 +406,103 @@ static const struct RendererFuncs kSdlRendererFuncs = {
 };
 
 
+// Joypad state for the next logic step.
+static uint32 PlainInputs(void) {
+  // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
+  if (g_input_state & 0xf0)
+    g_gamepad[0].axis_buttons = 0;
+  if (g_input_state & 0xf0000)
+    g_gamepad[1].axis_buttons = 0;
+  return g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+}
+
+// SMW_RAM_HASH_LOG=FILE: one line per logic step, "frame fnv1a64-of-RAM", to check that
+// presentation never changes the game's state.
+static void RamHashLog_Step(void) {
+  static FILE *f;
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char *path = getenv("SMW_RAM_HASH_LOG");
+    f = path ? fopen(path, "w") : NULL;
+    enabled = f != NULL;
+  }
+  if (!enabled)
+    return;
+  uint64 h = 0xcbf29ce484222325ull;
+  for (size_t i = 0; i < 0x20000; i++)
+    h = (h ^ g_ram[i]) * 0x100000001b3ull;
+  fprintf(f, "%d %016llx\n", snes_frame_counter, (unsigned long long)h);
+  fflush(f);
+}
+
+static MotionPicture CurrentMotionPicture(void) {
+  return (MotionPicture){ g_present_rect, g_shape.scale, g_shape.picture_width, g_shape.picture_height };
+}
+
+// Draws the current PPU state again for an in-between picture.
+static void MotionRenderInBetween(uint8_t *buf, size_t pitch) {
+  RtlDrawPpuFrame(buf, pitch, g_ppu_render_flags);
+}
+
+// One display refresh with motion interpolation: 0, 1 or 2 logic steps, each rendered as
+// the plain path renders a frame, then one present (vsync).
+static uint8 MotionRefresh(uint32 *frame_ctr) {
+  MotionTick tick = MotionInterp_BeginRefresh();
+  uint64 t0 = SDL_GetPerformanceCounter();
+  g_apu_lock_wait_ticks = 0;
+  g_snes->disableRender = false;
+  uint8 is_replay = 0;
+  uint64 update_ticks = 0, render_ticks = 0;
+  for (int i = 0; i < tick.steps; i++) {
+    uint64 a = SDL_GetPerformanceCounter();
+    uint32 inputs = PlainInputs() | g_input_latched;
+    g_input_latched = 0;
+    is_replay = RtlRunFrame(inputs | GetActiveControllers());
+    RamHashLog_Step();
+    (*frame_ctr)++;
+    uint64 b = SDL_GetPerformanceCounter();
+    UpdateScreenShape();
+    size_t pitch;
+    uint8 *buf = MotionInterp_StepBuffer(&pitch);
+    RtlDrawPpuFrame(buf, pitch, g_ppu_render_flags);
+    MotionPicture pic = CurrentMotionPicture();
+    MotionInterp_StepRendered(&pic);
+    update_ticks += b - a;
+    render_ticks += SDL_GetPerformanceCounter() - b;
+  }
+  MotionPicture pic = CurrentMotionPicture();
+  MotionInterp_Present(&pic, tick, &MotionRenderInBetween);
+  if (g_frame_log) {
+    MotionLogInfo li = MotionInterp_LogInfo();
+    const MotionClock *c = MotionInterp_Clock();
+    // The plain path's ten columns (frame = refresh here; sleep = 0, vsync blocks in the
+    // present), then: logic steps this refresh, alpha, present done (ms since start),
+    // snaps (total), APU queue (logic frames), logic frames (total), in-between draw ms,
+    // measured refresh Hz, resyncs, dropped steps, paced.
+    fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x %d %.4f %.3f %u %d %u %.3f %.3f %u %u %d\n",
+            (unsigned)c->refreshes, FrameLogMs(g_frame_log_t0, t0), FrameLogMs(g_frame_log_prev, li.presented_at),
+            FrameLogMs(0, update_ticks), FrameLogMs(0, render_ticks), li.present_ms, 0.0,
+            FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100],
+            tick.steps, tick.snap ? 1.0 : tick.alpha, FrameLogMs(g_frame_log_t0, li.presented_at), li.snaps,
+            RtlApuQueueSize(), *frame_ctr, li.interp_ms, li.refresh_hz, c->resyncs, c->dropped_steps, li.paced);
+    g_frame_log_prev = li.presented_at;
+  }
+  return is_replay;
+}
+
+// Motion interpolation needs the SDL renderer (it draws the picture in layers).
+static bool StartMotionInterp(SDL_Window *window) {
+  if (g_config.output_method == kOutputMethod_OpenGL) {
+    fprintf(stderr, "MotionInterpolation needs OutputMethod = SDL; running without it\n");
+    return false;
+  }
+  SDL_DisplayMode mode;
+  int display = SDL_GetWindowDisplayIndex(window);
+  double hz = SDL_GetCurrentDisplayMode(display < 0 ? 0 : display, &mode) == 0 ? mode.refresh_rate : 0;
+  fprintf(stderr, "Motion interpolation on: display %d Hz, logic %.4f Hz\n", (int)hz, kMotionLogicHz);
+  return MotionInterp_Init(g_renderer, hz, kCanvasMaxWidth, kCanvasMaxHeight);
+}
+
 void MkDir(const char *s) {
 #if defined(_WIN32)
   _mkdir(s);
@@ -408,8 +511,9 @@ void MkDir(const char *s) {
 #endif
 }
 
-// Command line: [--config FILE] [--debug] [--screen-shape MODE] [ROM]. Reads the config
-// (FILE, or smw.ini found near the working folder). Returns the ROM path, or NULL.
+// Command line: [--config FILE] [--debug] [--screen-shape MODE] [--motion-interpolation
+// MODE] [ROM]. Reads the config (FILE, or smw.ini found near the working folder). Returns
+// the ROM path, or NULL.
 static const char *ParseCommandLine(int argc, char **argv) {
   argc--, argv++;
   const char *config_file = NULL;
@@ -423,11 +527,18 @@ static const char *ParseCommandLine(int argc, char **argv) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
   }
-  // One-launch override of the ini's ScreenShape: --screen-shape fill|original
-  const char *screen_shape_arg = NULL;
-  if (argc >= 2 && strcmp(argv[0], "--screen-shape") == 0) {
-    screen_shape_arg = argv[1];
-    argc -= 2, argv += 2;
+  // One-launch overrides of the ini: --screen-shape fill|original and
+  // --motion-interpolation on|off, in either order.
+  const char *screen_shape_arg = NULL, *motion_arg = NULL;
+  for (bool more = true; more && argc >= 2;) {
+    if (strcmp(argv[0], "--screen-shape") == 0)
+      screen_shape_arg = argv[1];
+    else if (strcmp(argv[0], "--motion-interpolation") == 0)
+      motion_arg = argv[1];
+    else
+      more = false;
+    if (more)
+      argc -= 2, argv += 2;
   }
   ParseConfigFile(config_file);
   if (screen_shape_arg) {
@@ -436,6 +547,8 @@ static const char *ParseCommandLine(int argc, char **argv) {
       Die("--screen-shape takes Fill or Original");
     g_config.screen_shape = (uint8)m;
   }
+  if (motion_arg && !ParseBool(motion_arg, &g_config.motion_interpolation))
+    Die("--motion-interpolation takes On or Off");
   return argv[0];
 }
 
@@ -593,20 +706,18 @@ typedef struct PlainLoop {
   FramePacer pacer;
   uint32 frame_ctr;
   bool has_bug_in_title;
+  uint8 last_is_replay;
 } PlainLoop;
 
 // One frame of the 60 fps loop: input, one logic step, the picture, then the pacer.
 static void RunPlainFrame(PlainLoop *loop) {
-  // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
-  if (g_input_state & 0xf0)
-    g_gamepad[0].axis_buttons = 0;
-  if (g_input_state & 0xf0000)
-    g_gamepad[1].axis_buttons = 0;
-  uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+  uint32 inputs = PlainInputs();
   uint64 frame_log_start = SDL_GetPerformanceCounter();
   g_frame_log_render_ms = g_frame_log_present_ms = 0;
   g_apu_lock_wait_ticks = 0;
   uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
+  loop->last_is_replay = is_replay;
+  RamHashLog_Step();
   double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
   double frame_log_sleep_ms = 0;
 
@@ -689,6 +800,8 @@ int main(int argc, char** argv) {
   if (!g_renderer_funcs.Initialize(window))
     return 1;
 
+  g_motion_on = g_config.motion_interpolation && StartMotionInterp(window);
+
   if (!StartAudio())
     return 1;
 
@@ -713,7 +826,7 @@ int main(int argc, char** argv) {
   }
   bool running = true;
   g_main_thread_id = SDL_ThreadID();
-  PlainLoop loop = { .frame_ctr = 0, .has_bug_in_title = false };
+  PlainLoop loop = { .frame_ctr = 0, .has_bug_in_title = false, .last_is_replay = 0 };
   FramePacer_Init(&loop.pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() }, 60);
   uint8 audiopaused = true;
 
@@ -729,8 +842,19 @@ int main(int argc, char** argv) {
     if (g_paused) {
       SDL_Delay(16);
       FramePacer_Reset(&loop.pacer);
+      if (g_motion_on)
+        MotionInterp_Reset();
       continue;
     }
+
+    // Motion interpolation presents every refresh; turbo and turbo replays keep the plain path.
+    if (g_motion_on && !g_turbo && !(loop.last_is_replay && g_replay_turbo)) {
+      loop.last_is_replay = MotionRefresh(&loop.frame_ctr);
+      FramePacer_Reset(&loop.pacer);
+      continue;
+    }
+    if (g_motion_on)
+      MotionInterp_Reset();
 
     RunPlainFrame(&loop);
   }
@@ -809,12 +933,14 @@ static void HandleCommand(uint32 j, bool pressed) {
   if (j <= kKeys_Controls_Last) {
     uint32 m = 1 << kKbdRemap[j - kKeys_Controls];
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
+    g_input_latched |= pressed ? m : 0;
     return;
   }
 
   if (j <= kKeys_ControlsP2_Last) {
     uint32 m = 0x1000 << kKbdRemap[j - kKeys_ControlsP2];
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
+    g_input_latched |= pressed ? m : 0;
     return;
   }
 

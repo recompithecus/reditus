@@ -674,6 +674,10 @@ static bool IsFrameEmpty(ApuWriteEnt *w) {
   return (w->ports[0] == 0) && (w->ports[1] == 0) && (w->ports[2] == 0) && (w->ports[3] == 0);
 }
 
+int RtlApuQueueSize(void) {
+  return g_apu_queue_size;
+}
+
 void RtlPushApuState(void) {
   RtlApuLock();
   if (!g_is_uploading_apu) {
