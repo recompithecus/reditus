@@ -451,6 +451,16 @@ bool RtlRunFrame(uint32 inputs) {
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 
+  // Test aid, off unless set: SMW_TEST_GOAL_AT=N ends the level at frame N as the goal
+  // sphere does (the end-of-level iris without walking to a goal).
+  static int goal_at = -2;
+  if (goal_at == -2)
+    goal_at = getenv("SMW_TEST_GOAL_AT") ? atoi(getenv("SMW_TEST_GOAL_AT")) : -1;
+  if (game_id == kGameID_SMW && snes_frame_counter == goal_at) {
+    g_ram[0x1493] = 0xff;  // timer_end_level
+    g_ram[0x0dda] = 0xff;  // misc_music_register_backup
+  }
+
   uint64 perf_t0 = SDL_GetPerformanceCounter();
   RtlRunFrameCompare();
   g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
@@ -789,16 +799,18 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels) {
 }
 
 // Test cheats (CheatLife / CheatJump keys), applied to RAM between frames so the ROM
-// cross-check sees them too. SMW: 'w' gives star power and makes small Mario big, 'q' a
-// jump in mid-air.
+// cross-check sees them too. SMW: 'w' gives star power, fire Mario (unless caped) and
+// puts a mushroom in an empty item box; 'q' a jump in mid-air.
 // Off unless SMW_TEST_CHEATS is set, so a stray key never changes a player's game.
 void RtlCheat(char c) {
   if (game_id != kGameID_SMW || !getenv("SMW_TEST_CHEATS"))
     return;
   if (c == 'w') {
     g_ram[0x1490] = 0xff;  // star power timer
-    if (g_ram[0x19] == 0)
-      g_ram[0x19] = 1;     // and big Mario (spin jumps break turn blocks)
+    if (g_ram[0x19] != 2)
+      g_ram[0x19] = 3;     // and fire Mario (big: spin jumps break turn blocks; fireballs)
+    if (g_ram[0x0dc2] == 0)
+      g_ram[0x0dc2] = 1;   // a mushroom in the item box
   } else if (c == 'q') {
     g_ram[0x7d] = 0xb0;    // player Y speed: upward
   }
