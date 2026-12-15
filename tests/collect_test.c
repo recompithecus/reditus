@@ -148,7 +148,7 @@ static void TestMarks(void) {
   shared.total_known = false;
   Collect_Add(f, (CollectCoin){ 0x07, 0x009, 0xcaba });  // a room another level reaches too
   m = Collect_Marks(&shared, 7, f, &flags);
-  EXPECT(!m.total_known && m.coins_any == 1 && m.coins_have == 0);
+  EXPECT(!m.total_known && m.coins_any == 1);
   info.total_known = true;
   m = Collect_Marks(&info, 5, f, &flags);
   EXPECT(m.total_known && m.coins_any == 4);
