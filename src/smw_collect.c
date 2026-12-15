@@ -202,7 +202,7 @@ static void AidMoveToCoin(int i) {
     high = true;
   int x = player_xpos + dx;
   last_x = x;
-  if (!jump && x == tx && (int)player_xpos == tx) {
+  if (!jump && x == tx && (int)player_xpos == tx && abs((int)player_ypos - ty) <= 8) {
     // Over the coin: drop him through it from just above every 20 frames, as a fall
     // does (pinned in place, some rooms never ran the coin's block code).
     if (g_frames_in_room % 20 == 0)
@@ -211,7 +211,10 @@ static void AidMoveToCoin(int i) {
   }
   if (getenv("SMW_COLLECT_LOG") && g_frames_in_room % 30 == 0)
     fprintf(stderr, "collect: aid coin %d player %d,%d target %d,%d high=%d\n", i, player_xpos, player_ypos, tx, ty, high);
-  AidPlace(x, high && abs(tx - x) > 8 ? 16 : ty);
+  int want_y = high && abs(tx - x) > 8 ? 16 : ty, dy = want_y - (int)player_ypos;
+  if (!jump)
+    dy = dy > 8 ? 8 : dy < -8 ? -8 : dy;  // vertically too: a jump leaves the camera behind
+  AidPlace(x, player_ypos + dy);
 }
 
 static void TestTouchCoins(void) {
