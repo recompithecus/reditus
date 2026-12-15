@@ -226,12 +226,15 @@ static void UpdateScreenKind(void) {
   // and keep showing it. 0x12 prepares a level and 0x14 plays it; 0x07 is the title demo
   // and 0x08-0x0A the file and player select over it; 0x0C loads and 0x0E shows the
   // overworld (latched at the load, so its fade-in already fills).
+  // The title (0x04 prepares it, 0x06 opens the circle, 0x07 plays the demo) and the file
+  // and player select over it (0x08-0x0A) show the demo level: it fills like a level and
+  // BG3 (logo, menus) stays in the native view. 0x02 fades the demo out to reload the
+  // title, and 0x03 loads it with the screen off: both keep what was showing.
   uint8 mode = misc_game_mode;
-  if (mode & 1)
+  if ((mode & 1) || mode == 0x02)
     return;
-  // The title and file select scene (0x06-0x0A) is a one-screen level, not a tiling: it
-  // keeps the native frame. kScreen_TitleLevel stays available for a later pass.
   g_screen_kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
+                  (mode >= 0x04 && mode <= 0x0A) ? kScreen_TitleLevel :
                   (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
 }
 
@@ -631,10 +634,35 @@ uint16 SmwMarginSpawnX(uint16 rel) {
   return rel;
 }
 
+// SMW_PROBE_DEMO=1: one line per frame of the title's attract demo (game mode 0x07) with
+// the player's position and state, to compare demo runs line by line.
+static void ProbeDemo(void) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_DEMO") != NULL;
+  if (!enabled || misc_game_mode != 0x07)
+    return;
+  int live = 0;
+  for (int k = 0; k < 12; k++)
+    live += spr_current_status[k] != 0;
+  fprintf(stderr, "demo f=%d x=%d y=%d xs=%d ys=%d st=%d pose=%d pow=%d air=%d cam=%d,%d spr=%d\n",
+          snes_frame_counter, player_xpos, player_ypos, (int8)player_xspeed, (int8)player_yspeed,
+          player_current_state, player_current_pose, player_current_power_up, player_in_air_flag,
+          mirror_current_layer1_xpos, mirror_current_layer1_ypos, live);
+}
+
 bool SmwScreenShape_WantMineOnly(void) {
+  ProbeDemo();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
+  bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
+  // SMW_TITLE_WIDE_SPRITES=1 (experiment): the title's demo level (prepare 0x04 to demo
+  // 0x07) also spawns and keeps sprites at the picture's edges, C code only.
+  static int title_wide = -1;
+  if (title_wide < 0)
+    title_wide = getenv("SMW_TITLE_WIDE_SPRITES") != NULL;
+  bool title = title_wide && misc_game_mode >= 0x04 && misc_game_mode <= 0x07;
   g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
-      misc_game_mode >= 0x11 && misc_game_mode <= 0x14 && !(misc_nmito_use_flag & 0x80);
+      (level || title) && !(misc_nmito_use_flag & 0x80);
   return g_sprite_margins_live;
 }
 
