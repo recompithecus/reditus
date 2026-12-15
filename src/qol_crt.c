@@ -1,5 +1,6 @@
 // CRT look (Crt = Off | Scanlines | Crt): presentation only, on the SDL renderer the game
-// presents through (plain and motion-interpolated paths, through the present hooks).
+// presents through (plain and motion-interpolated paths, through the present hooks; the
+// offscreen texture and the order are qol_present.c's).
 //
 // Scanlines: a dark band at the bottom of every game pixel row, on the picture at its
 // integer scale k (band height about k / 3 window pixels). Crt: the frame is drawn into an
@@ -19,21 +20,10 @@ enum {
   kScanlineAlpha = 110,
 };
 
-static SDL_Texture *g_target, *g_mask;
-static int g_target_w, g_target_h, g_mask_w;
-static bool g_redirected;
+static SDL_Texture *g_mask;
+static int g_mask_w;
 static SDL_Rect *g_rects;
 static int g_rects_cap;
-
-static bool EnsureTarget(SDL_Renderer *r, int w, int h) {
-  if (g_target && w == g_target_w && h == g_target_h)
-    return true;
-  if (g_target)
-    SDL_DestroyTexture(g_target);
-  g_target = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
-  g_target_w = w, g_target_h = h;
-  return g_target != NULL;
-}
 
 // One row of the aperture grille, stretched over the whole height (nearest filtering).
 static bool EnsureMask(SDL_Renderer *r, int w) {
@@ -58,7 +48,9 @@ static bool EnsureMask(SDL_Renderer *r, int w) {
   return true;
 }
 
-static void DrawScanlines(SDL_Renderer *r, const MotionPicture *pic) {
+void QolCrt_DrawScanlines(SDL_Renderer *r, const MotionPicture *pic) {
+  if (g_qol.crt == kQolCrt_Off)
+    return;
   int k = pic->scale, band = k >= 3 ? (k + 1) / 3 : 1;
   if (k < 2)
     return;  // at scale 1 a band would hide whole rows
@@ -79,9 +71,15 @@ static void DrawScanlines(SDL_Renderer *r, const MotionPicture *pic) {
   SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
 
-// The target drawn as a curved screen: each vertex of a grid over the window moves toward
-// the centre by a little more the farther it is along the other axis.
-static void DrawCurved(SDL_Renderer *r, int w, int h) {
+void QolCrt_DrawMask(SDL_Renderer *r, int w) {
+  if (EnsureMask(r, w))
+    SDL_RenderCopy(r, g_mask, NULL, NULL);
+}
+
+// src (a rect of the texture tex, tex_w x tex_h) drawn into dst as a curved screen: each
+// vertex of a grid moves toward the centre by a little more the farther it is along the
+// other axis, and darkens toward the corners.
+void QolCrt_DrawCurved(SDL_Renderer *r, SDL_Texture *tex, int tex_w, int tex_h, SDL_Rect src, SDL_Rect dst) {
   static SDL_Vertex v[(kGridX + 1) * (kGridY + 1)];
   static int idx[kGridX * kGridY * 6];
   for (int j = 0; j <= kGridY; j++) {
@@ -91,7 +89,9 @@ static void DrawCurved(SDL_Renderer *r, int w, int h) {
       float dx = x * (1 - 0.04f * y * y), dy = y * (1 - 0.06f * x * x);
       float shade = 1 - 0.28f * (x * x * x * x + y * y * y * y) / 2;
       Uint8 c = (Uint8)(255 * shade);
-      v[j * (kGridX + 1) + i] = (SDL_Vertex){ { (dx + 1) * 0.5f * w, (dy + 1) * 0.5f * h }, { c, c, c, 255 }, { u, t } };
+      SDL_FPoint pos = { dst.x + (dx + 1) * 0.5f * dst.w, dst.y + (dy + 1) * 0.5f * dst.h };
+      SDL_FPoint tc = { (src.x + u * src.w) / tex_w, (src.y + t * src.h) / tex_h };
+      v[j * (kGridX + 1) + i] = (SDL_Vertex){ pos, { c, c, c, 255 }, tc };
     }
   }
   int n = 0;
@@ -102,30 +102,5 @@ static void DrawCurved(SDL_Renderer *r, int w, int h) {
       idx[n++] = b, idx[n++] = d, idx[n++] = c;
     }
   }
-  SDL_RenderGeometry(r, g_target, v, (kGridX + 1) * (kGridY + 1), idx, n);
-}
-
-void QolCrt_Before(SDL_Renderer *r, const MotionPicture *pic) {
-  g_redirected = false;
-  if (g_qol.crt != kQolCrt_Crt || !SDL_RenderTargetSupported(r))
-    return;
-  int w, h;
-  if (SDL_GetRendererOutputSize(r, &w, &h) != 0 || w <= 0 || h <= 0 || !EnsureTarget(r, w, h))
-    return;
-  g_redirected = SDL_SetRenderTarget(r, g_target) == 0;
-}
-
-void QolCrt_After(SDL_Renderer *r, const MotionPicture *pic) {
-  if (g_qol.crt == kQolCrt_Off)
-    return;
-  DrawScanlines(r, pic);
-  if (!g_redirected)
-    return;
-  if (EnsureMask(r, g_target_w))
-    SDL_RenderCopy(r, g_mask, NULL, NULL);
-  SDL_SetRenderTarget(r, NULL);
-  g_redirected = false;
-  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
-  SDL_RenderClear(r);
-  DrawCurved(r, g_target_w, g_target_h);
+  SDL_RenderGeometry(r, tex, v, (kGridX + 1) * (kGridY + 1), idx, n);
 }

@@ -44,7 +44,10 @@ static bool SetCrt(const char *v) {
   return false;
 }
 
+static bool SetNativeToggle(const char *v) { return SetBool(&g_qol.native_toggle, v); }
+
 static const QolKey kQolKeys[] = {
+  { "NativeToggle", "native-toggle", true, SetNativeToggle },
   { "Crt", "crt", false, SetCrt },
   { NULL },
 };

@@ -37,6 +37,7 @@ enum {
   kKeys_ToggleRenderer,
   kKeys_VolumeUp,
   kKeys_VolumeDown,
+  kKeys_NativeFrame,  // NativeToggle enhancement: wide picture / native view (keyboard n, pad R2)
   kKeys_Total,
 };
 
