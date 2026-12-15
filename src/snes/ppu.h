@@ -45,7 +45,7 @@ enum {
   kPpuMarginTile_Vram = -1,
   kPpuMarginTile_Empty = -2,
 };
-typedef int PpuMarginTileFunc(int layer, int wx, int wy);
+typedef int PpuMarginTileFunc(Ppu *ppu, int layer, int wx, int wy);
 
 enum {
   kPpuRenderFlags_NewRenderer = 1,
@@ -244,6 +244,8 @@ void ppu_handleVblank(Ppu* ppu);
 void ppu_runLine(Ppu* ppu, int line);
 // Draws a margin line (line < 1 or line > 224) of an extended frame.
 void ppu_runExtraLine(Ppu *ppu, int line);
+// The BG tilemap entry VRAM holds at PPU-space pixel (wx, wy) of a layer.
+uint16 PpuVramTileEntry(Ppu *ppu, int layer, int wx, int wy);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadInfo *sli);

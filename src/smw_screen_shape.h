@@ -20,6 +20,9 @@ bool SmwScreenShape_WantMargins(Ppu *ppu);
 // Sets up the PPU for this frame. Returns the margin rows per side to draw (0 = native).
 int SmwScreenShape_BeginFrame(Ppu *ppu);
 
+// SMW_PROBE_BG3=1: print the BG3 tilemap under the native view every 2 s (layout probe).
+void SmwScreenShape_ProbeBg3(Ppu *ppu);
+
 // Sprites in the margins (0 = upstream behaviour).
 extern int g_smw_slot_full_count;  // times a sprite found no free slot
 int SmwSpriteMarginX(void);

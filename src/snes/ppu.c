@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <limits.h>
 
 #include "snes.h"
 #include "snes_regs.h"
@@ -422,6 +423,73 @@ static inline uint32 PpuVramTileAt(Ppu *ppu, uint layer, uint wx, uint wy) {
   return ppu->vram[(sc_offs + ((wx >> 3) & 0x1f)) & 0x7fff];
 }
 
+uint16 PpuVramTileEntry(Ppu *ppu, int layer, int wx, int wy) {
+  return (uint16)PpuVramTileAt(ppu, layer, (uint)wx, (uint)wy);
+}
+
+static inline int FloorMod(int a, int m) {
+  int r = a % m;
+  return r < 0 ? r + m : r;
+}
+
+// One BG pixel of an extended frame at canvas column cx, PPU-space row wy. Returns the
+// z-buffer value to write, or 0 for a transparent pixel.
+static PpuZbufType PpuBgPixelAt(Ppu *ppu, uint layer, int cx, int wy, bool margin_row,
+                                PpuZbufType zhi, PpuZbufType zlo, bool bpp4) {
+  int wx = cx + ppu->hScroll[layer];
+  int tile = kPpuMarginTile_Vram;
+  if ((margin_row || cx < 0 || cx >= 256) && ppu->marginTile)
+    tile = ppu->marginTile(ppu, layer, wx, wy);
+  if (tile == kPpuMarginTile_Vram)
+    tile = PpuVramTileAt(ppu, layer, (uint)wx, (uint)wy);
+  if (tile < 0)
+    return 0;
+  int row = (tile & 0x8000) ? 7 - (wy & 7) : (wy & 7);
+  int tileadr = PPU_bgTileAdr(ppu, layer);
+  uint32 bits;
+  if (bpp4) {
+    const uint16 *addr = &ppu->vram[(tileadr + row + (tile & 0x3ff) * 16) & 0x7fff];
+    bits = addr[0] | addr[8] << 16;
+  } else {
+    bits = ppu->vram[(tileadr + row + (tile & 0x3ff) * 8) & 0x7fff];
+  }
+  int b = (tile & 0x4000) ? (wx & 7) : 7 - (wx & 7);
+  int pixel = (bits >> b) & 1 | (bits >> (b + 7)) & 2;
+  if (bpp4)
+    pixel |= (bits >> (b + 14)) & 4 | (bits >> (b + 21)) & 8;
+  if (!pixel)
+    return 0;
+  PpuZbufType z = ((tile & 0x2000) ? zhi : zlo) + ((tile & 0x1c00) >> (bpp4 ? 6 : 8));
+  return z + pixel;
+}
+
+// Mosaic on an extended frame: blocks line up with the native view's (x from 0, lines
+// from 0), and continue into the margins.
+static void PpuDrawBackground_ExtendedMosaic(Ppu *ppu, int y, bool sub, uint layer, PpuZbufType zhi, PpuZbufType zlo, bool bpp4,
+                                             const PpuWindows *win, bool margin_row) {
+  int m = PPU_mosaicSize(ppu);
+  int qy = y - FloorMod(y, m);
+  if (layer == 2)
+    qy += ppu->bg3LineOffset;
+  int wy = qy + ppu->vScroll[layer];
+  for (size_t windex = 0; windex < win->nr; windex++) {
+    if (win->bits & (1 << windex))
+      continue;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
+    PpuZbufType v = 0;
+    int last_q = INT_MIN;
+    for (int cx = win->edges[windex]; cx < win->edges[windex + 1]; cx++) {
+      int qx = cx - FloorMod(cx, m);
+      if (qx != last_q) {
+        v = PpuBgPixelAt(ppu, layer, qx, wy, margin_row, zhi, zlo, bpp4);
+        last_q = qx;
+      }
+      if (v && (v & 0xff00) > (dstz[cx] & 0xff00) - 0 && v > dstz[cx])
+        dstz[cx] = v;
+    }
+  }
+}
+
 // Draws a whole line of a 2bpp or 4bpp BG layer of an extended frame. Tiles that touch
 // the native view come from VRAM, exactly as on the SNES; margin tiles come from
 // ppu->marginTile when the game supplies them. y is the 1-based line and may lie outside
@@ -432,6 +500,10 @@ static void PpuDrawBackground_Extended(Ppu *ppu, int y, bool sub, uint layer, Pp
   PpuWindows win;
   IS_SCREEN_WINDOWED(ppu, sub, layer) ? PpuWindows_Calc(&win, ppu, layer) : PpuWindows_Clear(&win, ppu, layer);
   bool margin_row = y < 1 || y > 224;
+  if (PPU_mosaicSize(ppu) > 1 && PPU_mosaicEnabled(ppu, layer)) {
+    PpuDrawBackground_ExtendedMosaic(ppu, y, sub, layer, zhi, zlo, bpp4, &win, margin_row);
+    return;
+  }
   if (layer == 2)
     y += ppu->bg3LineOffset;
   int wy = y + ppu->vScroll[layer];
@@ -450,7 +522,7 @@ static void PpuDrawBackground_Extended(Ppu *ppu, int y, bool sub, uint layer, Pp
       bool in_view = !margin_row && tile_left + 8 > 0 && tile_left < 256;
       int tile = kPpuMarginTile_Vram;
       if (!in_view && ppu->marginTile)
-        tile = ppu->marginTile(layer, wx, wy);
+        tile = ppu->marginTile(ppu, layer, wx, wy);
       if (tile == kPpuMarginTile_Vram)
         tile = PpuVramTileAt(ppu, layer, (uint)wx, (uint)wy);
       if (tile >= 0) {

@@ -4,9 +4,14 @@
 // come from the level's Map16 layout in RAM, not from VRAM, because VRAM only holds the
 // columns and rows the game streamed in around the camera. Past the level's bounds the
 // margin is black on every layer.
+//
+// The P-switch and ON/OFF swaps need nothing here: the game swaps the tiles' graphics
+// (animated CHR in VRAM), and margin tiles use the same graphics.
 #include "smw_screen_shape.h"
 
 #include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "consts.h"
 #include "funcs.h"
@@ -18,18 +23,22 @@
 int g_screen_extra_x, g_screen_extra_y;
 
 enum {
-  kLayer2_Vram,        // no Map16 source: margins read VRAM
-  kLayer2_Background,  // layer 2 is a repeating background (Map16 BG tiles)
-  kLayer2_Level,       // layer 2 is horizontal level data
+  kLayer_Vram,        // no Map16 source: margins read VRAM
+  kLayer_Background,  // layer 2 is a repeating background (Map16 BG tiles)
+  kLayer_Level,       // level data (horizontal or vertical layout)
 };
 
-static struct {
-  int hi_x[2], hi_y[2];   // world position minus the PPU's 10-bit scroll, per layer
-  bool l1_vertical;
-  bool l1_known;
-  int l1_cols, l1_rows;   // layer 1 size in Map16 tiles
-  int l2_kind;
-} g_frame;
+typedef struct LayerSource {
+  int kind;
+  bool vertical;          // vertical layout: two screens wide, screens stacked
+  const uint16 *screens;  // RAM address of each screen's Map16 low bytes
+  int screen_count;       // entries in `screens` that belong to this layer
+  int cols, rows;         // layer size in Map16 tiles
+  int hi_x, hi_y;         // world position minus the PPU's 10-bit scroll
+} LayerSource;
+
+static LayerSource g_layer[2];
+static bool g_level_on_screen;
 
 static int HighBits(int world, int ppu_scroll) {
   int d = world - ppu_scroll;
@@ -52,25 +61,27 @@ static int Map16Entry(uint16 id, int pipe_screen, int fx, int fy) {
 }
 
 static int LevelTile(int layer, int fx, int fy) {
-  const uint16 *screens = GetLayerLayoutPtr(layer, misc_level_mode_setting);
-  if (screens == NULL)
-    return kPpuMarginTile_Vram;
+  const LayerSource *src = &g_layer[layer];
   if (fx < 0 || fy < 0)
     return kPpuMarginTile_Empty;
   int col = fx >> 4, row = fy >> 4;
+  if (col >= src->cols || row >= src->rows)
+    return kPpuMarginTile_Empty;
   uint32 idx;
   int pipe_screen;
-  if (layer == 0 && g_frame.l1_vertical) {
-    if (col >= 32 || row >= g_frame.l1_rows)
+  if (src->vertical) {
+    // BufferScrollingTiles_Layer*_VerticalLevel: the right screen sits 0x100 after the left.
+    int screen = row >> 4;
+    if (screen >= src->screen_count)
       return kPpuMarginTile_Empty;
-    idx = screens[row >> 4] + ((col & 16) ? 0x100 : 0) + (row & 15) * 16 + (col & 15);
-    pipe_screen = row >> 4;
+    idx = src->screens[screen] + ((col & 16) ? 0x100 : 0) + (row & 15) * 16 + (col & 15);
+    pipe_screen = screen;
   } else {
-    int max_screens = layer == 0 ? 32 : 16;
-    if (col >= g_frame.l1_cols || (col >> 4) >= max_screens || row >= g_frame.l1_rows)
+    int screen = col >> 4;
+    if (screen >= src->screen_count)
       return kPpuMarginTile_Empty;
-    idx = screens[col >> 4] + row * 16 + (col & 15);
-    pipe_screen = col >> 4;
+    idx = src->screens[screen] + row * 16 + (col & 15);
+    pipe_screen = screen;
   }
   if (idx >= 0x10000)
     return kPpuMarginTile_Empty;
@@ -96,28 +107,68 @@ static int BackgroundTile(int fx, int fy) {
   return tp[((fx >> 3) & 1) * 2 + ((fy >> 3) & 1)];
 }
 
-static int SmwMarginTile(int layer, int wx, int wy) {
-  if (layer > 1)
+// Layer 3 after the IRQ split (tides, water, level images) reads VRAM: the game loads
+// the whole 512x512 layer 3 map once. Only the status bar rows (tilemap rows 0-4 of the
+// top-left quarter, rewritten every frame) must not wrap into the margins.
+static int Layer3Tile(Ppu *ppu, int wx, int wy) {
+  if (ppu->bg3ClipToView)
+    return kPpuMarginTile_Vram;  // status bar lines: BG3 is the HUD itself
+  if (((wy >> 3) & 63) < 5 && ((wx >> 3) & 63) < 32)
+    return kPpuMarginTile_Empty;
+  return kPpuMarginTile_Vram;
+}
+
+static int SmwMarginTile(Ppu *ppu, int layer, int wx, int wy) {
+  if (layer == 2)
+    return Layer3Tile(ppu, wx, wy);
+  if (layer > 2)
     return kPpuMarginTile_Vram;
-  int fx = wx + g_frame.hi_x[layer], fy = wy + g_frame.hi_y[layer];
-  if (layer == 0)
-    return g_frame.l1_known ? LevelTile(0, fx, fy) : kPpuMarginTile_Vram;
-  switch (g_frame.l2_kind) {
-  case kLayer2_Background: return BackgroundTile(fx, fy);
-  case kLayer2_Level: return LevelTile(1, fx, fy);
+  const LayerSource *src = &g_layer[layer];
+  int fx = wx + src->hi_x, fy = wy + src->hi_y;
+  switch (src->kind) {
+  case kLayer_Background: return BackgroundTile(fx, fy);
+  case kLayer_Level: return LevelTile(layer, fx, fy);
   default: return kPpuMarginTile_Vram;
   }
 }
 
-static int Layer2Kind(uint8 mode) {
-  // Mirrors kLmHook_BufferTilemap_L2: how the game itself streams layer 2.
-  switch (mode) {
-  case 0: case 10: case 12: case 13: case 14: case 17: case 30:
-    return kLayer2_Background;
-  case 1: case 2: case 15: case 31:
-    return kLayer2_Level;
-  default:
-    return kLayer2_Vram;
+// How the game itself streams each layer, from kLmHook_BufferTilemap_L1/L2 and
+// kLevelDataLayoutTables_Layer*LoPtrs. Screen counts are the table entries per layer.
+static void SetupLayerSources(Ppu *ppu) {
+  uint8 mode = misc_level_mode_setting;
+  int horiz_rows = g_lunar_magic ? lm_level_height >> 4 : 27;
+  int vert_rows = camera_last_screen_vert * 16;
+  for (int layer = 0; layer < 2; layer++) {
+    LayerSource *src = &g_layer[layer];
+    src->kind = kLayer_Vram;
+    src->vertical = (misc_level_layout_flags >> layer) & 1;
+    src->screens = GetLayerLayoutPtr(layer, mode);
+    src->hi_x = HighBits(layer ? mirror_current_layer2_xpos : mirror_current_layer1_xpos, ppu->hScroll[layer]);
+    src->hi_y = HighBits(layer ? mirror_current_layer2_ypos : mirror_current_layer1_ypos, ppu->vScroll[layer]);
+    if (src->screens == NULL)
+      continue;
+    if (layer == 0) {
+      src->kind = kLayer_Level;
+      bool mixed = mode >= 3 && mode <= 6;  // the table holds both layers
+      src->screen_count = src->vertical ? (mixed ? 14 : 28) : (mixed ? 16 : 32);
+    } else {
+      switch (mode) {
+      case 0: case 10: case 12: case 13: case 14: case 17: case 30:
+        src->kind = kLayer_Background;
+        break;
+      case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8: case 15: case 31:
+        src->kind = kLayer_Level;
+        break;
+      }
+      src->screen_count = src->vertical ? 14 : 16;
+    }
+    if (src->vertical) {
+      src->cols = 32;
+      src->rows = IntMin(vert_rows, src->screen_count * 16);
+    } else {
+      src->cols = IntMin(camera_last_screen_horiz, src->screen_count) * 16;
+      src->rows = horiz_rows;
+    }
   }
 }
 
@@ -125,23 +176,32 @@ static int16 ClampI16(int v) {
   return v < -30000 ? -30000 : v > 30000 ? 30000 : v;
 }
 
+static void UpdateLevelOnScreen(void) {
+  // Even game modes say what is on screen; odd ones fade it in or out (mosaic, brightness)
+  // and keep showing it. 0x12 prepares a level, 0x14 plays it.
+  uint8 mode = misc_game_mode;
+  if (!(mode & 1))
+    g_level_on_screen = (mode == 0x12 || mode == 0x14);
+}
+
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
   if (g_screen_extra_x <= 0 && g_screen_extra_y <= 0)
     return false;
-  if (misc_game_mode != 0x14)  // levels only; title, overworld and cutscenes stay native
+  if (!g_level_on_screen)  // title, overworld and cutscenes stay native
     return false;
   if (PPU_mode(ppu) != 1 || (misc_nmito_use_flag & 0x80))  // Mode 7 bosses stay native
     return false;
-  if (PPU_mosaicSize(ppu) > 1 && (ppu->mosaic & 0xf))
-    return false;
   return true;
 }
+
+static void MarginSelfCheck(Ppu *ppu);
 
 int SmwScreenShape_BeginFrame(Ppu *ppu) {
   ppu->extended = false;
   ppu->marginTile = NULL;
   ppu->bg3LineOffset = 0;
   ppu->bg3ClipToView = false;
+  UpdateLevelOnScreen();
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
@@ -150,36 +210,57 @@ int SmwScreenShape_BeginFrame(Ppu *ppu) {
   ppu->marginRows = ey;
   ppu->renderBuffer -= ex * 4;  // the caller points it at the native view's left edge
   ppu->marginTile = &SmwMarginTile;
+  SetupLayerSources(ppu);
 
-  g_frame.hi_x[0] = HighBits(mirror_current_layer1_xpos, ppu->hScroll[0]);
-  g_frame.hi_y[0] = HighBits(mirror_current_layer1_ypos, ppu->vScroll[0]);
-  g_frame.hi_x[1] = HighBits(mirror_current_layer2_xpos, ppu->hScroll[1]);
-  g_frame.hi_y[1] = HighBits(mirror_current_layer2_ypos, ppu->vScroll[1]);
-  g_frame.l1_vertical = (misc_level_layout_flags & 1) != 0;
-  g_frame.l1_known = GetLayerLayoutPtr(0, misc_level_mode_setting) != NULL;
-  if (g_frame.l1_vertical) {
-    g_frame.l1_cols = 32;
-    g_frame.l1_rows = camera_last_screen_vert * 16;
-  } else {
-    g_frame.l1_cols = camera_last_screen_horiz * 16;
-    g_frame.l1_rows = g_lunar_magic ? lm_level_height >> 4 : 27;
-  }
-  g_frame.l2_kind = Layer2Kind(misc_level_mode_setting);
-
-  if (g_frame.l1_known) {
-    int full_x = ppu->hScroll[0] + g_frame.hi_x[0];
-    int full_y = ppu->vScroll[0] + g_frame.hi_y[0];
+  const LayerSource *l1 = &g_layer[0];
+  if (l1->kind == kLayer_Level) {
+    int full_x = ppu->hScroll[0] + l1->hi_x;
+    int full_y = ppu->vScroll[0] + l1->hi_y;
     ppu->boundLeft = ClampI16(-full_x);
-    ppu->boundRight = ClampI16(g_frame.l1_cols * 16 - full_x);
+    ppu->boundRight = ClampI16(l1->cols * 16 - full_x);
     ppu->boundTop = ClampI16(-full_y);
-    ppu->boundBottom = ClampI16(g_frame.l1_rows * 16 - full_y);
+    ppu->boundBottom = ClampI16(l1->rows * 16 - full_y);
   } else {
     ppu->boundLeft = ppu->boundTop = -30000;
     ppu->boundRight = ppu->boundBottom = 30000;
   }
+  MarginSelfCheck(ppu);
   return ey;
 }
 
+// SMW_MARGIN_CHECK=1: each frame, compare the Map16 source with VRAM for every tile of the
+// native view (where VRAM is fresh) and log the match rate per layer once a second. This
+// checks the margin source in every level mode the run visits.
+static void MarginSelfCheck(Ppu *ppu) {
+  static int enabled = -1;
+  static long checked[2], mismatched[2];
+  static int frames;
+  if (enabled < 0)
+    enabled = getenv("SMW_MARGIN_CHECK") != NULL;
+  if (!enabled)
+    return;
+  for (int layer = 0; layer < 2; layer++) {
+    if (g_layer[layer].kind == kLayer_Vram || !(ppu->screenEnabled[0] & (1 << layer)))
+      continue;
+    // Skip the outer tile ring: the game streams those as the camera moves.
+    for (int y = 1 + 16; y <= 224 - 16; y += 8) {
+      for (int x = 16; x < 256 - 16; x += 8) {
+        int wx = x + ppu->hScroll[layer], wy = y + ppu->vScroll[layer];
+        int t = SmwMarginTile(ppu, layer, wx, wy);
+        if (t < 0)
+          continue;
+        checked[layer]++;
+        if ((uint16)t != PpuVramTileEntry(ppu, layer, wx, wy))
+          mismatched[layer]++;
+      }
+    }
+  }
+  if (++frames % 60 == 0) {
+    fprintf(stderr, "margin-check mode=%d layout=%d L1 %ld/%ld L2(kind %d) %ld/%ld mismatched\n",
+            misc_level_mode_setting, misc_level_layout_flags, mismatched[0], checked[0],
+            g_layer[1].kind, mismatched[1], checked[1]);
+  }
+}
 // ---------------------------------------------------------------------------------------
 // Sprites in the margins. All of these return the upstream values when the margin is 0
 // (Original, native screens, Mode 7 levels), so those behave exactly as upstream.
@@ -221,4 +302,21 @@ int SmwSpriteDrawWiden(void) {
   // (up to 32 px right of the base) below 384; on the left, tiles stay at or above 384.
   // So sprites show up to 95 px into each margin.
   return SmwSpriteMarginX() ? 31 : 0;
+}
+
+void SmwScreenShape_ProbeBg3(Ppu *ppu) {
+  static int enabled = -1, frames;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_BG3") != NULL;
+  if (!enabled || ++frames % 120)
+    return;
+  fprintf(stderr, "bg3-probe mode=%02x scroll=%d,%d bg3sc=%02x tm=%02x\n", misc_game_mode,
+          ppu->hScroll[2], ppu->vScroll[2], ppu->bgXsc[2], ppu->screenEnabled[0]);
+  for (int ty = 0; ty < 28; ty++) {
+    char line[32 * 5 + 8];
+    int n = 0;
+    for (int tx = 0; tx < 32; tx++)
+      n += snprintf(line + n, sizeof(line) - n, "%04x ", PpuVramTileEntry(ppu, 2, tx * 8 + ppu->hScroll[2], ty * 8 + ppu->vScroll[2]));
+    fprintf(stderr, "bg3 %02d %s\n", ty, line);
+  }
 }

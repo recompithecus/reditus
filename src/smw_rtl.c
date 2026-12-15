@@ -88,6 +88,7 @@ void SmwDrawPpuFrame(void) {
   // Screen shape: rows run from 1 - rows to 224 + rows. The status bar (BG3 above the
   // IRQ split) moves up by `rows` so it stays at the top of the canvas; HDMA only runs
   // on the native lines.
+  SmwScreenShape_ProbeBg3(g_ppu);
   int rows = SmwScreenShape_BeginFrame(g_ppu);
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
   g_ppu->bg3LineOffset = shift;
