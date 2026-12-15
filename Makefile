@@ -17,12 +17,16 @@ endif
 
 .PHONY: all clean clean_obj test
 
-test: tests/screen_shape_test tests/motion_clock_test
+test: tests/screen_shape_test tests/smw_screen_kind_test tests/motion_clock_test
 	./tests/screen_shape_test
+	./tests/smw_screen_kind_test
 	./tests/motion_clock_test
 
 tests/screen_shape_test: tests/screen_shape_test.c src/screen_shape.c src/screen_shape.h
 	$(CC) -O2 -I. -o $@ tests/screen_shape_test.c src/screen_shape.c
+
+tests/smw_screen_kind_test: tests/smw_screen_kind_test.c src/smw_screen_kind.c src/smw_screen_kind.h
+	$(CC) -O2 -I. -o $@ tests/smw_screen_kind_test.c src/smw_screen_kind.c
 
 tests/motion_clock_test: tests/motion_clock_test.c src/motion_clock.c src/motion_clock.h
 	$(CC) -O2 -I. -o $@ tests/motion_clock_test.c src/motion_clock.c -lm
