@@ -68,6 +68,7 @@ static void TestFeatures(void) {
   CHECK(Qol_TakeFlag(1, a3 + 2, msg, sizeof(msg)) == 1);
   Qol_ApplyFlags();
   CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
+  CHECK(Qol_SetKey("PlayTime", "On") && g_qol.play_time);
 }
 
 int main(void) {

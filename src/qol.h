@@ -20,6 +20,7 @@ typedef struct QolConfig {
   bool continue_latest;  // Continue: start in the newest save
   bool skip_intro;       // SkipIntro: no Nintendo Presents wait, no intro scene in a new game
   bool skip_seen_messages;  // SkipSeenMessages: a message read before closes on its own
+  bool play_time;        // PlayTime: count play time per save file, show it in the file select
 } QolConfig;
 
 extern QolConfig g_qol;

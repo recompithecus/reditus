@@ -24,6 +24,9 @@ bool SmwQol_WantMineOnly(void);
 // Frame hooks (common_rtl.c). BeforeFrame runs between frames, outside replays.
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
+// Draws the enhancements' overlays over the finished frame (canvas: the picture's top-left
+// pixel, cw x ch; (view_x, view_y): the native view's corner in it).
+void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);
 // True while the frontend should run the game's frames back to back, unseen (main.c).
 bool SmwQol_WantFastForward(void);
 // Game hooks (C side).
@@ -50,5 +53,11 @@ void SmwQolMessages_TestAid(void);
 void SmwQolMessages_AfterFrame(void);
 void SmwQolMessages_OnFileChosen(uint8 file, bool has_save);
 void SmwQolMessages_OnErase(uint8 file);
+
+// Play time (smw_qol_playtime.c).
+struct Canvas;
+void SmwQolPlayTime_OnFileChosen(uint8 file, bool has_save);
+void SmwQolPlayTime_AfterFrame(void);
+void SmwQolPlayTime_Draw(struct Ppu *ppu, struct Canvas *c, int view_x, int view_y);
 
 #endif  // SMW_SMW_QOL_H_

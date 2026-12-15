@@ -6,6 +6,7 @@
 #include "src/funcs.h"
 #include "smw_screen_shape.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
 #include <limits.h>
 
 const uint8 *ptr_layer1_data;
@@ -129,6 +130,7 @@ void SmwDrawPpuFrame(void) {
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
   SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
+  SmwQol_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 
 void SmwRunOneFrameOfGame(void) {
