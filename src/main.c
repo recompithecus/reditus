@@ -498,16 +498,17 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
     // measured refresh Hz, resyncs, dropped steps, paced, planes drawn (-1 = the step
     // picture as is), why it was not blended, then debug: line 120 BG1 and line 100 BG2
     // (current H, previous H, whole px, screen px), then the in-between parts (ms): PPU
-    // render with state copies, plane build, upload and draw.
+    // render with state copies, plane build, upload and draw, then sprite pixels in the
+    // last shifted picture.
     const int *dbg = MotionPpu_Debug();
-    fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x %d %.4f %.3f %u %d %u %.3f %.3f %u %u %d %d %s %d %d %d %d %d %d %d %d %.3f %.3f %.3f\n",
+    fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x %d %.4f %.3f %u %d %u %.3f %.3f %u %u %d %d %s %d %d %d %d %d %d %d %d %.3f %.3f %.3f %d\n",
             (unsigned)c->refreshes, FrameLogMs(g_frame_log_t0, t0), FrameLogMs(g_frame_log_prev, li.presented_at),
             FrameLogMs(0, update_ticks), FrameLogMs(0, render_ticks), li.present_ms, 0.0,
             FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100],
             tick.steps, tick.snap ? 1.0 : tick.alpha, FrameLogMs(g_frame_log_t0, li.presented_at), li.snaps,
             RtlApuQueueSize(), *frame_ctr, li.interp_ms, li.refresh_hz, c->resyncs, c->dropped_steps, li.paced,
             li.planes, li.snap_reason ? li.snap_reason : "-", dbg[0], dbg[1], dbg[2], dbg[3], dbg[4], dbg[5], dbg[6], dbg[7],
-            li.inbetween_render_ms, li.planes_ms, li.draw_ms);
+            li.inbetween_render_ms, li.planes_ms, li.draw_ms, MotionPpu_ObjPixels());
     g_frame_log_prev = li.presented_at;
   }
   return is_replay;

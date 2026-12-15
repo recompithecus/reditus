@@ -81,5 +81,8 @@ void MotionPpu_EndPlain(void);
 const char *MotionPpu_SnapReason(void);
 // Line 120, BG1, last in-between render: current H scroll, previous H, whole px, screen px.
 const int *MotionPpu_Debug(void);
+// Sprite pixels that won the main screen in the last shifted picture (a sprite that blinks
+// out for one refresh shows as a dip).
+int MotionPpu_ObjPixels(void);
 
 #endif  // SMW_MOTION_PPU_H_

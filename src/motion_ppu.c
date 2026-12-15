@@ -79,6 +79,7 @@ static struct {
   MotionGroup groups[kMotionMaxGroups];
   int group_count;
   const char *snap_reason;
+  int obj_pixels;                    // sprite pixels in the last shifted picture (blink check)
   int debug[8];                      // line 120 BG1, line 100 BG2: current H, previous H, whole px, screen px
   // The state before the last step's render (an in-between render starts from it) and
   // the state after it (restored after an in-between render).
@@ -246,6 +247,7 @@ static void MapLine(Ppu *ppu, int line) {
       sy = g_mp.obj_sy[oi[x] & 127];
     }
     map[x] = GroupFor(prio, sx, sy, cx0 + x, cy);
+    g_mp.obj_pixels += layer == 4 || layer == 6;
   }
 }
 
@@ -385,6 +387,7 @@ static void SetupShift(const MotionShift *shift) {
   g_mp.map = shift->map;
   memset(g_mp.group_of, 0, sizeof(g_mp.group_of));
   g_mp.group_count = 1;  // id 0: unshifted
+  g_mp.obj_pixels = 0;
 }
 
 // ---- Interface ----
@@ -513,6 +516,10 @@ void MotionPpu_SetCanvas(uint8_t *const *canvas) {
 
 void MotionPpu_SetOwnerFunc(MotionOwnerFunc *func) {
   g_mp.owner_func = func;
+}
+
+int MotionPpu_ObjPixels(void) {
+  return g_mp.obj_pixels;
 }
 
 const int *MotionPpu_Debug(void) {
