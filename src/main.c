@@ -229,7 +229,19 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     memcpy((uint8 *)pixel_buffer + y * pitch, g_canvas + y * cpitch, cpitch);
 }
 
+// SMW_FRAME_LOG=FILE: one line per frame with the time each step took, for pacing work.
+// Columns: frame, ms since start, frame interval, game update, PPU render + copy, present,
+// sleep (all ms).
+static FILE *g_frame_log;
+static uint64 g_frame_log_t0, g_frame_log_prev;
+static double g_frame_log_render_ms, g_frame_log_present_ms;
+
+static double FrameLogMs(uint64 a, uint64 b) {
+  return (double)(b - a) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+}
+
 static void DrawPpuFrameWithPerf(void) {
+  uint64 frame_log_t = SDL_GetPerformanceCounter();
   UpdateScreenShape();
   int render_scale = PpuGetCurrentRenderScale(g_ppu, g_ppu_render_flags);
   uint8 *pixel_buffer = 0;
@@ -258,7 +270,10 @@ static void DrawPpuFrameWithPerf(void) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
+  uint64 frame_log_present = SDL_GetPerformanceCounter();
   g_renderer_funcs.EndDraw();
+  g_frame_log_render_ms = FrameLogMs(frame_log_t, frame_log_present);
+  g_frame_log_present_ms = FrameLogMs(frame_log_present, SDL_GetPerformanceCounter());
 }
 
 static SDL_mutex *g_audio_mutex;
@@ -536,6 +551,10 @@ error_reading:;
   if (g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
+  if (getenv("SMW_FRAME_LOG")) {
+    g_frame_log = fopen(getenv("SMW_FRAME_LOG"), "w");
+    g_frame_log_t0 = g_frame_log_prev = SDL_GetPerformanceCounter();
+  }
   bool running = true;
   uint32 lastTick = SDL_GetTicks();
   uint32 curTick = 0;
@@ -615,7 +634,11 @@ error_reading:;
     if (g_input_state & 0xf0000)
       g_gamepad[1].axis_buttons = 0;
     uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+    uint64 frame_log_start = SDL_GetPerformanceCounter();
+    g_frame_log_render_ms = g_frame_log_present_ms = 0;
     uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
+    double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
+    double frame_log_sleep_ms = 0;
 
     frameCtr++;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
@@ -649,10 +672,19 @@ error_reading:;
           delta = 500;
         }
         //        printf("Sleeping %d\n", delta);
+        uint64 frame_log_sleep = SDL_GetPerformanceCounter();
         SDL_Delay(delta);
+        frame_log_sleep_ms = FrameLogMs(frame_log_sleep, SDL_GetPerformanceCounter());
       } else if (curTick - lastTick > 500) {
         lastTick = curTick;
       }
+    }
+    if (g_frame_log) {
+      uint64 now = SDL_GetPerformanceCounter();
+      fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f\n", frameCtr, FrameLogMs(g_frame_log_t0, frame_log_start),
+              FrameLogMs(g_frame_log_prev, now), frame_log_update_ms, g_frame_log_render_ms, g_frame_log_present_ms,
+              frame_log_sleep_ms);
+      g_frame_log_prev = now;
     }
   }
 
