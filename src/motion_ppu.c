@@ -75,6 +75,7 @@ static struct {
   int slide_x;                       // canvas columns the picture slid since the previous step
   int8_t obj_sx[128], obj_sy[128];
   int cobj_ix, cobj_sx, cobj_sy;      // the canvas object's shift (MotionPpu_CanvasObject)
+  double view_dx;                    // native view's offset on the last render (MotionPpu_NativeViewShift)
   int16_t obj_ix[128], obj_iy[128];  // whole game pixels each OAM entry was moved by
   uint8_t group_of[16][16][16];      // [prio][sx + 8][sy + 8] -> group id (0 = none yet)
   MotionGroup groups[kMotionMaxGroups];
@@ -412,6 +413,7 @@ static void SetupShift(const MotionShift *shift) {
 static const char *SnapReasonBeforeRender(void);
 
 void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift) {
+  g_mp.view_dx = 0;
   g_mp.cur ^= 1;
   StepRecord *r = &g_mp.rec[g_mp.cur];
   r->valid = false;
@@ -457,6 +459,7 @@ int MotionPpu_EndStep(const MotionGroup **groups, int *count) {
 }
 
 void MotionPpu_BeginPlain(void) {
+  g_mp.view_dx = 0;
   SaveState(&g_mp.post);
   LoadState(&g_mp.pre);
 }
@@ -491,6 +494,7 @@ static void StartSprites(Ppu *ppu) {
     g_mp.mode &= ~kShift;
     return;
   }
+  g_mp.view_dx = -(1.0 - g_mp.alpha) * g_mp.slide_x;
   ShiftSprites(ppu);
   // The screen shape decoded each tile's real position (objHint) from OAM before this
   // first line, i.e. unshifted, and an extended frame draws tiles there: move those too.
@@ -519,12 +523,14 @@ static const char *SnapReason(void) {
 }
 
 bool MotionPpu_BeginInBetween(const MotionShift *shift) {
+  g_mp.view_dx = 0;
   g_mp.snap_reason = SnapReason();
   if (g_mp.snap_reason)
     return false;
   int rows;
   Slide(&g_mp.rec[g_mp.cur], &g_mp.rec[g_mp.cur ^ 1], &rows, &g_mp.slide_x);
   SetupShift(shift);
+  g_mp.view_dx = -(1.0 - g_mp.alpha) * g_mp.slide_x;
   SaveState(&g_mp.post);
   LoadState(&g_mp.pre);
   ShiftSprites(g_ppu);
@@ -590,6 +596,10 @@ void MotionPpu_MarkCanvasPixel(bool object, int x, int y) {
   if (x < 0 || y < 0 || x >= w || y >= h)
     return;
   g_mp.map[(size_t)y * w + x] = object ? GroupFor(15, g_mp.cobj_sx, g_mp.cobj_sy, x, y) : 0;
+}
+
+double MotionPpu_NativeViewShift(void) {
+  return g_mp.view_dx;
 }
 
 int MotionPpu_ObjPixels(void) {

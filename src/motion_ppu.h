@@ -102,6 +102,12 @@ void MotionPpu_MarkLayerBox(int layer, int x0, int y0, int x1, int y1);
 // move with (by the remaining screen-pixel shift). 0, 0 when no picture is drawn at
 // alpha, or when the motion is a jump (it then draws where it is now).
 void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy);
+// Where the native view (the game's own 256x224 window over the level) is on the picture
+// last rendered, against its place in that render's canvas: game pixels in X (window
+// pixels = x MotionPicture.scale). Nonzero only while the picture slides against a level
+// bound and that render was blended (the view then moves with layer 1's blend); a
+// vertical slide snaps, so Y is always 0.
+double MotionPpu_NativeViewShift(void);
 // Gives a canvas pixel drawn over the picture its motion: the canvas object's (object) or
 // none (a still overlay, such as a HUD glyph).
 void MotionPpu_MarkCanvasPixel(bool object, int x, int y);
