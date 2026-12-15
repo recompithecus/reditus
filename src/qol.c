@@ -34,7 +34,10 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetRetry(const char *v) { return SetBool(&g_qol.retry, v); }
+
 static const QolKey kQolKeys[] = {
+  { "Retry", "retry", true, SetRetry },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

@@ -32,4 +32,8 @@ void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
+// Retry (smw_qol_retry.c).
+void SmwQolRetry_BeforeFrame(void);
+void SmwQolRetry_TestAid(void);
+
 #endif  // SMW_SMW_QOL_H_

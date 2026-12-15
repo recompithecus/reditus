@@ -17,7 +17,7 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool retry;  // Retry: a death restarts the level at once
 } QolConfig;
 
 extern QolConfig g_qol;

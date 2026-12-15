@@ -75,6 +75,9 @@ bool SmwQol_WantMineOnly(void) {
 }
 
 void SmwQol_BeforeFrame(void) {
+  SmwQolRetry_TestAid();
+  if (g_qol.retry)
+    SmwQolRetry_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {

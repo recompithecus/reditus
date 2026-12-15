@@ -46,6 +46,13 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("Retry", "On") && g_qol.retry);
+  char msg[128];
+  char *a[] = { "--retry", "Off" };
+  CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+  Qol_ApplyFlags();
+  CHECK(!g_qol.retry);
 }
 
 int main(void) {
