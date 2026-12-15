@@ -133,7 +133,7 @@ static bool CanBlend(const MotionPicture *pic, MotionTick tick) {
 
 static MotionShift ShiftFor(const MotionPicture *pic, MotionTick tick) {
   memset(g_mi.map, 0, (size_t)pic->width * pic->height);
-  return (MotionShift){ tick.alpha, pic->scale, g_mi.map, pic->canvas };
+  return (MotionShift){ tick.alpha, pic->scale, g_mi.map };
 }
 
 uint8_t *MotionInterp_StepBuffer(const MotionPicture *pic, size_t *pitch) {

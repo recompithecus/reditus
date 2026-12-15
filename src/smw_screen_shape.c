@@ -255,6 +255,9 @@ bool SmwScreenShape_Bg3AlwaysInView(void) {
 static int OverworldMarginTile(Ppu *ppu, int layer, int wx, int wy) {
   if (layer != 2)
     return kPpuMarginTile_Empty;  // the map layers stay inside the native view
+  int cx = wx - ppu->hScroll[2], line = wy - ppu->vScroll[2];
+  if (cx >= 0 && cx < 256 && line >= 1 && line <= 224)
+    return kPpuMarginTile_Vram;  // the native view itself
   int tx0 = ppu->hScroll[2] >> 3, ty0 = ppu->vScroll[2] >> 3;
   int tx = wx >> 3, ty = wy >> 3;
   int sx = tx0 + 7 + (((tx - tx0 - 7) % 25) + 25) % 25;
@@ -272,36 +275,114 @@ static const HudGroupSpec kStatusBarGroups[kHudGroup_Count] = {
 };
 enum { kStatusBarInset = 16 };
 
-// Tells the PPU where each normal sprite is, so it picks the right wrap of each OAM
-// tile's 9-bit X and 8-bit Y. A sprite's tiles start at OAM entry 64 + oamindex / 4 and
-// run up to the next sprite's first entry (at most 8).
+// Tells the PPU each OAM tile's real position. OAM holds only the low 8 bits of a tile's
+// X and Y relative to the camera (plus a "not in 0..255" bit for X), so the game side
+// matches each visible tile to the live normal sprite it belongs to and decodes the value
+// with those low bits nearest to that sprite (exact while a tile is within 128 px of its
+// sprite's position). Tiles with no sprite near them (the player, extended sprites, the
+// item box item) keep the PPU's split rule. Matching by position, not by OAM slot ranges,
+// also covers sprites that draw outside their slot's range; a wrong range drew such tiles
+// a second time at the far side of the picture.
+static int WrapDiff(int d, int period) {
+  d %= period;
+  if (d < -period / 2) d += period;
+  if (d >= period / 2) d -= period;
+  return d;
+}
+
 static void SetObjHints(Ppu *ppu) {
-  for (int i = 0; i < 128; i++) {
-    ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
-    ppu->objOffsetX[i] = 0;
-  }
-  int starts[12], slots[12], n = 0;
+  int rx[12], ry[12], n = 0;
   for (int k = 0; k < 12; k++) {
     if (spr_current_status[k] == 0)
       continue;
-    int s = 64 + (spr_oamindex[k] >> 2), j = n++;
-    while (j > 0 && starts[j - 1] > s) {
-      starts[j] = starts[j - 1];
-      slots[j] = slots[j - 1];
-      j--;
-    }
-    starts[j] = s;
-    slots[j] = k;
+    rx[n] = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
+    ry[n] = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
+    n++;
   }
-  for (int i = 0; i < n; i++) {
-    int end = IntMin(i + 1 < n ? starts[i + 1] : 128, IntMin(starts[i] + 8, 128));
-    int k = slots[i];
-    int16 rx = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
-    int16 ry = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
-    for (int e = starts[i]; e < end; e++) {
-      ppu->objHintX[e] = rx;
-      ppu->objHintY[e] = ry;
+  for (int i = 0; i < 128; i++) {
+    ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
+    ppu->objOffsetX[i] = 0;
+    int y8 = ppu->oam[i * 2] >> 8;
+    if (y8 == 0xf0 || n == 0)
+      continue;
+    int x8 = ppu->oam[i * 2] & 0xff;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    int best_cost = 1 << 30, bx = 0, by = 0;
+    for (int j = 0; j < n; j++) {
+      int x = rx[j] + WrapDiff(x8 - rx[j], 256), y = ry[j] + WrapDiff(y8 - ry[j], 256);
+      int cost = abs(x - rx[j]) + abs(y - ry[j]);
+      if (abs(x - rx[j]) >= 112 || abs(y - ry[j]) >= 112)
+        continue;
+      // Where both of the game's encodings agree (-256..511), the high bit must match;
+      // otherwise this is a different object 256 px away (the player next to a sprite
+      // across the picture decoded onto it and vanished).
+      if (x >= -256 && x < 512 && hi != (x < 0 || x >= 256))
+        continue;
+      if (cost < best_cost)
+        best_cost = cost, bx = x, by = y;
     }
+    if (best_cost < (1 << 30)) {
+      ppu->objHintX[i] = (int16)bx;
+      ppu->objHintY[i] = (int16)by;
+    }
+  }
+}
+
+// Layer 2 scrolls at its own ratio of layer 1 (the level header's layer 2 scroll setting,
+// HandleStandardLevelCameraScroll). While the picture slides against a level bound, layer
+// 1 stays put on screen; layer 2 must stay put too, or it lurches back as the slide
+// releases. Drawing layer 2 as if the camera were the picture's centre needs an extra
+// scroll of (1 - ratio) * (margin before the view - extra). Zero without a slide.
+static int ScrollRatioShift(uint8 setting, bool vertical, bool *fixed) {
+  static const uint8 kLmShifts[] = { 0, 1, 5, 2, 3, 4, 6 };
+  *fixed = setting == 0;  // layer 2 does not scroll on this axis
+  if (*fixed)
+    return 0;
+  if (g_lunar_magic)
+    return setting - 1 < (int)sizeof(kLmShifts) ? kLmShifts[setting - 1] : 0;
+  if (!vertical)
+    return setting == 1 ? 0 : 1;
+  return setting == 1 ? 0 : setting == 2 ? 1 : 5;
+}
+
+static int ParallaxOffset(int slide, uint8 setting, bool vertical) {
+  bool fixed;
+  int shift = ScrollRatioShift(setting, vertical, &fixed);
+  if (fixed)
+    return slide;
+  return slide - (slide >> shift);
+}
+
+static void SetParallaxShift(Ppu *ppu, const SmwPicture *pic, int ex, int ey) {
+  for (int i = 0; i < 3; i++)
+    ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
+  ppu->layerAllMargin = 0;
+  if (g_layer[1].kind == kLayer_Vram || l1_l2_scroll_spr_spriteid[0] || l1_l2_scroll_spr_spriteid[1])
+    return;  // no Map16 source, or a scroll sprite drives layer 2 itself
+  int sx = pic->left - ex, sy = pic->top - ey;
+  ppu->layerShiftX[1] = (int16)ParallaxOffset(sx, flag_layer2_horiz_scroll_level_setting, false);
+  ppu->layerShiftY[1] = (int16)ParallaxOffset(sy, flag_layer2_vert_scroll_level_setting, true);
+  if (ppu->layerShiftX[1] || ppu->layerShiftY[1])
+    ppu->layerAllMargin |= 2;  // the shifted view reads Map16, not the streamed VRAM
+}
+
+// SMW_PROBE_OAM=1: every 30 frames, log the picture, the player and every visible OAM
+// tile with its decoded position (sprite-position debugging).
+static void ProbeOam(Ppu *ppu, const SmwPicture *pic) {
+  static int enabled = -1, frames;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_OAM") != NULL;
+  if (!enabled || ++frames % 30)
+    return;
+  fprintf(stderr, "oam-probe f=%d cam=%d,%d pic L%d R%d T%d B%d player=%d,%d split=%d\n", frames,
+          mirror_current_layer1_xpos, mirror_current_layer1_ypos, pic->left, pic->right, pic->top, pic->bottom,
+          (int16)(player_xpos - mirror_current_layer1_xpos), (int16)(player_ypos - mirror_current_layer1_ypos), ppu->objSplitX);
+  for (int i = 0; i < 128; i++) {
+    int y8 = ppu->oam[i * 2] >> 8;
+    if (y8 == 0xf0)
+      continue;
+    int x9 = (ppu->oam[i * 2] & 0xff) | ((ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1) << 8;
+    fprintf(stderr, "  oam %3d x9=%3d y8=%3d hint=%d,%d\n", i, x9, y8, ppu->objHintX[i], ppu->objHintY[i]);
   }
 }
 
@@ -315,6 +396,9 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ppu->hudGroupCount = 0;
   *rows_after = 0;
   ppu->objViewOnly = false;
+  for (int i = 0; i < 3; i++)
+    ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
+  ppu->layerAllMargin = 0;
   UpdateScreenKind();
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
@@ -324,6 +408,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
     ppu->marginRows = ey;
     ppu->renderBuffer -= ex * 4;
+    PpuEnsureMargin(ppu, ex + 64);
     ppu->marginTile = &OverworldMarginTile;
     ppu->objViewOnly = true;  // overworld sprites past the view stay hidden, as on the SNES
     ppu->boundLeft = ppu->boundTop = -30000;
@@ -340,9 +425,12 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   // to the left edge of the view's first row in this picture.
   ppu->renderBuffer += (ptrdiff_t)(pic.top - ey) * ppu->renderPitch - ex * 4;
   ppu->marginTile = &SmwMarginTile;
-  ppu->objSplitX = 256 + pic.right + (256 - pic.left - pic.right) / 2;
+  // Unmatched tiles (drawn near the native view) read OAM X >= the split as left margin.
+  ppu->objSplitX = pic.left + pic.right <= 256 ? 256 + pic.right + (256 - pic.left - pic.right) / 2 : 384;
+  PpuEnsureMargin(ppu, IntMax(pic.left, pic.right) + 64);
   SetupLayerSources(ppu);
   SetObjHints(ppu);
+  SetParallaxShift(ppu, &pic, ex, ey);
 
   HudGroupPlace hud[kHudGroup_Count];
   ScreenShape_PlanHud(kStatusBarGroups, kHudGroup_Count, pic.left, pic.right, kStatusBarInset, hud);
@@ -368,6 +456,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     ppu->boundRight = ppu->boundBottom = 30000;
   }
   MarginSelfCheck(ppu);
+  ProbeOam(ppu, &pic);
   *rows_after = pic.bottom;
   return pic.top;
 }

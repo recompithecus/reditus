@@ -5574,8 +5574,8 @@ GetDrawInfoRes GetDrawInfo_Bank23_ReturnsTwice(uint8 k) {  // 02d378
   } else {
     uint8 v3 = (spr_property_bits1662[k] & 0x20) != 0;
     do {
-      uint16 ypos = GetSprYPos(k) + kGetDrawInfo_DATA_02D374[v3] - mirror_current_layer1_ypos;
-      if ((ypos >> 8) != 0)
+      uint16 ypos = GetSprYPos(k) + kGetDrawInfo_DATA_02D374[v3] - mirror_current_layer1_ypos + SmwSpriteMarginTop();
+      if (ypos >= 256 + SmwSpriteMarginTop() + SmwSpriteMarginBottom())
         spr_yoffscreen_flag[k] |= kGetDrawInfo_DATA_02D376[v3];
     } while ((--v3 & 0x80) == 0);
     uint8 r0 = spr_xpos_lo[k] - mirror_current_layer1_xpos;

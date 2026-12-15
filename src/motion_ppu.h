@@ -49,14 +49,16 @@ typedef struct MotionGroup {
 } MotionGroup;
 
 // A picture at alpha (0 = previous step, 1 = current) for `scale` window pixels per game
-// pixel. map receives a group id per canvas pixel (pitch = picture width); canvas is the
-// buffer the PPU draws into.
+// pixel. map receives a group id per canvas pixel (pitch = picture width).
 typedef struct MotionShift {
   double alpha;
   int scale;
   uint8_t *map;
-  const uint8_t *canvas;
 } MotionShift;
+
+// Where the frontend keeps its canvas pointer (the canvas the PPU draws into, 32-bit
+// pixels, pitch = picture width * 4). Read at each use: the canvas grows with the picture.
+void MotionPpu_SetCanvas(uint8_t *const *canvas);
 
 // A logic step's render (the one the plain path does) starts and ends; picture_w/h is the
 // canvas size. With `shift` (the last step of a refresh) the same render also draws the

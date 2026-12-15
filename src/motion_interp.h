@@ -18,7 +18,6 @@ typedef struct MotionPicture {
   SDL_Rect dst;      // picture rect in window pixels
   int scale;         // window pixels per game pixel
   int width, height; // picture size in game pixels
-  const uint8_t *canvas;  // the buffer the PPU draws into (pitch width * 4)
 } MotionPicture;
 
 // Renders the current PPU state into buf (picture-sized, 32-bit pixels).

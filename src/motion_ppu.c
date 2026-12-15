@@ -27,7 +27,7 @@ typedef struct StepRecord {
   int picture_w, picture_h;
   bool unsafe;                       // mode 7, mosaic or a fade on some line
   bool have_origin;
-  intptr_t origin;                   // canvas address of view pixel (0, line 1): moves when
+  intptr_t origin;                   // canvas offset of view pixel (0, line 1): moves when
   uint32_t pitch;                    //   the picture slides against a level bound
   bool seen[kLines];
   uint8_t bgmode[kLines];
@@ -70,7 +70,7 @@ static struct {
   double alpha;
   int scale;
   uint8_t *map;
-  const uint8_t *canvas;
+  uint8_t *const *canvas;
   LineShift line;
   int slide_x;                       // canvas columns the picture slid since the previous step
   int8_t obj_sx[128], obj_sy[128];
@@ -111,7 +111,7 @@ static void RecordLine(Ppu *ppu, int line) {
   if (!r->have_origin) {
     // First line: the screen shape has placed the picture and docked the HUD.
     r->have_origin = true;
-    r->origin = (intptr_t)ppu->renderBuffer + (intptr_t)ppu->extraLeftRight * 4;
+    r->origin = (intptr_t)(ppu->renderBuffer - *g_mp.canvas) + (intptr_t)ppu->extraLeftRight * 4;
     r->pitch = ppu->renderPitch;
     RecordOam(r, ppu);
     if (g_mp.mode & kShift)
@@ -121,8 +121,8 @@ static void RecordLine(Ppu *ppu, int line) {
   r->bgmode[i] = ppu->bgmode & 7;
   r->bg3_docked[i] = ppu->bg3ClipToView;
   for (int l = 0; l < kLayers; l++) {
-    r->h[i][l] = ppu->hScroll[l];
-    r->v[i][l] = ppu->vScroll[l];
+    r->h[i][l] = (uint16_t)(ppu->hScroll[l] + ppu->layerShiftX[l]);
+    r->v[i][l] = (uint16_t)(ppu->vScroll[l] + ppu->layerShiftY[l]);
   }
   bool mosaic = PPU_mosaicSize(ppu) > 1 && (ppu->mosaic & 0xf);
   bool fade = !PPU_forcedBlank(ppu) && PPU_brightness(ppu) != 15;
@@ -177,8 +177,10 @@ static void ShiftLine(Ppu *ppu, int line) {
     // Content sits at origin - scroll in the canvas, so a picture that slid moves it too;
     // the docked status bar does not move with the picture.
     int slide = l == 2 && ppu->bg3ClipToView ? 0 : g_mp.slide_x;
-    int dh = Wrap(ppu->hScroll[l] - prev->h[i][l], 1024) - slide;
-    int dv = Wrap(ppu->vScroll[l] - prev->v[i][l], 1024);
+    // The screen shape's layer shift (parallax that follows the slide) is part of the
+    // scroll the layer is drawn with.
+    int dh = Wrap(ppu->hScroll[l] + ppu->layerShiftX[l] - prev->h[i][l], 1024) - slide;
+    int dv = Wrap(ppu->vScroll[l] + ppu->layerShiftY[l] - prev->v[i][l], 1024);
     if (abs(dh) > kMotionMaxJump || abs(dv) > kMotionMaxJump)
       continue;
     // Scroll at alpha: current - (1 - alpha) * delta. Content moves against the scroll.
@@ -209,7 +211,7 @@ static void MapLine(Ppu *ppu, int line) {
   }
   int left = -(int)ppu->extraLeftCur, right = 256 + ppu->extraRightCur;
   const uint8_t *row = ppu->renderBuffer + ((ptrdiff_t)line - 1) * (ptrdiff_t)ppu->renderPitch;
-  ptrdiff_t first = (row + ((ptrdiff_t)ppu->extraLeftRight + left) * 4 - g_mp.canvas) / 4;
+  ptrdiff_t first = (row + ((ptrdiff_t)ppu->extraLeftRight + left) * 4 - *g_mp.canvas) / 4;
   int w = (int)(ppu->renderPitch / 4);
   int cy = (int)(first / w), cx0 = (int)(first % w);
   if (first < 0)
@@ -220,9 +222,9 @@ static void MapLine(Ppu *ppu, int line) {
     memset(map, 0, n);
     return;
   }
-  const PpuZbufType *z = ppu->bgBuffers[0].data + kPpuExtraLeftRight + left;
-  const PpuZbufType *zsub = ppu->bgBuffers[1].data + kPpuExtraLeftRight + left;
-  const uint8_t *oi = ppu->objIndex + kPpuExtraLeftRight + left;
+  const PpuZbufType *z = ppu->bgBuffers[0].data + ppu->bufOffset + left;
+  const PpuZbufType *zsub = ppu->bgBuffers[1].data + ppu->bufOffset + left;
+  const uint8_t *oi = ppu->objIndex + ppu->bufOffset + left;
   // Where the main screen shows the backdrop and color math adds the sub screen (SMW puts
   // some backgrounds there), the picture is the sub screen's pixel: move it with its layer.
   // Same condition as PpuDrawWholeLine's sub screen render.
@@ -331,11 +333,20 @@ static void SaveState(RenderState *s) {
 
 // Copies a saved state back, keeping where the PPU draws (the frontend sets that).
 static void LoadState(const RenderState *s) {
-  uint8_t *buffer = g_ppu->renderBuffer;
+  // The output and the line buffers stay the PPU's current ones: a render may have grown
+  // (reallocated) the line buffers since the state was saved.
+  uint8_t *buffer = g_ppu->renderBuffer, *obj_index = g_ppu->objIndex;
   uint32_t pitch = g_ppu->renderPitch;
+  PpuPixelPrioBufs bg0 = g_ppu->bgBuffers[0], bg1 = g_ppu->bgBuffers[1], obj = g_ppu->objBuffer;
+  int32_t buf_offset = g_ppu->bufOffset;
   memcpy(g_ppu, s->ppu, kPpuStateBytes);
   g_ppu->renderBuffer = buffer;
   g_ppu->renderPitch = pitch;
+  g_ppu->bgBuffers[0] = bg0;
+  g_ppu->bgBuffers[1] = bg1;
+  g_ppu->objBuffer = obj;
+  g_ppu->objIndex = obj_index;
+  g_ppu->bufOffset = buf_offset;
   memcpy(g_dma, &s->dma, sizeof(Dma));
   memcpy(g_snes, &s->snes, sizeof(Snes));
   memcpy(g_ram, s->ram, sizeof(s->ram));
@@ -361,7 +372,6 @@ static void SetupShift(const MotionShift *shift) {
   g_mp.alpha = shift->alpha;
   g_mp.scale = shift->scale;
   g_mp.map = shift->map;
-  g_mp.canvas = shift->canvas;
   memset(g_mp.group_of, 0, sizeof(g_mp.group_of));
   g_mp.group_count = 1;  // id 0: unshifted
 }
@@ -484,6 +494,10 @@ int MotionPpu_EndInBetween(const MotionGroup **groups) {
   LoadState(&g_mp.post);
   *groups = g_mp.groups;
   return g_mp.group_count;
+}
+
+void MotionPpu_SetCanvas(uint8_t *const *canvas) {
+  g_mp.canvas = canvas;
 }
 
 void MotionPpu_SetOwnerFunc(MotionOwnerFunc *func) {

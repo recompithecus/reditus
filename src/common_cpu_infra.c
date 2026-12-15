@@ -389,6 +389,10 @@ void RtlRunFrameCompare() {
     g_snes->runningWhichVersion = 2;
     g_rtl_game_info->run_frame();
     g_snes->runningWhichVersion = 0;
+    // Keep the emulated side's PPU current, so snapshots (saved from g_snes->ppu) and a
+    // later switch back to RM_BOTH see this frame's VRAM, OAM and registers.
+    if (mine_only)
+      ppu_copy(g_snes->ppu, g_my_ppu);
   } else {
     RunOneFrameOfGame_Both();
   }
