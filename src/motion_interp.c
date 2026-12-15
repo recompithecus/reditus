@@ -45,6 +45,7 @@ static struct {
   bool paced;
   uint64_t last_present;
   uint64_t pace_window_start;
+  uint64_t pace_window_present;  // ticks spent inside the present call this window
   int pace_window_count;
   uint32_t snaps;
   MotionLogInfo log;
@@ -149,25 +150,32 @@ static void EnsurePlainStep(MotionRenderFunc *render) {
 }
 
 // Vsync that does not block (a compositor that never throttles) would spin; then a frame
-// pacer at the display mode's rate (or 60 Hz) times the refreshes instead. The check uses
-// the raw present-to-present time over a window, not the clock's estimate.
-static void CheckPacing(uint64_t now) {
+// pacer at the display mode's rate (or 60 Hz) times the refreshes instead. The display
+// mode's rate is not trusted for this: a nested compositor reports 60 Hz (XWayland RandR)
+// while it delivers frames at the panel's 144. Vsync blocks when the present call itself
+// waits: the check is the share of time spent inside it over a window (under 10 % means
+// it returns at once; under vsync that only happens when the game misses refreshes
+// anyway), plus a refresh rate no panel has (over 1000 Hz).
+static void CheckPacing(uint64_t now, uint64_t present_ticks) {
   if (g_mi.paced)
     return;
   if (g_mi.pace_window_count++ == 0) {
     g_mi.pace_window_start = now;
+    g_mi.pace_window_present = 0;
     return;
   }
+  g_mi.pace_window_present += present_ticks;
   if (g_mi.pace_window_count <= kPaceWindow)
     return;
   double mean_ms = TicksToMs(now - g_mi.pace_window_start) / kPaceWindow;
+  double present_ms = TicksToMs(g_mi.pace_window_present) / kPaceWindow;
   g_mi.pace_window_count = 0;
-  double limit_ms = g_mi.nominal_hz > 0 ? 0.6 * 1000.0 / g_mi.nominal_hz : 2.0;
-  if (mean_ms >= limit_ms)
+  bool blocks = present_ms >= 0.1 * mean_ms && mean_ms >= 1.0;
+  if (blocks)
     return;
   uint32_t rate = g_mi.nominal_hz > 0 ? (uint32_t)(g_mi.nominal_hz + 0.5) : 60;
-  fprintf(stderr, "Motion interpolation: vsync does not block (%.2f ms per present); pacing at %u Hz\n",
-          mean_ms, rate);
+  fprintf(stderr, "Motion interpolation: vsync does not block (%.2f ms per refresh, %.2f in the present); pacing at %u Hz\n",
+          mean_ms, present_ms, rate);
   FramePacer_Init(&g_mi.pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() }, rate);
   g_mi.paced = true;
 }
@@ -334,7 +342,7 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
     FramePacer_Wait(&g_mi.pacer);
   uint64_t t2 = SDL_GetPerformanceCounter();
   g_mi.last_present = t2;
-  CheckPacing(t2);
+  CheckPacing(t2, t2 - t1);
   g_mi.log = (MotionLogInfo){
     .present_ms = TicksToMs(t2 - t1),
     .interp_ms = TicksToMs(t1 - t0),
