@@ -17,6 +17,9 @@ enum {
 
 bool SmwScreenShape_WantMargins(Ppu *ppu);
 
+// Title and file select: BG3 (logo, menus) stays inside the native view on every line.
+bool SmwScreenShape_Bg3AlwaysInView(void);
+
 // Sets up the PPU for this frame. Returns the margin rows before the view and puts the
 // rows after it in *rows_after (both 0 = native).
 int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after);

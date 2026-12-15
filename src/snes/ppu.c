@@ -985,9 +985,12 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   uint8_t index = PPU_objPriority(ppu) ? (ppu->oamaddl & 0xfe) : 0;
   int spritesFound = 0;
   int tilesFound = 0;
-  bool margin_line = ppu->extended && (line < 0 || line >= 224);
-  int extra_left = ppu->extended ? ppu->extraLeftCur : 0;
-  int extra_right = ppu->extended ? ppu->extraRightCur : 0;
+  bool ext = ppu->extended && !ppu->objViewOnly;
+  if (ppu->extended && ppu->objViewOnly && (line < 0 || line >= 224))
+    return false;
+  bool margin_line = ext && (line < 0 || line >= 224);
+  int extra_left = ext ? ppu->extraLeftCur : 0;
+  int extra_right = ext ? ppu->extraRightCur : 0;
   for(int i = 0; i < 128; i++) {
     uint8_t y = ppu->oam[index] >> 8;
     // check if the sprite is on this line and get the sprite size
@@ -995,7 +998,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     int spriteSize = spriteSizes[PPU_objSize(ppu)][(ppu->highOam[index >> 3] >> ((index & 7) + 1)) & 1];
     int spriteHeight = PPU_objInterlace(ppu) ? spriteSize / 2 : spriteSize;
     bool on_line = row < spriteHeight;
-    int hint_y = ppu->extended ? ppu->objHintY[index >> 1] : kPpuNoObjHint;
+    int hint_y = ext ? ppu->objHintY[index >> 1] : kPpuNoObjHint;
     if (hint_y != kPpuNoObjHint) {
       // The game says where this tile's sprite is: pick that wrap of the 8-bit Y.
       int r = line - PpuNearestWrap(y, 256, hint_y);
@@ -1012,20 +1015,20 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       x |= ((ppu->highOam[index >> 3] >> (index & 7)) & 1) << 8;
       // OAM X is 9 bits. On an extended frame the game's hint picks the wrap; without one,
       // objSplitX divides the right margin from the left.
-      if (!ppu->extended) {
+      if (!ext) {
         if (x > 255) x -= 512;
       } else if (ppu->objHintX[index >> 1] != kPpuNoObjHint) {
         x = PpuNearestWrap(x, 512, ppu->objHintX[index >> 1]);
       } else if (x >= ppu->objSplitX) {
         x -= 512;
       }
-      if (ppu->extended)
+      if (ext)
         x += ppu->objOffsetX[index >> 1];
       // if in x-range
       if(x > -spriteSize - extra_left) {
         // break if we found 32 sprites already
         spritesFound++;
-        if(spritesFound > 32 && !ppu->extended) {
+        if(spritesFound > 32 && !ext) {
           ppu->rangeOver = true;
           break;
         }
@@ -1047,7 +1050,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           if(col + x > -8 - extra_left && col + x < 256 + extra_right) {
             // break if we found 34 8*1 slivers already
             tilesFound++;
-            if(tilesFound > 34 && !ppu->extended) {
+            if(tilesFound > 34 && !ext) {
               ppu->timeOver = true;
               break;
             }
@@ -1072,7 +1075,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
 
           }
         }
-        if(tilesFound > 34 && !ppu->extended) break; // break out of sprite-loop if max tiles found
+        if(tilesFound > 34 && !ext) break; // break out of sprite-loop if max tiles found
       }
     }
     index += 2;

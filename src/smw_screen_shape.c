@@ -40,7 +40,14 @@ typedef struct LayerSource {
 } LayerSource;
 
 static LayerSource g_layer[2];
-static bool g_level_on_screen;
+// What the screen shows, by game mode (UpdateScreenKind).
+enum {
+  kScreen_Native,     // keep the native frame (black around)
+  kScreen_Level,      // a level: Map16 margins, sprites, docked HUD
+  kScreen_TitleLevel, // title and file select: the demo level fills, BG3 (logo, menus) stays centred
+  kScreen_Overworld,  // the overworld: the border's star tiling fills the margins
+};
+static int g_screen_kind;
 
 static int HighBits(int world, int ppu_scroll) {
   int d = world - ppu_scroll;
@@ -214,22 +221,46 @@ static SmwPicture ComputePicture(int ex, int ey) {
   return p;
 }
 
-static void UpdateLevelOnScreen(void) {
+static void UpdateScreenKind(void) {
   // Even game modes say what is on screen; odd ones fade it in or out (mosaic, brightness)
-  // and keep showing it. 0x12 prepares a level, 0x14 plays it.
+  // and keep showing it. 0x12 prepares a level and 0x14 plays it; 0x07 is the title demo
+  // and 0x08-0x0A the file and player select over it; 0x0C loads and 0x0E shows the
+  // overworld (latched at the load, so its fade-in already fills).
   uint8 mode = misc_game_mode;
-  if (!(mode & 1))
-    g_level_on_screen = (mode == 0x12 || mode == 0x14);
+  if (mode & 1)
+    return;
+  g_screen_kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
+                  (mode == 0x08 || mode == 0x0A) ? kScreen_TitleLevel :
+                  (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
+  if (mode == 0x06)  // the title's circle fade-in precedes 0x07 (odd), so latch it here
+    g_screen_kind = kScreen_TitleLevel;
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
   if (g_screen_extra_x <= 0 && g_screen_extra_y <= 0)
     return false;
-  if (!g_level_on_screen)  // title, overworld and cutscenes stay native
+  if (g_screen_kind == kScreen_Native)  // cutscenes, credits, Nintendo Presents
     return false;
   if (PPU_mode(ppu) != 1 || (misc_nmito_use_flag & 0x80))  // Mode 7 bosses stay native
     return false;
   return true;
+}
+
+bool SmwScreenShape_Bg3AlwaysInView(void) {
+  return g_screen_kind == kScreen_TitleLevel;
+}
+
+// The overworld border is BG3: plain tiles with stars scattered by hand. The margins tile
+// the clean part of its top band (tile rows 0-3, columns 7-31: no HUD text), which
+// repeats every 25 x 4 tiles.
+static int OverworldMarginTile(Ppu *ppu, int layer, int wx, int wy) {
+  if (layer != 2)
+    return kPpuMarginTile_Empty;  // the map layers stay inside the native view
+  int tx0 = ppu->hScroll[2] >> 3, ty0 = ppu->vScroll[2] >> 3;
+  int tx = wx >> 3, ty = wy >> 3;
+  int sx = tx0 + 7 + (((tx - tx0 - 7) % 25) + 25) % 25;
+  int sy = ty0 + (((ty - ty0) % 4) + 4) % 4;
+  return PpuVramTileEntry(ppu, 2, sx * 8 + (wx & 7), sy * 8 + (wy & 7));
 }
 
 // The docked HUD: status bar column runs measured with SMW_PROBE_BG3 in a level
@@ -284,10 +315,23 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ppu->bg3ClipToView = false;
   ppu->hudGroupCount = 0;
   *rows_after = 0;
-  UpdateLevelOnScreen();
+  ppu->objViewOnly = false;
+  UpdateScreenKind();
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
+  if (g_screen_kind == kScreen_Overworld) {
+    ppu->extended = true;
+    ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
+    ppu->marginRows = ey;
+    ppu->renderBuffer -= ex * 4;
+    ppu->marginTile = &OverworldMarginTile;
+    ppu->objViewOnly = true;  // overworld sprites past the view stay hidden, as on the SNES
+    ppu->boundLeft = ppu->boundTop = -30000;
+    ppu->boundRight = ppu->boundBottom = 30000;
+    *rows_after = ey;
+    return ey;
+  }
   SmwPicture pic = ComputePicture(ex, ey);
   ppu->extended = true;
   ppu->extraLeftCur = ppu->extraLeftRight = (uint16)pic.left;
@@ -305,7 +349,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ScreenShape_PlanHud(kStatusBarGroups, kHudGroup_Count, pic.left, pic.right, kStatusBarInset, hud);
   for (int i = 0; i < kHudGroup_Count; i++)
     ppu->hudGroups[i] = (PpuHudGroup){ hud[i].x0, hud[i].x1, hud[i].shift };
-  ppu->hudGroupCount = kHudGroup_Count;
+  ppu->hudGroupCount = g_screen_kind == kScreen_Level ? kHudGroup_Count : 0;
   // The item box's item is OAM entry 56 at (120, 15) (UpdateStatusBarCounters_DrawItemBoxItem);
   // it moves with the item box.
   const OamEnt *item = get_OamEnt(oam_buf, 0xe0);

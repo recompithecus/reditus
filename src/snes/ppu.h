@@ -166,6 +166,7 @@ struct Ppu {
   int16_t objOffsetX[128];  // moves an OAM entry (the item box item with the docked HUD)
   PpuHudGroup hudGroups[4];
   uint8_t hudGroupCount;
+  bool objViewOnly;  // sprites stay inside the native view (overworld)
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;

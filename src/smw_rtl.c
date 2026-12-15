@@ -93,7 +93,7 @@ void SmwDrawPpuFrame(void) {
   int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
   g_ppu->bg3LineOffset = shift;
-  g_ppu->bg3ClipToView = g_ppu->extended && trigger >= 0;
+  g_ppu->bg3ClipToView = g_ppu->extended && (trigger >= 0 || SmwScreenShape_Bg3AlwaysInView());
   int first = 1 - rows, last = 224 + rows_after;
   int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
 
@@ -112,7 +112,7 @@ void SmwDrawPpuFrame(void) {
     if (c == irq_line || (c == first - 1 && irq_line != INT_MIN && irq_line < first)) {
       SmwVectorIRQ();
       g_ppu->bg3LineOffset = 0;
-      g_ppu->bg3ClipToView = false;
+      g_ppu->bg3ClipToView = g_ppu->extended && SmwScreenShape_Bg3AlwaysInView();
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
       irq_line = trigger > c ? trigger : INT_MIN;
     }
