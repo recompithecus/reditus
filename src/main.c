@@ -30,6 +30,7 @@
 #include "motion_ppu.h"
 #include "smw_motion.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -587,8 +588,8 @@ void MkDir(const char *s) {
 }
 
 // Command line: [--config FILE] [--debug] [--screen-shape MODE] [--motion-interpolation
-// MODE] [ROM]. Reads the config (FILE, or smw.ini found near the working folder). Returns
-// the ROM path, or NULL.
+// MODE] [--<enhancement> [VALUE] (qol.c)] [ROM]. Reads the config (FILE, or smw.ini found
+// near the working folder). Returns the ROM path, or NULL.
 static const char *ParseCommandLine(int argc, char **argv) {
   argc--, argv++;
   const char *config_file = NULL;
@@ -608,7 +609,17 @@ static const char *ParseCommandLine(int argc, char **argv) {
   const char *screen_shape_arg = NULL, *motion_arg = NULL;
   char *collect_args[16];
   int collect_n = 0;
-  while (argc >= 2) {
+  while (argc >= 1) {
+    char msg[128];
+    int used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
+    if (used < 0)
+      Die(msg);
+    if (used > 0) {
+      argc -= used, argv += used;
+      continue;
+    }
+    if (argc < 2)
+      break;
     if (strcmp(argv[0], "--screen-shape") == 0) {
       screen_shape_arg = argv[1];
     } else if (strcmp(argv[0], "--motion-interpolation") == 0) {
@@ -622,6 +633,7 @@ static const char *ParseCommandLine(int argc, char **argv) {
     argc -= 2, argv += 2;
   }
   ParseConfigFile(config_file);
+  Qol_ApplyFlags();
   if (screen_shape_arg) {
     ScreenShapeMode m;
     if (!ScreenShape_ParseMode(screen_shape_arg, &m))
@@ -683,7 +695,8 @@ static bool StartSnes(const char *rom_path) {
 
   Snes *snes = SnesInit(kRom, kRom_SIZE);
   if (snes && g_rtl_game_info->game_id == kGameID_SMW) {
-    g_rtl_want_mine_only = &SmwScreenShape_WantMineOnly;
+    g_rtl_want_mine_only = &SmwQol_WantMineOnly;  // screen shape's choice, then the enhancements'
+    SmwQol_Init(g_rtl_game_info->title);
     MotionPpu_SetOwnerFunc(&SmwMotion_Owners);
     SmwCollect_Init(g_rtl_game_info->title);
   }

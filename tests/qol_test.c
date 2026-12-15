@@ -1,0 +1,57 @@
+// Unit tests for src/qol.c: the [Enhancements] keys, their one-launch flags and the
+// sidecar text. Build and run: make tests/qol_test && ./tests/qol_test
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "src/qol.h"
+
+static int g_fail;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); g_fail++; } } while (0)
+
+static void TestCommon(void) {
+  bool b;
+  CHECK(Qol_ParseBool("ON", &b) && b);
+  CHECK(Qol_ParseBool("no", &b) && !b);
+  CHECK(!Qol_ParseBool("maybe", &b));
+  CHECK(!Qol_SetKey("NoSuchKey", "On"));
+  char msg[128];
+  char *a[] = { "--screen-shape", "Fill" };
+  CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 0);
+  char *r[] = { "rom.sfc" };
+  CHECK(Qol_TakeFlag(1, r, msg, sizeof(msg)) == 0);
+}
+
+static void TestSidecar(void) {
+  static QolSave s, t;
+  memset(&s, 0, sizeof(s));
+  s.last_file = 2;
+  s.file[0].seen[0] = 0x81;
+  s.file[0].seen[127] = 0xff;
+  s.file[1].play_frames = 123456789012ull;
+  s.file[2].unlocks = 2;
+  s.file[2].unlock_id[0] = 7;
+  s.file[2].unlock_id[1] = 4000000000u;
+  static char buf[8192];
+  size_t n = Qol_Serialize(&s, buf, sizeof(buf));
+  CHECK(n > 0 && strncmp(buf, "smw-qol 1\n", 10) == 0);
+  CHECK(Qol_Parse(buf, &t));
+  CHECK(memcmp(&s, &t, sizeof(s)) == 0);
+  CHECK(Qol_Serialize(&s, buf, 20) == 0);  // too small
+  CHECK(!Qol_Parse("smw-qol 99\nlast-file 1\n", &t) && t.last_file == -1);
+  CHECK(!Qol_Parse("garbage", &t));
+  CHECK(Qol_Parse("smw-qol 1\nfuture-key 5\nlast-file 7\nfile B\ntime 9\n", &t));
+  CHECK(t.last_file == -1 && t.file[1].play_frames == 9);
+}
+
+// Each feature adds the cases for its own keys here.
+static void TestFeatures(void) {
+}
+
+int main(void) {
+  TestCommon();
+  TestSidecar();
+  TestFeatures();
+  printf("%s\n", g_fail ? "qol_test: FAILED" : "qol_test: ok");
+  return g_fail != 0;
+}
