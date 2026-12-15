@@ -17,7 +17,7 @@ enum {
 };
 
 typedef struct QolConfig {
-  uint8 map_speed;  // MapSpeed: 1 (the game's) to 4 times the overworld walking speed
+  uint8_t map_speed;  // MapSpeed: 1 (the game's) to 4 times the overworld walking speed
 } QolConfig;
 
 extern QolConfig g_qol;
