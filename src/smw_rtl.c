@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include <time.h>
@@ -96,7 +97,8 @@ void SmwDrawPpuFrame(void) {
   int rows_after;
   int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
-  g_ppu->bg3LineOffset = shift;
+  int bg3_row = g_ppu->extended ? SmwScreenShape_Bg3RowOffset() : 0;
+  g_ppu->bg3LineOffset = shift + bg3_row;
   g_ppu->bg3ClipToView = g_ppu->extended && (trigger >= 0 || SmwScreenShape_Bg3AlwaysInView());
   int first = 1 - rows, last = 224 + rows_after;
   int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
@@ -117,7 +119,7 @@ void SmwDrawPpuFrame(void) {
     // An IRQ due before the first drawn line fires before it.
     if (c == irq_line || (c == first - 1 && irq_line != INT_MIN && irq_line < first)) {
       SmwVectorIRQ();
-      g_ppu->bg3LineOffset = 0;
+      g_ppu->bg3LineOffset = bg3_row;
       g_ppu->bg3ClipToView = g_ppu->extended && SmwScreenShape_Bg3AlwaysInView();
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
       irq_line = trigger > c ? trigger : INT_MIN;
@@ -127,6 +129,7 @@ void SmwDrawPpuFrame(void) {
   // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
+  Coop_Render(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
   SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 

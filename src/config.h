@@ -63,6 +63,7 @@ typedef struct Config {
   bool autosave;
   uint8 extended_aspect_ratio;
   uint8 screen_shape;  // ScreenShapeMode: 0 = Fill, 1 = Original
+  bool motion_interpolation;  // present every refresh, blend motion between logic steps
   // [Collectibles] (SMW): coins mode (smw_collect.h kCollectCoins_*) and feature switches.
   uint8 collect_coins;
   bool collect_banner, collect_hud, collect_marks, collect_checklist, collect_tracker;

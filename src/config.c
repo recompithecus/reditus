@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "config.h"
 #include "screen_shape.h"
 #include "smw_collect.h"
@@ -298,6 +299,8 @@ static int GetIniSection(const char *s) {
     return 5;
   if (StringEqualsNoCase(s, "[Collectibles]"))
     return 6;
+  if (StringEqualsNoCase(s, "[Coop]"))
+    return 7;
   return -1;
 }
 
@@ -381,6 +384,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
         return false;
       g_config.screen_shape = (uint8)m;
       return true;
+    } else if (StringEqualsNoCase(key, "MotionInterpolation")) {
+      return ParseBool(value, &g_config.motion_interpolation);
     } else if (StringEqualsNoCase(key, "IgnoreAspectRatio")) {
       return ParseBool(value, &g_config.ignore_aspect_ratio);
     } else if (StringEqualsNoCase(key, "Fullscreen")) {
@@ -449,6 +454,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 4) {
   } else if (section == 6) {
     return ConfigSetCollectible(key, value);
+  } else if (section == 7 && StringEqualsNoCase(key, "Enabled")) {
+    return ParseBool(value, &g_coop_enabled);
   }
   return false;
 }
@@ -509,6 +516,7 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
   g_config.save_playthrough = true;
+  g_config.motion_interpolation = true;
 
   if (filename != NULL || !ParseOneConfigFile("smw.user.ini", 0)) {
     if (filename == NULL)

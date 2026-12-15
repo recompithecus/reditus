@@ -20,16 +20,19 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line);
 static uint16_t ppu_getVramRemap(Ppu* ppu);
 
 
+PpuLineHook *g_ppu_line_hook;
+
 // The fields a PPU keeps across ppu_copy and ppu_reset: its output and its line buffers.
 typedef struct PpuOwned {
   uint32_t renderPitch;
   uint8_t *renderBuffer;
   PpuPixelPrioBufs bgBuffers[2], objBuffer;
+  uint8_t *objIndex;
   int32_t bufOffset;
 } PpuOwned;
 
 static PpuOwned PpuTakeOwned(Ppu *ppu) {
-  PpuOwned o = { ppu->renderPitch, ppu->renderBuffer, { ppu->bgBuffers[0], ppu->bgBuffers[1] }, ppu->objBuffer, ppu->bufOffset };
+  PpuOwned o = { ppu->renderPitch, ppu->renderBuffer, { ppu->bgBuffers[0], ppu->bgBuffers[1] }, ppu->objBuffer, ppu->objIndex, ppu->bufOffset };
   return o;
 }
 
@@ -39,6 +42,7 @@ static void PpuPutOwned(Ppu *ppu, const PpuOwned *o) {
   ppu->bgBuffers[0] = o->bgBuffers[0];
   ppu->bgBuffers[1] = o->bgBuffers[1];
   ppu->objBuffer = o->objBuffer;
+  ppu->objIndex = o->objIndex;
   ppu->bufOffset = o->bufOffset;
 }
 
@@ -53,6 +57,8 @@ void PpuEnsureMargin(Ppu *ppu, int margin) {
     bufs[i]->data = calloc(size, sizeof(PpuZbufType));
     bufs[i]->size = size;
   }
+  free(ppu->objIndex);
+  ppu->objIndex = calloc(size, 1);
   ppu->bufOffset = offset;
 }
 
@@ -66,6 +72,7 @@ void ppu_free(Ppu* ppu) {
   free(ppu->bgBuffers[0].data);
   free(ppu->bgBuffers[1].data);
   free(ppu->objBuffer.data);
+  free(ppu->objIndex);
   free(ppu);
 }
 
@@ -164,6 +171,8 @@ void ppu_runLine(Ppu* ppu, int line) {
     ppu->timeOver = false;
     ppu->evenFrame = !ppu->evenFrame;
   } else {  
+    if (g_ppu_line_hook)
+      g_ppu_line_hook(ppu, line, false);
     PpuUpdateBrightness(ppu);
 
     // evaluate sprites
@@ -175,14 +184,20 @@ void ppu_runLine(Ppu* ppu, int line) {
     } else {
       PpuDrawWholeLineOldPpu(ppu, line);
     }
+    if (g_ppu_line_hook)
+      g_ppu_line_hook(ppu, line, true);
   }
 }
 
 void ppu_runExtraLine(Ppu *ppu, int line) {
+  if (g_ppu_line_hook)
+    g_ppu_line_hook(ppu, line, false);
   PpuUpdateBrightness(ppu);
   ClearBackdrop(&ppu->objBuffer);
   ppu->lineHasSprites = !PPU_forcedBlank(ppu) && ppu_evaluateSprites(ppu, line - 1);
   PpuDrawWholeLine(ppu, (uint)line);
+  if (g_ppu_line_hook)
+    g_ppu_line_hook(ppu, line, true);
 }
 
 typedef struct PpuWindows {
@@ -1126,8 +1141,10 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
               uint32 bits = plane >> shift;
               int pixel = (bits >> 0) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8;
               // draw it in the buffer if there is a pixel here, and the buffer there is still empty
-              if (pixel != 0 && (dst[0] & 0xff) == 0)
+              if (pixel != 0 && (dst[0] & 0xff) == 0) {
                 dst[0] = z + pixel;
+                ppu->objIndex[dst - ppu->objBuffer.data] = (uint8_t)(index >> 1);
+              }
             }
 
           }

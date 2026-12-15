@@ -11,6 +11,7 @@
 #include "collect_layout.h"
 #include "config.h"
 #include "funcs.h"
+#include "motion_ppu.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "snes/ppu.h"
@@ -124,9 +125,12 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   for (int i = 0; i < r->count; i++) {
     if (r->state[i] != kRoomCoin_Removed && !(probe && r->state[i] == kRoomCoin_Present))
       continue;
-    // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1.
-    int sx = view_x + r->x[i] - ppu->hScroll[0];
-    int sy = view_y + r->y[i] - ppu->vScroll[0] - 1;
+    // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1. With motion
+    // interpolation the layer may be drawn a few pixels off its registers this refresh.
+    int lx, ly;
+    MotionPpu_LayerScrollShift(0, &lx, &ly);
+    int sx = view_x + r->x[i] - (ppu->hScroll[0] + lx);
+    int sy = view_y + r->y[i] - (ppu->vScroll[0] + ly) - 1;
     if (sx < -16 || sy < -32 || sx >= c->w || sy >= c->h)
       continue;
     for (int half = 0; half < 2; half++) {
@@ -137,6 +141,7 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
       DrawBg1Tile(c, ppu, sx + 8, y, m[2], 110, bright);
       DrawBg1Tile(c, ppu, sx + 8, y + 8, m[3], 110, bright);
     }
+    MotionPpu_MarkLayerBox(0, sx, sy, sx + 16, sy + 32);
   }
 }
 

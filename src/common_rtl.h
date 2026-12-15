@@ -123,6 +123,8 @@ void RtlSetUploadingApu(bool uploading);
 void RtlApuUpload(const uint8 *p);
 void RtlRenderAudio(int16 *audio_buffer, int samples, int channels);
 void RtlPushApuState();
+// Logic frames of APU port writes queued for the audio thread (frame log).
+int RtlApuQueueSize(void);
 bool RtlRunFrame(uint32 inputs);
 void RtlReadSram();
 void RtlRecordPatchByte(const uint8 *value, int num);

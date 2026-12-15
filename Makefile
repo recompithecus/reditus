@@ -17,8 +17,10 @@ endif
 
 .PHONY: all clean clean_obj test
 
-test: tests/screen_shape_test tests/collect_test
+test: tests/screen_shape_test tests/smw_screen_kind_test tests/motion_clock_test tests/collect_test
 	./tests/screen_shape_test
+	./tests/smw_screen_kind_test
+	./tests/motion_clock_test
 	./tests/collect_test
 
 tests/collect_test: tests/collect_test.c src/collect.c src/collect.h src/collect_layout.c src/collect_layout.h
@@ -27,9 +29,18 @@ tests/collect_test: tests/collect_test.c src/collect.c src/collect.h src/collect
 tests/screen_shape_test: tests/screen_shape_test.c src/screen_shape.c src/screen_shape.h
 	$(CC) -O2 -I. -o $@ tests/screen_shape_test.c src/screen_shape.c
 
+tests/smw_screen_kind_test: tests/smw_screen_kind_test.c src/smw_screen_kind.c src/smw_screen_kind.h
+	$(CC) -O2 -I. -o $@ tests/smw_screen_kind_test.c src/smw_screen_kind.c
+
+tests/motion_clock_test: tests/motion_clock_test.c src/motion_clock.c src/motion_clock.h
+	$(CC) -O2 -I. -o $@ tests/motion_clock_test.c src/motion_clock.c -lm
+
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
 	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS)
+
+src/smw_00.o: $(wildcard src/smw_00_*.inc)
+src/smw_01.o: $(wildcard src/smw_01_*.inc)
 
 %.o : %.c
 	$(CC) -c $(CFLAGS) $< -o $@
