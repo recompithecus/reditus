@@ -378,6 +378,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
         return false;
       g_config.screen_shape = (uint8)m;
       return true;
+    } else if (StringEqualsNoCase(key, "MotionInterpolation")) {
+      return ParseBool(value, &g_config.motion_interpolation);
     } else if (StringEqualsNoCase(key, "IgnoreAspectRatio")) {
       return ParseBool(value, &g_config.ignore_aspect_ratio);
     } else if (StringEqualsNoCase(key, "Fullscreen")) {
@@ -487,6 +489,7 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
   g_config.save_playthrough = true;
+  g_config.motion_interpolation = true;
 
   if (filename != NULL || !ParseOneConfigFile("smw.user.ini", 0)) {
     if (filename == NULL)

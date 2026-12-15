@@ -1,0 +1,56 @@
+#ifndef SMW_MOTION_INTERP_H_
+#define SMW_MOTION_INTERP_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <SDL.h>
+
+#include "motion_clock.h"
+
+// Motion interpolation (MotionInterpolation = On): the frontend presents once per display
+// refresh, timed by vsync, and runs the game's logic steps on a display-locked accumulator
+// (motion_clock.h). Each refresh draws the picture at alpha between the last two logic
+// steps. The frontend owns input, the logic step and the PPU render; this module owns the
+// clock, the presentation textures and the interpolation state.
+
+typedef struct MotionPicture {
+  SDL_Rect dst;      // picture rect in window pixels
+  int scale;         // window pixels per game pixel
+  int width, height; // picture size in game pixels
+} MotionPicture;
+
+// Renders the current PPU state into buf (picture-sized, 32-bit pixels).
+typedef void MotionRenderFunc(uint8_t *buf, size_t pitch);
+
+// The SNES logic rate (NTSC: 21477272 Hz master clock / (1364 * 262 - 2) per frame).
+#define kMotionLogicHz 60.0988
+
+// Creates the textures for pictures up to max_w x max_h game pixels. refresh_hz is the
+// display mode's rate (0 = unknown, measured).
+bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz, int max_w, int max_h);
+// The next refresh starts a new beat and draws without blending (after pause or turbo).
+void MotionInterp_Reset(void);
+// Starts a refresh: how many logic steps to run and at which alpha to draw.
+MotionTick MotionInterp_BeginRefresh(void);
+// The buffer the frontend renders a logic step into, and its pitch.
+uint8_t *MotionInterp_StepBuffer(size_t *pitch);
+// Call after each logic step's render into MotionInterp_StepBuffer.
+void MotionInterp_StepRendered(const MotionPicture *pic);
+// Draws this refresh's picture and presents it (blocks on vsync). render redraws the
+// current PPU state for an in-between picture.
+void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render);
+
+// Frame log (SMW_FRAME_LOG) columns for the last refresh.
+typedef struct MotionLogInfo {
+  double present_ms;      // SDL_RenderPresent, ms
+  double interp_ms;       // in-between render and plane build, ms
+  uint64_t presented_at;  // counter right after the present returned
+  uint32_t snaps;         // refreshes drawn without blending, total
+  bool paced;             // vsync did not block; the frame pacer times refreshes
+  double refresh_hz;      // measured
+} MotionLogInfo;
+MotionLogInfo MotionInterp_LogInfo(void);
+const MotionClock *MotionInterp_Clock(void);
+
+#endif  // SMW_MOTION_INTERP_H_
