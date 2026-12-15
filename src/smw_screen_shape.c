@@ -364,6 +364,26 @@ static void SetParallaxShift(Ppu *ppu, const SmwPicture *pic, int ex, int ey) {
     ppu->layerAllMargin |= 2;  // the shifted view reads Map16, not the streamed VRAM
 }
 
+// SMW_PROBE_OAM=1: every 30 frames, log the picture, the player and every visible OAM
+// tile with its decoded position (sprite-position debugging).
+static void ProbeOam(Ppu *ppu, const SmwPicture *pic) {
+  static int enabled = -1, frames;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_OAM") != NULL;
+  if (!enabled || ++frames % 30)
+    return;
+  fprintf(stderr, "oam-probe f=%d cam=%d,%d pic L%d R%d T%d B%d player=%d,%d split=%d\n", frames,
+          mirror_current_layer1_xpos, mirror_current_layer1_ypos, pic->left, pic->right, pic->top, pic->bottom,
+          (int16)(player_xpos - mirror_current_layer1_xpos), (int16)(player_ypos - mirror_current_layer1_ypos), ppu->objSplitX);
+  for (int i = 0; i < 128; i++) {
+    int y8 = ppu->oam[i * 2] >> 8;
+    if (y8 == 0xf0)
+      continue;
+    int x9 = (ppu->oam[i * 2] & 0xff) | ((ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1) << 8;
+    fprintf(stderr, "  oam %3d x9=%3d y8=%3d hint=%d,%d\n", i, x9, y8, ppu->objHintX[i], ppu->objHintY[i]);
+  }
+}
+
 static void MarginSelfCheck(Ppu *ppu);
 
 int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
@@ -434,6 +454,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     ppu->boundRight = ppu->boundBottom = 30000;
   }
   MarginSelfCheck(ppu);
+  ProbeOam(ppu, &pic);
   *rows_after = pic.bottom;
   return pic.top;
 }
