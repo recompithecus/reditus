@@ -436,9 +436,10 @@ static inline int FloorMod(int a, int m) {
 // z-buffer value to write, or 0 for a transparent pixel.
 static PpuZbufType PpuBgPixelAt(Ppu *ppu, uint layer, int cx, int wy, bool margin_row,
                                 PpuZbufType zhi, PpuZbufType zlo, bool bpp4) {
-  int wx = cx + ppu->hScroll[layer];
+  int wx = cx + ppu->hScroll[layer] + ppu->layerShiftX[layer];
   int tile = kPpuMarginTile_Vram;
-  if ((margin_row || cx < 0 || cx >= 256) && ppu->marginTile)
+  bool in_view = !margin_row && cx >= 0 && cx < 256 && !(ppu->layerAllMargin & (1 << layer));
+  if ((!in_view || (layer == 2 && !ppu->bg3ClipToView)) && ppu->marginTile)
     tile = ppu->marginTile(ppu, layer, wx, wy);
   if (tile == kPpuMarginTile_Vram)
     tile = PpuVramTileAt(ppu, layer, (uint)wx, (uint)wy);
@@ -471,7 +472,7 @@ static void PpuDrawBackground_ExtendedMosaic(Ppu *ppu, int y, bool sub, uint lay
   int qy = y - FloorMod(y, m);
   if (layer == 2)
     qy += ppu->bg3LineOffset;
-  int wy = qy + ppu->vScroll[layer];
+  int wy = qy + ppu->vScroll[layer] + ppu->layerShiftY[layer];
   for (size_t windex = 0; windex < win->nr; windex++) {
     if (win->bits & (1 << windex))
       continue;
@@ -502,13 +503,15 @@ static void PpuDrawBgSpan(Ppu *ppu, bool sub, uint layer, int cx, int cx_end, in
   int palette_shift = bpp4 ? 6 : 8;
   PpuZbufType *dstz = ppu->bgBuffers[sub].data + cx + kPpuExtraLeftRight;
   while (cx < cx_end) {
-    int wx = cx + xoff + ppu->hScroll[layer];
+    int wx = cx + xoff + ppu->hScroll[layer] + ppu->layerShiftX[layer];
     int sx = wx & 7;
     int n = IntMin(8 - sx, cx_end - cx);
     int tile_left = cx + xoff - sx;
-    bool in_view = !margin_row && tile_left + 8 > 0 && tile_left < 256;
+    bool in_view = !margin_row && tile_left + 8 > 0 && tile_left < 256 && !(ppu->layerAllMargin & (1 << layer));
+    // BG3 after the status bar split always asks the game (it hides the status bar rows).
+    bool ask = !in_view || (layer == 2 && !ppu->bg3ClipToView);
     int tile = kPpuMarginTile_Vram;
-    if (!in_view && ppu->marginTile)
+    if (ask && ppu->marginTile)
       tile = ppu->marginTile(ppu, layer, wx, wy);
     if (tile == kPpuMarginTile_Vram)
       tile = PpuVramTileAt(ppu, layer, (uint)wx, (uint)wy);
@@ -555,7 +558,7 @@ static void PpuDrawBackground_Extended(Ppu *ppu, int y, bool sub, uint layer, Pp
   }
   if (layer == 2)
     y += ppu->bg3LineOffset;
-  int wy = y + ppu->vScroll[layer];
+  int wy = y + ppu->vScroll[layer] + ppu->layerShiftY[layer];
   if (layer == 2 && ppu->bg3ClipToView && ppu->hudGroupCount) {
     for (int g = 0; g < ppu->hudGroupCount; g++) {
       const PpuHudGroup *hg = &ppu->hudGroups[g];

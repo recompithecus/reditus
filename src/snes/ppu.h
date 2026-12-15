@@ -167,6 +167,10 @@ struct Ppu {
   PpuHudGroup hudGroups[4];
   uint8_t hudGroupCount;
   bool objViewOnly;  // sprites stay inside the native view (overworld)
+  // Extra scroll per BG layer on an extended frame (parallax during the picture's slide),
+  // and layers whose tiles all come from marginTile (their view is shifted off VRAM).
+  int16_t layerShiftX[3], layerShiftY[3];
+  uint8_t layerAllMargin;
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;
