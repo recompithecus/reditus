@@ -163,6 +163,10 @@ struct Ppu {
   // only inside the native view). This lifts OAM's 512 px X range.
   int16_t objHintX[128], objHintY[128];
   int16_t objOffsetX[128], objOffsetY[128];  // moves an OAM entry (the item box item with the docked HUD)
+  // Probe record (SMW_PROBE_GHOST): the canvas X each OAM entry was drawn at this frame
+  // (kPpuNoObjHint: not drawn) and whether a later line drew it at another X.
+  int16_t objDrawnX[128];
+  bool objDrawnTwice[128];
   // Window 1 for this line given by the game in canvas pixels (the iris across a wide
   // picture); used instead of the 8-bit window1left/right while w1Wide is set.
   bool w1Wide;

@@ -1073,8 +1073,14 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       } else {
         x = ppu->objHintX[index >> 1];
       }
-      if (ext)
+      if (ext) {
         x += ppu->objOffsetX[index >> 1];
+        int16_t *drawn = &ppu->objDrawnX[index >> 1];
+        if (*drawn == kPpuNoObjHint)
+          *drawn = (int16_t)x;
+        else if (*drawn != x)
+          ppu->objDrawnTwice[index >> 1] = true;
+      }
       // if in x-range
       if(x > -spriteSize - extra_left) {
         // break if we found 32 sprites already
