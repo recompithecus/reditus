@@ -1048,6 +1048,12 @@ uint16 HandleStandardLevelCameraScroll_00F8AB(uint16 r2w) {  // 00f8ab
       }
     }
   }
+  // A partner respawn can move the midpoint by hundreds of pixels.
+  // The level streamer can refresh only one column per step.
+  if (Coop_Active()) {
+    if ((int16)r2w > 6) return 6;
+    if ((int16)r2w < -6) return (uint16)-6;
+  }
   return r2w;
 }
 

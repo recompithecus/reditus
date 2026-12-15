@@ -24,3 +24,19 @@ Use native camera scroll with a bounded midpoint and a catch-up rule at separati
 ## Gates
 
 First split oversized hook hosts without behavior changes. Spike on aka: two scripted lanes from YI1, terrain and normal enemy contacts, recovery, movement and HUD at phone shape, photos and video. Candidate only after that: test rules above, off replay RAM and pixels vs base and self, timers, suite, save-copy byte checks, startup and live shape ladder per proof.md. Queue exclusive fps comparison with integrator. Device proof through launcher after go-ahead. No data or captures in Git.
+
+## Audit of writes outside the actor fields (spike)
+
+With `SMW_COOP_TRACE=1`, lines starting `pair` give level tick, both XY pairs, held keys, wait counts and FNV-1a hashes of the complement of `fields[]` before/after the partner turn. Hex offsets between the hashes are changed bytes, not all writes. This is diagnostic, not an assertion that shared state never changes. For the opposing input, first enemy and turn-block routes, these are the reviewed exceptions:
+
+| WRAM | Ownership and lifetime |
+|---|---|
+| $8D, $8F | Shared collision scratch. `HandlePlayerLevelCollision` initializes these from the active ground and air flags before testing tiles. $8E is likewise derived per layer. Ground/air flags themselves are private. |
+| $98, $99, $9A, $9B | Shared lookup scratch (two words). `GetPlayerLevelCollisionMap16ID_WallRun` computes Y and X for each probe. The bounce spawner in bank 02 copies both words to the allocated sprite. Subsequent frames read the sprite coordinates, not the initiating player's probe. |
+| $1693 | Shared current Map16 tile low byte loaded for the probe. This is not the original tile to put back. |
+| $169C, $16A4, $16A8, $16AC, $16B0, $16B4 | Shared bounce slot 3: type, Y/X low and high, Y speed. The tile belongs to the world. |
+| $16C4, $16C8, $16D0, $16D4, $16DC | Shared slot 3 replacement tile, countdown, type and hitbox X/Y low. |
+| $18D1, $18FB | Shared slot 3 spinning turn-block despawn timer and interaction timer. These must tick once. |
+| $1DFA | Shared sound channel 2 request. Swapping it away would mute the second jump. |
+
+No persistent private field found in those differences. A new address needs a producer/consumer check; do not suppress an entire page. The hash excludes sprite turns, and does not detect writes restored before the end of the call. The `--p2-keys` harness mode is for input isolation, not proof of SDL hotplug or physical seat assignment.
