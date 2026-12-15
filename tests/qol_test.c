@@ -46,6 +46,17 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("MapSpeed", "3") && g_qol.map_speed == 3);
+  CHECK(Qol_SetKey("MapSpeed", "Off") && g_qol.map_speed == 1);
+  CHECK(!Qol_SetKey("MapSpeed", "5") && !Qol_SetKey("MapSpeed", "2x") && !Qol_SetKey("MapSpeed", "On"));
+  char msg[128];
+  char *a[] = { "--map-speed", "4" };
+  CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+  char *b[] = { "--map-speed" };
+  CHECK(Qol_TakeFlag(1, b, msg, sizeof(msg)) == -1);
+  Qol_ApplyFlags();
+  CHECK(g_qol.map_speed == 4);
 }
 
 int main(void) {

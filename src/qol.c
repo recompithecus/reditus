@@ -34,7 +34,22 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetMapSpeed(const char *v) {
+  bool off;
+  if (Qol_ParseBool(v, &off) && !off) {  // Off = the game's speed
+    g_qol.map_speed = 1;
+    return true;
+  }
+  char *end;
+  long n = strtol(v, &end, 10);
+  if (end == v || *end || n < 1 || n > 4)
+    return false;
+  g_qol.map_speed = (uint8_t)n;
+  return true;
+}
+
 static const QolKey kQolKeys[] = {
+  { "MapSpeed", "map-speed", false, SetMapSpeed },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

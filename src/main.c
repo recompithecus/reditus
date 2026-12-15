@@ -481,6 +481,10 @@ static uint32 PlainInputs(void) {
   return g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
 }
 
+// Enhancement extra frames (MapSpeed): game frames run unseen before the next one, with
+// the same input, while the game side asks for them.
+static void RunExtraFrames(uint32 inputs, uint32 *frame_ctr);
+
 // SMW_RAM_HASH_LOG=FILE: one line per logic step, "frame fnv1a64-of-RAM replaying", to
 // check that presentation never changes the game's state (replaying = 1 while a replay
 // feeds the input).
@@ -523,6 +527,7 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
     uint64 a = SDL_GetPerformanceCounter();
     uint32 inputs = PlainInputs() | g_input_latched;
     g_input_latched = 0;
+    RunExtraFrames(inputs, frame_ctr);
     is_replay = RtlRunFrame(inputs | GetActiveControllers());
     RamHashLog_Step(is_replay);
     (*frame_ctr)++;
@@ -806,6 +811,15 @@ static bool PollEvents(void) {
   return running;
 }
 
+static void RunExtraFrames(uint32 inputs, uint32 *frame_ctr) {
+  if (g_rtl_game_info->game_id != kGameID_SMW)
+    return;
+  for (int n = SmwQol_ExtraFrames(); n > 0 && SmwQol_ExtraFrames() > 0; n--) {
+    RamHashLog_Step(RtlRunFrame(inputs | GetActiveControllers()));
+    (*frame_ctr)++;
+  }
+}
+
 typedef struct PlainLoop {
   FramePacer pacer;
   uint32 frame_ctr;
@@ -819,6 +833,7 @@ static void RunPlainFrame(PlainLoop *loop) {
   uint64 frame_log_start = SDL_GetPerformanceCounter();
   g_frame_log_render_ms = g_frame_log_present_ms = 0;
   g_apu_lock_wait_ticks = 0;
+  RunExtraFrames(inputs, &loop->frame_ctr);
   uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
   loop->last_is_replay = is_replay;
   RamHashLog_Step(is_replay);

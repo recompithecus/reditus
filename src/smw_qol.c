@@ -74,6 +74,10 @@ bool SmwQol_WantMineOnly(void) {
   return shape;
 }
 
+int SmwQol_ExtraFrames(void) {
+  return SmwQolMapSpeed_ExtraFrames();
+}
+
 void SmwQol_BeforeFrame(void) {
 }
 

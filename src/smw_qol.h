@@ -24,6 +24,8 @@ bool SmwQol_WantMineOnly(void);
 // Frame hooks (common_rtl.c). BeforeFrame runs between frames, outside replays.
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
+// Game frames the frontend runs unseen before the next one (MapSpeed).
+int SmwQol_ExtraFrames(void);
 
 // --- shared between the smw_qol*.c files ---
 
@@ -31,5 +33,8 @@ extern QolSave g_qol_save;
 void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
+
+// Faster map walking (smw_qol_mapspeed.c).
+int SmwQolMapSpeed_ExtraFrames(void);
 
 #endif  // SMW_SMW_QOL_H_
