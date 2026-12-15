@@ -790,8 +790,9 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels) {
 
 // Test cheats (CheatLife / CheatJump keys), applied to RAM between frames so the ROM
 // cross-check sees them too. SMW: 'w' gives star power, 'q' a jump in mid-air.
+// Off unless SMW_TEST_CHEATS is set, so a stray key never changes a player's game.
 void RtlCheat(char c) {
-  if (game_id != kGameID_SMW)
+  if (game_id != kGameID_SMW || !getenv("SMW_TEST_CHEATS"))
     return;
   if (c == 'w') {
     g_ram[0x1490] = 0xff;  // star power timer
