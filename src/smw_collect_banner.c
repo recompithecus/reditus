@@ -73,7 +73,7 @@ static void EraseBanner(Canvas *c, Ppu *ppu, int vx, int vy, int end_col, int br
       uint16 w = ppu->vram[(tm + row * 32 + col) & 0x7fff];
       bool border = (w & 0x3ff) == kBorderTile || ((w & 0x3ff) >= 0x95 && (w & 0x3ff) <= 0x97);
       if (!border || col < kBannerFirstCol + 4)
-        DrawTileOpaque(c, ppu, vx + col * 8, vy + row * 8 - ppu->vScroll[2], kBorderTile, kBorderPal, bright);
+        DrawTileOpaque(c, ppu, vx + col * 8, vy + row * 8 - ppu->vScroll[2] - 1, kBorderTile, kBorderPal, bright);
     }
   }
 }
@@ -92,7 +92,8 @@ void SmwCollect_DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   // Lift the block (rows 1-4, from the icon box to the name's end) out of the frame.
   static uint32 block[4 * 8][kMaxBlockW];
   int bx0 = kBannerFirstCol * 8, bw = end_col * 8 - bx0, bh = (kCollectBannerRow + 1 - kBannerTopRow) * 8;
-  int sy = view_y + kBannerTopRow * 8 - ppu->vScroll[2];
+  // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1.
+  int sy = view_y + kBannerTopRow * 8 - ppu->vScroll[2] - 1;
   if (bw <= 0 || bw > kMaxBlockW || sy < 0 || sy + bh > c->h || view_x + bx0 < 0 || view_x + bx0 + bw > c->w)
     return;
   for (int y = 0; y < bh; y++)
@@ -108,7 +109,7 @@ void SmwCollect_DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   }
   if (!tiles)
     return;
-  int my = view_y + bp.marks_row * kCollectGlyph - ppu->vScroll[2];
+  int my = view_y + bp.marks_row * kCollectGlyph - ppu->vScroll[2] - 1;
   Collect_DrawPips(c, ppu, bp.marks_x, my, &m, slots, bright);
   if (star)
     Collect_DrawGlyph(c, ppu, bp.marks_x + (tiles - 1) * kCollectGlyph, my, kCollectTileStar, g_collect_pal_star,
