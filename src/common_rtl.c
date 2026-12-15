@@ -843,9 +843,13 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels) {
       dsp_getSamples(g_snes->apu->dsp, audio_buffer, samples);
     }
   } else {
+    if (game_id == kGameID_SMW)
+      SmwQolAudio_BeforeSamples(g_spc_player);  // music / effect volumes
     g_spc_player->gen_samples(g_spc_player);
     dsp_getSamples(g_spc_player->dsp, audio_buffer, samples);
   }
+  if (g_qol.mono)
+    Qol_MixMono(audio_buffer, samples);
 
   RtlApuUnlock();
 }

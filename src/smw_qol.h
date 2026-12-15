@@ -32,4 +32,8 @@ void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
+// Audio options (smw_qol_audio.c): per-voice gains before each block of samples.
+struct SpcPlayer;
+void SmwQolAudio_BeforeSamples(struct SpcPlayer *p);
+
 #endif  // SMW_SMW_QOL_H_

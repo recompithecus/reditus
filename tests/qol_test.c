@@ -46,6 +46,20 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  CHECK(g_qol.music_volume == 100 && g_qol.sfx_volume == 100 && !g_qol.mono);  // defaults
+  CHECK(Qol_SetKey("MusicVolume", "0") && g_qol.music_volume == 0);
+  CHECK(Qol_SetKey("SfxVolume", "70%") && g_qol.sfx_volume == 70);
+  CHECK(!Qol_SetKey("SfxVolume", "101") && !Qol_SetKey("MusicVolume", "loud"));
+  CHECK(Qol_VolumeGain(100) == 256 && Qol_VolumeGain(0) == 0 && Qol_VolumeGain(50) == 128);
+  int16_t s[4] = { 1000, -1000, 300, 101 };
+  Qol_MixMono(s, 2);
+  CHECK(s[0] == 0 && s[1] == 0 && s[2] == 200 && s[3] == 200);
+  char msg[128];
+  char *a[] = { "--music-volume", "0", "--mono" };
+  CHECK(Qol_TakeFlag(3, a, msg, sizeof(msg)) == 2);
+  CHECK(Qol_TakeFlag(1, a + 2, msg, sizeof(msg)) == 1);
+  Qol_ApplyFlags();
+  CHECK(g_qol.music_volume == 0 && g_qol.mono);
 }
 
 int main(void) {

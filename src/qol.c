@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-QolConfig g_qol;
+QolConfig g_qol = { .music_volume = 100, .sfx_volume = 100 };
 
 static bool EqNoCase(const char *a, const char *b) {
   while (*a && *b && (*a | 32) == (*b | 32))
@@ -34,7 +34,22 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetPercent(uint8_t *p, const char *v) {
+  char *end;
+  long n = strtol(v, &end, 10);
+  if (end == v || (*end && strcmp(end, "%") != 0) || n < 0 || n > 100)
+    return false;
+  *p = (uint8_t)n;
+  return true;
+}
+static bool SetMusicVolume(const char *v) { return SetPercent(&g_qol.music_volume, v); }
+static bool SetSfxVolume(const char *v) { return SetPercent(&g_qol.sfx_volume, v); }
+static bool SetMono(const char *v) { return SetBool(&g_qol.mono, v); }
+
 static const QolKey kQolKeys[] = {
+  { "MusicVolume", "music-volume", false, SetMusicVolume },
+  { "SfxVolume", "sfx-volume", false, SetSfxVolume },
+  { "Mono", "mono", true, SetMono },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };
@@ -83,6 +98,17 @@ int Qol_TakeFlag(int argc, char **argv, char *msg, size_t msg_size) {
 void Qol_ApplyFlags(void) {
   for (int i = 0; i < g_flag_count; i++)
     g_flags[i].key->set(g_flags[i].value);
+}
+
+uint16_t Qol_VolumeGain(uint8_t percent) {
+  return percent >= 100 ? 256 : (uint16_t)(percent * 256 / 100);
+}
+
+void Qol_MixMono(int16_t *s, int frames) {
+  for (int i = 0; i < frames; i++) {
+    int m = (s[2 * i] + s[2 * i + 1]) >> 1;
+    s[2 * i] = s[2 * i + 1] = (int16_t)m;
+  }
 }
 
 // --- sidecar ---

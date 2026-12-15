@@ -17,7 +17,9 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  uint8_t music_volume;  // MusicVolume: 0-100 (%)
+  uint8_t sfx_volume;    // SfxVolume: 0-100 (%)
+  bool mono;             // Mono: left and right the same
 } QolConfig;
 
 extern QolConfig g_qol;
@@ -32,6 +34,11 @@ int Qol_TakeFlag(int argc, char **argv, char *msg, size_t msg_size);
 void Qol_ApplyFlags(void);
 // "On"/"Off" style values (On, Off, 1, 0, true, false, yes, no; any case).
 bool Qol_ParseBool(const char *s, bool *out);
+
+// Audio: the voice gain for a volume in percent (256 = unchanged; 0-100), and Mono over
+// a block of interleaved stereo samples.
+uint16_t Qol_VolumeGain(uint8_t percent);
+void Qol_MixMono(int16_t *samples, int frames);
 
 // The sidecar beside the game's save (saves/<title>.qol): per save file state that the
 // .srm cannot hold, so the .srm stays byte for byte the game's own.
