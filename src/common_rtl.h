@@ -125,6 +125,7 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels);
 void RtlPushApuState();
 bool RtlRunFrame(uint32 inputs);
 void RtlReadSram();
+void RtlRecordPatchByte(const uint8 *value, int num);
 void RtlWriteSram();
 void RtlSaveSnapshot(const char *filename, bool saving_with_bug);
 

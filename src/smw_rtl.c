@@ -5,6 +5,7 @@
 #include "snes/snes.h"
 #include "src/funcs.h"
 #include "smw_screen_shape.h"
+#include "smw_collect.h"
 #include <limits.h>
 
 const uint8 *ptr_layer1_data;
@@ -89,6 +90,9 @@ void SmwDrawPpuFrame(void) {
   // IRQ split) moves up by `rows` so it stays at the top of the canvas; HDMA only runs
   // on the native lines.
   SmwScreenShape_ProbeBg3(g_ppu);
+  // The frontend points renderBuffer at the native view's corner in a symmetric picture.
+  int pitch = (int)g_ppu->renderPitch;
+  uint8 *canvas = g_ppu->renderBuffer - (ptrdiff_t)g_screen_extra_y * pitch - g_screen_extra_x * 4;
   int rows_after;
   int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
@@ -118,6 +122,10 @@ void SmwDrawPpuFrame(void) {
       irq_line = trigger > c ? trigger : INT_MIN;
     }
   }
+  // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
+  int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
+  int view_y = g_ppu->extended ? rows : g_screen_extra_y;
+  SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 
 void SmwRunOneFrameOfGame(void) {

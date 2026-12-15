@@ -1,5 +1,6 @@
 #include "consts.h"
 #include "smw_screen_shape.h"
+#include "smw_collect.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -1653,6 +1654,7 @@ void GameMode09_EraseFile() {  // 009b1a
         int8 v2 = misc_which_file_to_erase & 1;
         misc_which_file_to_erase >>= 1;
         if (v2) {
+          SmwCollect_OnErase(i);
           uint8 v6 = i;
           HIBYTE(v3) = kSaveFileLocations_Hi[i];
           LOBYTE(v3) = kSaveFileLocations_Lo[i];
@@ -1731,6 +1733,7 @@ void SaveGame() {  // 009bc9
       break;
   }
   RtlWriteSram();
+  SmwCollect_OnSave(misc_current_save_file);
 }
 
 void CloseOwPrompt() {  // 009c13
@@ -1820,6 +1823,7 @@ void GameMode08_FileSelect() {  // 009cd1
   } else {
     misc_current_save_file = v0;
     PairU16 v1 = BufferFileSelectText_009DB5(v0);
+    SmwCollect_OnFileChosen(v0, v1.first != 0xffff);
     uint16 first = v1.first;
     uint16 second = v1.second;
     if (first != 0xffff) {

@@ -3,6 +3,7 @@
 #include "smw_spc_player.h"
 #include "util.h"
 #include "config.h"
+#include "smw_collect.h"
 #include "snes/snes.h"
 #include <SDL.h>
 
@@ -142,6 +143,11 @@ void StateRecorder_RecordPatchByte(StateRecorder *sr, const uint8 *value, int nu
   //    while (lb < sr->log.size)
   //      printf("%.2x ", sr->log.data[lb++]);
   //    printf("\n");
+}
+
+// Writes made by the frontend between frames go into the replay log as patch bytes.
+void RtlRecordPatchByte(const uint8 *value, int num) {
+  StateRecorder_RecordPatchByte(&state_recorder, value, num);
 }
 
 void ReadFromFile(FILE *f, void *data, size_t n) {
@@ -441,6 +447,10 @@ bool RtlRunFrame(uint32 inputs) {
 
   bool is_replay = state_recorder.replay_mode;
 
+  // The collectibles checklist is open: it takes the input and the game waits.
+  if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
+    return false;
+
   // Either copy state or apply state
   if (is_replay) {
     inputs = StateRecorder_ReadNextReplayState(&state_recorder);
@@ -466,6 +476,7 @@ bool RtlRunFrame(uint32 inputs) {
         g_ram[kSmwRam_my_flags] = new_my_flags;
         StateRecorder_RecordPatchByte(&state_recorder, &g_ram[kSmwRam_my_flags], 1);
       }
+      SmwCollect_BeforeFrame();
     }
   }
   g_snes->input1_currentState = inputs & 0xfff;
@@ -485,6 +496,8 @@ bool RtlRunFrame(uint32 inputs) {
   RtlRunFrameCompare();
   g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
   RtlLogRamHash(is_replay);
+  if (game_id == kGameID_SMW)
+    SmwCollect_AfterFrame(is_replay);
 
   snes_frame_counter++;
 
