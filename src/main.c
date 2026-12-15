@@ -408,11 +408,9 @@ void MkDir(const char *s) {
 #endif
 }
 
-#undef main
-int main(int argc, char** argv) {
-#ifdef __SWITCH__
-  SwitchImpl_Init();
-#endif
+// Command line: [--config FILE] [--debug] [--screen-shape MODE] [ROM]. Reads the config
+// (FILE, or smw.ini found near the working folder). Returns the ROM path, or NULL.
+static const char *ParseCommandLine(int argc, char **argv) {
   argc--, argv++;
   const char *config_file = NULL;
   if (argc >= 2 && strcmp(argv[0], "--config") == 0) {
@@ -438,9 +436,11 @@ int main(int argc, char** argv) {
       Die("--screen-shape takes Fill or Original");
     g_config.screen_shape = (uint8)m;
   }
+  return argv[0];
+}
 
-  LoadAssets();
-
+// Picture, window and audio settings from the config, with out-of-range values reset.
+static void ApplyConfig(void) {
   g_gamepad[0].joystick_id = g_gamepad[1].joystick_id = -1;
   g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
   g_snes_height = 224;// (g_config.extend_y ? 240 : 224);
@@ -468,29 +468,13 @@ int main(int argc, char** argv) {
   // audio_samples: power of 2
   if (g_config.audio_samples <= 0 || ((g_config.audio_samples & (g_config.audio_samples - 1)) != 0))
     g_config.audio_samples = kDefaultSamples;
+}
 
-  SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-
-  // set up SDL
-  if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
-    printf("Failed to init SDL: %s\n", SDL_GetError());
-    return 1;
-  }
-
-  bool custom_size = g_config.window_width != 0 && g_config.window_height != 0;
-  int window_width = custom_size ? g_config.window_width : g_current_window_scale * g_snes_width;
-  int window_height = custom_size ? g_config.window_height : g_current_window_scale * g_snes_height;
-
-  if (g_config.output_method == kOutputMethod_OpenGL) {
-    g_win_flags |= SDL_WINDOW_OPENGL;
-    OpenGLRenderer_Create(&g_renderer_funcs);
-  } else {
-    g_renderer_funcs = kSdlRendererFuncs;
-  }
-
-  if (argv[0]) {
+// Loads the ROM (when given) and starts the SNES. False when there is no ROM to run.
+static bool StartSnes(const char *rom_path) {
+  if (rom_path) {
     size_t size;
-    kRom = ReadWholeFile(argv[0], &size);
+    kRom = ReadWholeFile(rom_path, &size);
     kRom_SIZE = (uint32)size;
     if (!kRom)
       goto error_reading;
@@ -508,20 +492,13 @@ error_reading:;
     snprintf(buf, sizeof(buf), "unable to load rom");
     Die(buf);
 #endif
-    return 1;
+    return false;
   }
+  return true;
+}
 
-  SDL_Window *window = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
-  if(window == NULL) {
-    printf("Failed to create window: %s\n", SDL_GetError());
-    return 1;
-  }
-  g_window = window;
-  SDL_SetWindowHitTest(window, HitTestCallback, NULL);
-
-  if (!g_renderer_funcs.Initialize(window))
-    return 1;
-
+// The SPC player and the audio device. False when the device does not open.
+static bool StartAudio(void) {
   g_audio_mutex = SDL_CreateMutex();
   if (!g_audio_mutex) Die("No mutex");
 
@@ -544,12 +521,176 @@ error_reading:;
     g_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (g_audio_device == 0) {
       printf("Failed to open audio device: %s\n", SDL_GetError());
-      return 1;
+      return false;
     }
     g_audio_channels = 2;
     g_frames_per_block = (534 * have.freq) / 32000;
     g_audiobuffer = (uint8 *)calloc(g_frames_per_block * have.channels * sizeof(int16), 1);
   }
+  return true;
+}
+
+// Handles the pending SDL events. False when the window closes.
+static bool PollEvents(void) {
+  bool running = true;
+  GamepadInfo *gi;
+  SDL_Event event;
+
+  while (SDL_PollEvent(&event)) {
+    switch (event.type) {
+    case SDL_CONTROLLERDEVICEADDED:
+      OpenOneGamepad(event.cdevice.which);
+      break;
+    case SDL_CONTROLLERDEVICEREMOVED:
+      gi = GetGamepadInfo(event.cdevice.which);
+      if (gi) {
+        memset(gi, 0, sizeof(GamepadInfo));
+        gi->joystick_id = -1;
+      }
+      break;
+    case SDL_CONTROLLERAXISMOTION:
+      gi = GetGamepadInfo(event.caxis.which);
+      if (gi)
+        HandleGamepadAxisInput(gi, event.caxis.axis, event.caxis.value);
+      break;
+    case SDL_CONTROLLERBUTTONDOWN:
+    case SDL_CONTROLLERBUTTONUP: {
+      gi = GetGamepadInfo(event.cbutton.which);
+      if (gi) {
+        int b = RemapSdlButton(event.cbutton.button);
+        if (b >= 0)
+          HandleGamepadInput(gi, b, event.type == SDL_CONTROLLERBUTTONDOWN);
+      }
+      break;
+    }
+    case SDL_MOUSEWHEEL:
+      if (SDL_GetModState() & KMOD_CTRL && event.wheel.y != 0)
+        ChangeWindowScale(event.wheel.y > 0 ? 1 : -1);
+      break;
+    case SDL_MOUSEBUTTONDOWN:
+      if (event.button.button == SDL_BUTTON_LEFT && event.button.state == SDL_PRESSED && event.button.clicks == 2) {
+        if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 && (g_win_flags & SDL_WINDOW_FULLSCREEN) == 0 && SDL_GetModState() & KMOD_SHIFT) {
+          g_win_flags ^= SDL_WINDOW_BORDERLESS;
+          SDL_SetWindowBordered(g_window, (g_win_flags & SDL_WINDOW_BORDERLESS) == 0 ? SDL_TRUE : SDL_FALSE);
+        }
+      }
+      break;
+    case SDL_KEYDOWN:
+      HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
+      break;
+    case SDL_KEYUP:
+      HandleInput(event.key.keysym.sym, event.key.keysym.mod, false);
+      break;
+    case SDL_QUIT:
+      running = false;
+      break;
+    }
+  }
+  return running;
+}
+
+typedef struct PlainLoop {
+  FramePacer pacer;
+  uint32 frame_ctr;
+  bool has_bug_in_title;
+} PlainLoop;
+
+// One frame of the 60 fps loop: input, one logic step, the picture, then the pacer.
+static void RunPlainFrame(PlainLoop *loop) {
+  // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
+  if (g_input_state & 0xf0)
+    g_gamepad[0].axis_buttons = 0;
+  if (g_input_state & 0xf0000)
+    g_gamepad[1].axis_buttons = 0;
+  uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+  uint64 frame_log_start = SDL_GetPerformanceCounter();
+  g_frame_log_render_ms = g_frame_log_present_ms = 0;
+  g_apu_lock_wait_ticks = 0;
+  uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
+  double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
+  double frame_log_sleep_ms = 0;
+
+  loop->frame_ctr++;
+  g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (loop->frame_ctr & (g_turbo ? 0xf : 0x7f)) != 0;
+
+  if (!g_snes->disableRender)
+    DrawPpuFrameWithPerf();
+
+  bool want_bug_in_title = (g_got_mismatch_count != 0);
+  if (want_bug_in_title != loop->has_bug_in_title) {
+    loop->has_bug_in_title = want_bug_in_title;
+    char title[60];
+    if (want_bug_in_title) {
+      snprintf(title, sizeof(title), "%s | BUG FOUND!", kWindowTitle);
+      SDL_SetWindowTitle(g_window, title);
+    } else {
+      SDL_SetWindowTitle(g_window, kWindowTitle);
+    }
+  }
+
+  // if vsync isn't working, delay manually
+  // 60 fps on the high-resolution counter (upstream slept 17, 17, 16 whole ms on
+  // SDL_GetTicks, which gave +-1 ms of frame-to-frame jitter).
+  if (!g_snes->disableRender && !g_config.disable_frame_delay)
+    frame_log_sleep_ms = FrameLogMs(0, FramePacer_Wait(&loop->pacer));
+  else
+    FramePacer_Reset(&loop->pacer);
+  if (g_frame_log) {
+    uint64 now = SDL_GetPerformanceCounter();
+    // Extra columns: game part of the update, main-thread wait for the audio lock (ms),
+    // and the game mode byte (SMW: $0100).
+    fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x\n", loop->frame_ctr, FrameLogMs(g_frame_log_t0, frame_log_start),
+            FrameLogMs(g_frame_log_prev, now), frame_log_update_ms, g_frame_log_render_ms, g_frame_log_present_ms,
+            frame_log_sleep_ms, FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100]);
+    g_frame_log_prev = now;
+  }
+}
+
+#undef main
+int main(int argc, char** argv) {
+#ifdef __SWITCH__
+  SwitchImpl_Init();
+#endif
+  const char *rom_path = ParseCommandLine(argc, argv);
+
+  LoadAssets();
+  ApplyConfig();
+
+  SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+
+  // set up SDL
+  if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+    printf("Failed to init SDL: %s\n", SDL_GetError());
+    return 1;
+  }
+
+  bool custom_size = g_config.window_width != 0 && g_config.window_height != 0;
+  int window_width = custom_size ? g_config.window_width : g_current_window_scale * g_snes_width;
+  int window_height = custom_size ? g_config.window_height : g_current_window_scale * g_snes_height;
+
+  if (g_config.output_method == kOutputMethod_OpenGL) {
+    g_win_flags |= SDL_WINDOW_OPENGL;
+    OpenGLRenderer_Create(&g_renderer_funcs);
+  } else {
+    g_renderer_funcs = kSdlRendererFuncs;
+  }
+
+  if (!StartSnes(rom_path))
+    return 1;
+
+  SDL_Window *window = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
+  if(window == NULL) {
+    printf("Failed to create window: %s\n", SDL_GetError());
+    return 1;
+  }
+  g_window = window;
+  SDL_SetWindowHitTest(window, HitTestCallback, NULL);
+
+  if (!g_renderer_funcs.Initialize(window))
+    return 1;
+
+  if (!StartAudio())
+    return 1;
 
   PpuBeginDrawing(g_snes->ppu, g_pixels, 256 * 4, 0);
   PpuBeginDrawing(g_my_ppu, g_my_pixels, 256 * 4, 0);
@@ -572,66 +713,12 @@ error_reading:;
   }
   bool running = true;
   g_main_thread_id = SDL_ThreadID();
-  FramePacer pacer;
-  FramePacer_Init(&pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() }, 60);
-  uint32 frameCtr = 0;
+  PlainLoop loop = { .frame_ctr = 0, .has_bug_in_title = false };
+  FramePacer_Init(&loop.pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() }, 60);
   uint8 audiopaused = true;
-  bool has_bug_in_title = false;
-  GamepadInfo *gi;
 
   while (running) {
-    SDL_Event event;
-
-    while (SDL_PollEvent(&event)) {
-      switch (event.type) {
-      case SDL_CONTROLLERDEVICEADDED:
-        OpenOneGamepad(event.cdevice.which);
-        break;
-      case SDL_CONTROLLERDEVICEREMOVED:
-        gi = GetGamepadInfo(event.cdevice.which);
-        if (gi) {
-          memset(gi, 0, sizeof(GamepadInfo));
-          gi->joystick_id = -1;
-        }
-        break;
-      case SDL_CONTROLLERAXISMOTION:
-        gi = GetGamepadInfo(event.caxis.which);
-        if (gi)
-          HandleGamepadAxisInput(gi, event.caxis.axis, event.caxis.value);
-        break;
-      case SDL_CONTROLLERBUTTONDOWN:
-      case SDL_CONTROLLERBUTTONUP: {
-        gi = GetGamepadInfo(event.cbutton.which);
-        if (gi) {
-          int b = RemapSdlButton(event.cbutton.button);
-          if (b >= 0)
-            HandleGamepadInput(gi, b, event.type == SDL_CONTROLLERBUTTONDOWN);
-        }
-        break;
-      }
-      case SDL_MOUSEWHEEL:
-        if (SDL_GetModState() & KMOD_CTRL && event.wheel.y != 0)
-          ChangeWindowScale(event.wheel.y > 0 ? 1 : -1);
-        break;
-      case SDL_MOUSEBUTTONDOWN:
-        if (event.button.button == SDL_BUTTON_LEFT && event.button.state == SDL_PRESSED && event.button.clicks == 2) {
-          if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 && (g_win_flags & SDL_WINDOW_FULLSCREEN) == 0 && SDL_GetModState() & KMOD_SHIFT) {
-            g_win_flags ^= SDL_WINDOW_BORDERLESS;
-            SDL_SetWindowBordered(g_window, (g_win_flags & SDL_WINDOW_BORDERLESS) == 0 ? SDL_TRUE : SDL_FALSE);
-          }
-        }
-        break;
-      case SDL_KEYDOWN:
-        HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
-        break;
-      case SDL_KEYUP:
-        HandleInput(event.key.keysym.sym, event.key.keysym.mod, false);
-        break;
-      case SDL_QUIT:
-        running = false;
-        break;
-      }
-    }
+    running = PollEvents();
 
     if (g_paused != audiopaused) {
       audiopaused = g_paused;
@@ -641,57 +728,11 @@ error_reading:;
 
     if (g_paused) {
       SDL_Delay(16);
-      FramePacer_Reset(&pacer);
+      FramePacer_Reset(&loop.pacer);
       continue;
     }
 
-    // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
-    if (g_input_state & 0xf0)
-      g_gamepad[0].axis_buttons = 0;
-    if (g_input_state & 0xf0000)
-      g_gamepad[1].axis_buttons = 0;
-    uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
-    uint64 frame_log_start = SDL_GetPerformanceCounter();
-    g_frame_log_render_ms = g_frame_log_present_ms = 0;
-    g_apu_lock_wait_ticks = 0;
-    uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
-    double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
-    double frame_log_sleep_ms = 0;
-
-    frameCtr++;
-    g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
-
-    if (!g_snes->disableRender)
-      DrawPpuFrameWithPerf();
-
-    bool want_bug_in_title = (g_got_mismatch_count != 0);
-    if (want_bug_in_title != has_bug_in_title) {
-      has_bug_in_title = want_bug_in_title;
-      char title[60];
-      if (want_bug_in_title) {
-        snprintf(title, sizeof(title), "%s | BUG FOUND!", kWindowTitle);
-        SDL_SetWindowTitle(g_window, title);
-      } else {
-        SDL_SetWindowTitle(g_window, kWindowTitle);
-      }
-    }
-
-    // if vsync isn't working, delay manually
-    // 60 fps on the high-resolution counter (upstream slept 17, 17, 16 whole ms on
-    // SDL_GetTicks, which gave +-1 ms of frame-to-frame jitter).
-    if (!g_snes->disableRender && !g_config.disable_frame_delay)
-      frame_log_sleep_ms = FrameLogMs(0, FramePacer_Wait(&pacer));
-    else
-      FramePacer_Reset(&pacer);
-    if (g_frame_log) {
-      uint64 now = SDL_GetPerformanceCounter();
-      // Extra columns: game part of the update, main-thread wait for the audio lock (ms),
-      // and the game mode byte (SMW: $0100).
-      fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x\n", frameCtr, FrameLogMs(g_frame_log_t0, frame_log_start),
-              FrameLogMs(g_frame_log_prev, now), frame_log_update_ms, g_frame_log_render_ms, g_frame_log_present_ms,
-              frame_log_sleep_ms, FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100]);
-      g_frame_log_prev = now;
-    }
+    RunPlainFrame(&loop);
   }
 
   if (g_config.autosave)
