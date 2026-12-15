@@ -1,0 +1,238 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "coop.h"
+#include "funcs.h"
+#include "smw_rtl.h"
+#include "smw_screen_shape.h"
+#include "variables.h"
+
+// Only actor-owned bytes move. In particular $19 ends immediately before
+// the scroll registers, $97 before block coordinates and $1490 before
+// sprite displacement. Offsets match variables.h including its word aliases.
+static const struct { uint16 start, end; } fields[] = {
+  {0x15,0x19}, {0x71,0x81}, {0x88,0x8c}, {0x90,0x97}, {0xd1,0xd4},
+  {0xdc2,0xdc2}, {0x13da,0x13f0}, {0x13f3,0x13f3}, {0x13f9,0x13fb},
+  {0x13ff,0x13ff}, {0x1407,0x1409}, {0x140d,0x140d}, {0x1470,0x1471},
+  {0x148f,0x1490}, {0x1496,0x14a6}, {0x185c,0x185c}, {0x1878,0x187a},
+  {0x188b,0x188b}, {0x1891,0x1891}, {0x18bd,0x18be}, {0x18c2,0x18c2},
+  {0x18d2,0x18d3},
+};
+
+typedef struct { uint8 bytes[0x1900]; } Actor;
+static Actor partner;
+static bool live, trace, second;
+static uint8 wait[2], held_by[12];
+static unsigned tick;
+bool g_coop_enabled;
+
+static void Exchange(void) {
+  for (unsigned i = 0; i < sizeof(fields)/sizeof(*fields); ++i) {
+    for (int j = fields[i].start; j <= fields[i].end; ++j) {
+      uint8 tmp = g_ram[j];
+      g_ram[j] = partner.bytes[j];
+      partner.bytes[j] = tmp;
+    }
+  }
+  second = !second;
+}
+
+static int OtherX(void) { return partner.bytes[0x94] | partner.bytes[0x95] << 8; }
+static int OtherY(void) { return partner.bytes[0x96] | partner.bytes[0x97] << 8; }
+int Coop_Reserve(void) { return partner.bytes[0xdc2]; }
+bool Coop_Active(void) { return live && misc_game_mode == 0x14; }
+bool Coop_Waiting(void) { return live && wait[second]; }
+bool Coop_PartnerWaiting(void) { return live && wait[1]; }
+
+bool Coop_Frame(void) {
+  if (!g_coop_enabled)
+    return false;
+  if (misc_game_mode != 0x14 || timer_end_level || timer_end_level_via_keyhole || player_current_state == 9) {
+    live = false;
+    if (misc_game_mode < 0xb || player_current_state == 9)
+      memset(&partner, 0, sizeof partner);
+  }
+  return true;
+}
+
+static void Join(int x, int y, uint8 power, uint8 item, int grace) {
+  for (unsigned i = 0; i < sizeof(fields)/sizeof(*fields); ++i)
+    memset(g_ram + fields[i].start, 0, fields[i].end - fields[i].start + 1);
+  player_xpos = player_current_xpos = x;
+  player_ypos = player_current_ypos = y;
+  player_current_power_up = power;
+  player_current_item_box = item;
+  timer_player_hurt = grace;
+  player_facing_direction = 1;
+  player_in_air_flag = 1;
+}
+
+static void BeginPair(void) {
+  trace = getenv("SMW_COOP_TRACE") != NULL;
+  live = true;
+  tick = 0;
+  memset(held_by, 0, sizeof held_by);
+  wait[0] = wait[1] = 0;
+  Exchange();
+  Join(OtherX() + 24, OtherY(), player_current_power_up, player_current_item_box, 0);
+  Exchange();
+}
+
+void Coop_Camera(void) {
+  if (!live && g_coop_enabled && misc_game_mode == 0x14 && !misc_intro_level_flag &&
+      !player_current_state && !timer_end_level && !timer_end_level_via_keyhole)
+    BeginPair();
+  if (!live) {
+    HandleStandardLevelCameraScroll();
+    return;
+  }
+  ++tick;
+  uint16 x = player_xpos, y = player_ypos;
+  if (wait[0]) {
+    player_xpos = OtherX();
+    player_ypos = OtherY();
+  } else if (!wait[1]) {
+    player_xpos = x + (int16)(OtherX() - x) / 2;
+  }
+  HandleStandardLevelCameraScroll();
+  player_xpos = x;
+  player_ypos = y;
+}
+
+bool Coop_WideBoundary(void) {
+  if (!live || flag_side_exits)
+    return false;
+  int x = (int16)(player_xpos - mirror_current_layer1_xpos);
+  if (x < 8 - SmwSpriteMarginLeft())
+    player_blocked_flags |= 2;
+  if (x > 232 + SmwSpriteMarginRight())
+    player_blocked_flags |= 1;
+  return true;
+}
+
+bool Coop_Down(void) {
+  if (!live || !(counter_timer_ones | counter_timer_tens | counter_timer_hundreds))
+    return false;
+  if (wait[!second])
+    return false;
+  if (!wait[second]) {
+    wait[second] = 64;
+    io_sound_ch1 = 4;
+    if (trace)
+      fprintf(stderr, "down %u p%d x=%d y=%d slot=%d\n", tick, second + 1, player_xpos, player_ypos, spr_current_slotid);
+  }
+  return true;
+}
+
+static void Recover(void) {
+  if (!wait[second] || --wait[second])
+    return;
+  Join(OtherX(), OtherY() - 8, 0, player_current_item_box, 96);
+  if (trace)
+    fprintf(stderr, "return %u p%d x=%d y=%d\n", tick, second + 1, player_xpos, player_ypos);
+}
+
+void Coop_PrepareDraw(void) {
+  if (!live)
+    return;
+  Recover();
+  Exchange();
+  Recover();
+  io_controller_hold2 = io_controller_hold2_copyp2;
+  io_controller_hold1 = io_controller_hold1_copyp2 | (io_controller_hold2 & 0xc0);
+  io_controller_press2 = io_controller_press2_copyp2;
+  io_controller_press1 = io_controller_press1_copyp2 | (io_controller_press2 & 0x40);
+  if (!wait[1])
+    Coop_Capture();
+  UpdateCurrentPlayerPositionRAM();
+  Exchange();
+}
+
+static void Turn(void) {
+  GameMode14_InLevel_HandlePlayerState();
+  if (io_controller_press1 & 0x20)
+    DropReservedItem();
+}
+
+// Input and actor fields are excluded. The rest includes shared scratch,
+// audio, Map16 mutations and spawns, so report the changed addresses too.
+static uint8 before[sizeof g_ram];
+static uint32 SharedHash(bool after) {
+  uint32 hash = 2166136261u;
+  unsigned range = 0;
+  for (unsigned i = 0; i < sizeof g_ram; ++i) {
+    if (range < sizeof(fields)/sizeof(*fields) && fields[range].start == i) {
+      i = fields[range++].end;
+      continue;
+    }
+    hash = (hash ^ g_ram[i]) * 16777619u;
+    if (after && before[i] != g_ram[i])
+      fprintf(stderr, " %x", i);
+  }
+  return hash;
+}
+
+void Coop_PlayerTurns(void) {
+  if (!live) {
+    Turn();
+    return;
+  }
+  bool decrement = !flag_sprites_locked;
+  if (!wait[0])
+    Turn();
+  if (timer_end_level || player_current_state >= 5 || misc_game_mode != 0x14) {
+    live = false;
+    return;
+  }
+  Exchange();
+  if (trace) {
+    memcpy(before, g_ram, sizeof before);
+    fprintf(stderr, "pair %u %d,%d %d,%d %02x:%02x wait=%d,%d %08x", tick,
+            OtherX(), OtherY(), player_xpos, player_ypos, partner.bytes[0x15], io_controller_hold1,
+            wait[0], wait[1], SharedHash(false));
+  }
+  if (decrement)
+    for (int i = 0x1496; i <= 0x14a6; ++i)
+      if (g_ram[i]) --g_ram[i];
+  player_hide_player_tile_flags = 0;
+  if (!wait[1] && !player_freeze_player_flag)
+    Turn();
+  player_carrying_something_flag1 = player_carrying_something_flag2;
+  player_carrying_something_flag2 = misc_player_on_solid_sprite = flag_player_in_lakitus_cloud = 0;
+  if (trace)
+    fprintf(stderr, " -> %08x\n", SharedHash(true));
+  bool transfer = player_current_state >= 5 && player_current_state <= 9;
+  if (transfer) {
+    // Hand the one shared exit/death sequence to the native actor.
+    uint8 power = partner.bytes[0x19], reserve = partner.bytes[0xdc2];
+    partner.bytes[0x19] = player_current_power_up;
+    partner.bytes[0xdc2] = player_current_item_box;
+    player_current_power_up = power;
+    player_current_item_box = reserve;
+    live = second = false;
+  } else {
+    Exchange();
+  }
+}
+
+static int Distance(int x, int y, int sx, int sy) {
+  return abs((int16)(x - sx)) + abs((int16)(y + 12 - sy));
+}
+
+void Coop_Sprite(uint8 k) {
+  if (!live || !spr_current_status[k]) {
+    ProcessNormalSprites_HandleSprite(k);
+    return;
+  }
+  int x = GetSprXPos(k), y = GetSprYPos(k);
+  bool use_second = Distance(OtherX(), OtherY(), x, y) < Distance(player_xpos, player_ypos, x, y);
+  if (spr_current_status[k] == 11)
+    use_second = held_by[k];
+  if (spr_spriteid[k] == 0x35 && (player_riding_yoshi_flag || partner.bytes[0x187a]))
+    use_second = !player_riding_yoshi_flag;
+  use_second = !wait[1] && (wait[0] || use_second);
+  if (use_second) Exchange();
+  ProcessNormalSprites_HandleSprite(k);
+  held_by[k] = use_second;
+  if (use_second) Exchange();
+}

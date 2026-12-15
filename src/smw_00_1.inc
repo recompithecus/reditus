@@ -888,7 +888,7 @@ void GameMode14_InLevel() {  // 00a1da
     } else {
       if ((misc_nmito_use_flag & 0x80) == 0) {
         ResetSpritesFunc(0);
-        HandleStandardLevelCameraScroll();
+        Coop_Camera();
         HandleScrollSpriteAndLayer3Scrolling();
         CheckIfLevelTilemapsNeedScrollUpdate();
         if (HAS_HACK(kHack_Walljump))
@@ -907,8 +907,9 @@ void GameMode14_InLevel() {  // 00a1da
         mirror_current_layer1_ypos += shaking_layer1_disp_y;
       }
       UpdateStatusBarCounters();
+      Coop_PrepareDraw();
       OamOwner_Begin();
-      PlayerDraw();
+      if (!Coop_Waiting()) PlayerDraw();
       OamOwner_EndAt(player_xpos, player_ypos);
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();

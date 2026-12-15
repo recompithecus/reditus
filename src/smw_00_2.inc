@@ -703,9 +703,7 @@ LABEL_11:
         } while (--v4);
       }
     }
-    GameMode14_InLevel_HandlePlayerState();
-    if ((io_controller_press1 & 0x20) != 0)
-      DropReservedItem();
+    Coop_PlayerTurns();
   }
   blocks_note_block_bounce_flag = 0;
 }

@@ -785,7 +785,7 @@ void ProcessNormalSprites() {  // 01808c
     spr_current_slotid = i;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
     OamOwner_Begin();
-    ProcessNormalSprites_HandleSprite(i);
+    Coop_Sprite(i);
     OamOwner_EndAt(GetSprXPos(i), GetSprYPos(i));
   }
   if (flag_run_cluster_sprites)

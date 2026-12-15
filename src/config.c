@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "config.h"
 #include "screen_shape.h"
 #include "smw_collect.h"
@@ -298,6 +299,8 @@ static int GetIniSection(const char *s) {
     return 5;
   if (StringEqualsNoCase(s, "[Collectibles]"))
     return 6;
+  if (StringEqualsNoCase(s, "[Coop]"))
+    return 7;
   return -1;
 }
 
@@ -451,6 +454,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 4) {
   } else if (section == 6) {
     return ConfigSetCollectible(key, value);
+  } else if (section == 7 && StringEqualsNoCase(key, "Enabled")) {
+    return ParseBool(value, &g_coop_enabled);
   }
   return false;
 }

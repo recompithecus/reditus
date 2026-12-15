@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "smw_01_0.inc"
 #include "smw_01_1.inc"
 #include "smw_01_2.inc"

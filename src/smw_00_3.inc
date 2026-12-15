@@ -1085,7 +1085,9 @@ void HandlePlayerLevelCollision() {  // 00e92b
 }
 
 void HandlePlayerLevelColl_00E98C() {  // 00e98c
-  if (flag_side_exits) {
+  if (Coop_WideBoundary()) {
+    HandlePlayerLevelColl_00E9FB();
+  } else if (flag_side_exits) {
     if (player_on_screen_pos_x < 0xFA) {
 LABEL_3:
       HandlePlayerLevelColl_00E9FB();
