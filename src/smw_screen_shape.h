@@ -47,6 +47,13 @@ bool SmwExtSpriteOamX(uint8 xlo, uint8 xhi, uint8 *oam_x, uint8 *hi_bit);
 struct HdmaPtrs;
 void SmwScreenShape_RecordIris(struct HdmaPtrs hptr, uint8 cx, uint8 cy);
 void SmwScreenShape_LineWindow(Ppu *ppu, int line);
+// After a frame is drawn: the SMW_PROBE_GHOST report.
+void SmwScreenShape_EndFrame(Ppu *ppu);
+// Test aid, SMW_PROBE_GHOST_DUMP=DIR: when the old nearest-object decode would have put a
+// tile elsewhere, g_ghost_dump_frame names the frame; the frontend then draws it again with
+// g_ghost_old_decode set and saves both canvases (at most 6 frames per run).
+extern int g_ghost_dump_frame;
+extern bool g_ghost_old_decode;
 // True while game logic must run only the C code (the ROM cross-check would undo the
 // sprite changes): levels with margins.
 bool SmwScreenShape_WantMineOnly(void);

@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "smw_collect.h"
 #include "funcs.h"
@@ -336,6 +337,8 @@ void SmwRunOneFrameOfGame_Internal() {
 }
 
 void ResetSpritesFunc(int wh) {
+  if (wh == 0)
+    OamOwner_Clear();
   for (; wh < 128; wh++)
     g_ram[0x201 + wh * 4] = 0xf0;
 }
@@ -2289,7 +2292,9 @@ void GameMode14_InLevel() {  // 00a1da
         mirror_current_layer1_ypos += shaking_layer1_disp_y;
       }
       UpdateStatusBarCounters();
+      OamOwner_Begin();
       PlayerDraw();
+      OamOwner_EndAt(player_xpos, player_ypos);
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();
       ProcessNormalSprites();

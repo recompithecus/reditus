@@ -16,6 +16,7 @@
 
 #include "consts.h"
 #include "funcs.h"
+#include "smw_oam_owner.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -275,14 +276,7 @@ static const HudGroupSpec kStatusBarGroups[kHudGroup_Count] = {
 };
 enum { kStatusBarInset = 16 };
 
-// Tells the PPU each OAM tile's real position. OAM holds only the low 8 bits of a tile's
-// X and Y relative to the camera (plus a "not in 0..255" bit for X), so the game side
-// matches each visible tile to the live normal sprite it belongs to and decodes the value
-// with those low bits nearest to that sprite (exact while a tile is within 128 px of its
-// sprite's position). Tiles with no sprite near them (the player, extended sprites, the
-// item box item) keep the PPU's split rule. Matching by position, not by OAM slot ranges,
-// also covers sprites that draw outside their slot's range; a wrong range drew such tiles
-// a second time at the far side of the picture.
+// d reduced into [-period / 2, period / 2).
 static int WrapDiff(int d, int period) {
   d %= period;
   if (d < -period / 2) d += period;
@@ -290,74 +284,40 @@ static int WrapDiff(int d, int period) {
   return d;
 }
 
-// Live objects that draw OAM tiles, as positions relative to the camera: the player,
-// normal, extended, minor extended, cluster, bounce and score sprites.
-static int CollectObjects(int *rx, int *ry, int cap) {
-  int n = 0;
-  uint16 cx = mirror_current_layer1_xpos, cy = mirror_current_layer1_ypos;
-#define ADD(x, y) do { if (n < cap) { rx[n] = (int16)((uint16)(x) - cx); ry[n] = (int16)((uint16)(y) - cy); n++; } } while (0)
-  ADD(player_xpos, player_ypos + 16);  // the player's tiles sit around his feet's block
-  ADD(player_xpos, player_ypos);
-  for (int k = 0; k < 12; k++)
-    if (spr_current_status[k])
-      ADD(GetSprXPos(k), GetSprYPos(k));
-  for (int k = 0; k < 10; k++)
-    if (ext_spr_spriteid[k])
-      ADD(PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]), PAIR16(ext_spr_ypos_hi[k], ext_spr_ypos_lo[k]));
-  for (int k = 0; k < 12; k++)
-    if (mextspr_spriteid[k])
-      ADD(PAIR16(mextspr_xpos_hi[k], mextspr_xpos_lo[k]), PAIR16(mextspr_ypos_hi[k], mextspr_ypos_lo[k]));
-  for (int k = 0; k < 20; k++)
-    if (cluster_spr_spriteid[k])
-      ADD(PAIR16(cluster_spr_xpos_hi[k], cluster_spr_xpos_lo[k]), PAIR16(cluster_spr_ypos_hi[k], cluster_spr_ypos_lo[k]));
-  for (int k = 0; k < 4; k++)
-    if (bounce_spr_spriteid[k])
-      ADD(PAIR16(bounce_spr_xpos_hi[k], bounce_spr_xpos_lo[k]), PAIR16(bounce_spr_ypos_hi[k], bounce_spr_ypos_lo[k]));
-  for (int k = 0; k < 6; k++)
-    if (score_spr_spriteid[k])
-      ADD(PAIR16(score_spr_xpos_hi[k], score_spr_xpos_lo[k]), PAIR16(score_spr_ypos_hi[k], score_spr_ypos_lo[k]));
-#undef ADD
-  return n;
-}
+// Each OAM tile's real position, from the object that wrote it (OamOwner): the owner's
+// position relative to the camera plus the tile's offset from it. The offset is small
+// (under 128 px), so OAM's low 8 bits of X and Y give it exactly; no wrap of the picture
+// is guessed.
+// A tile with no owner keeps no hint, and the PPU draws it only inside the native view.
+int g_ghost_dump_frame = -1;
+bool g_ghost_old_decode;
+static int ProbeCollectObjects(int *rx, int *ry, int cap);
+static int ProbeOldDecodeX(Ppu *ppu, int i, const int *rx, const int *ry, int n);
 
-static void SetObjHints(Ppu *ppu, const SmwPicture *pic) {
-  int rx[80], ry[80];
-  int n = CollectObjects(rx, ry, 80);
+static void SetObjHints(Ppu *ppu) {
+  if (g_ghost_old_decode) {  // test aid: draw this frame with the decode before OamOwner
+    int rx[80], ry[80];
+    int n = ProbeCollectObjects(rx, ry, 80);
+    for (int i = 0; i < 128; i++) {
+      ppu->objHintX[i] = (int16)ProbeOldDecodeX(ppu, i, rx, ry, n);
+      ppu->objHintY[i] = kPpuNoObjHint;
+      ppu->objOffsetX[i] = ppu->objOffsetY[i] = 0;
+    }
+    return;
+  }
   for (int i = 0; i < 128; i++) {
     ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
     ppu->objOffsetX[i] = ppu->objOffsetY[i] = 0;
+    const OamOwner *o = OamOwner_Get(i);
     int y8 = ppu->oam[i * 2] >> 8;
-    if (y8 == 0xf0 || n == 0)
+    if (!o->valid || y8 == 0xf0)
       continue;
+    // The low 8 bits are exact. The high X bit is not bit 8: the game sets it for any
+    // tile outside 0..255 (a sprite 523 px right writes X 11 with the bit set). So the
+    // tile is the wrap of its low byte within 128 px of its owner.
     int x8 = ppu->oam[i * 2] & 0xff;
-    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
-    int best_cost = 1 << 30, bx = 0, by = 0;
-    for (int j = 0; j < n; j++) {
-      int x = rx[j] + WrapDiff(x8 - rx[j], 256), y = ry[j] + WrapDiff(y8 - ry[j], 256);
-      if (abs(x - rx[j]) >= 112 || abs(y - ry[j]) >= 112)
-        continue;
-      // Where both of the game's encodings agree (-256..511), the high bit must match;
-      // otherwise this is a different object 256 px away (the player next to a sprite
-      // across the picture decoded onto it and vanished).
-      if (x >= -256 && x < 512 && hi != (x < 0 || x >= 256))
-        continue;
-      // A tile with the high bit clear is in the native view on both encodings unless it
-      // is 512+ px out; prefer the reading inside the view over an object that far away.
-      int cost = abs(x - rx[j]) + abs(y - ry[j]);
-      if (!hi && (x < 0 || x >= 256))
-        cost += 1024;
-      // Y has no high bit: an object about 256 px above or below (a sprite off the top of
-      // the picture over the player) reads the player's tiles as its own and moves them
-      // out of sight; the player blinked. Prefer a reading that lands in the picture.
-      if (x < -pic->left - 64 || x >= 256 + pic->right + 64 || y < -pic->top - 64 || y >= 224 + pic->bottom + 64)
-        cost += 4096;
-      if (cost < best_cost)
-        best_cost = cost, bx = x, by = y;
-    }
-    if (best_cost < (1 << 30)) {
-      ppu->objHintX[i] = (int16)bx;
-      ppu->objHintY[i] = (int16)by;
-    }
+    ppu->objHintX[i] = (int16)(o->x + WrapDiff(x8 - o->x, 256));
+    ppu->objHintY[i] = (int16)(o->y + WrapDiff(y8 - o->y, 256));
   }
 }
 
@@ -444,9 +404,9 @@ static void ProbeOam(Ppu *ppu, const SmwPicture *pic) {
     enabled = getenv("SMW_PROBE_OAM") != NULL;
   if (!enabled || ++frames % 30)
     return;
-  fprintf(stderr, "oam-probe f=%d cam=%d,%d pic L%d R%d T%d B%d player=%d,%d split=%d\n", frames,
+  fprintf(stderr, "oam-probe f=%d cam=%d,%d pic L%d R%d T%d B%d player=%d,%d\n", frames,
           mirror_current_layer1_xpos, mirror_current_layer1_ypos, pic->left, pic->right, pic->top, pic->bottom,
-          (int16)(player_xpos - mirror_current_layer1_xpos), (int16)(player_ypos - mirror_current_layer1_ypos), ppu->objSplitX);
+          (int16)(player_xpos - mirror_current_layer1_xpos), (int16)(player_ypos - mirror_current_layer1_ypos));
   for (int i = 0; i < 128; i++) {
     int y8 = ppu->oam[i * 2] >> 8;
     if (y8 == 0xf0)
@@ -458,7 +418,118 @@ static void ProbeOam(Ppu *ppu, const SmwPicture *pic) {
 
 static void MarginSelfCheck(Ppu *ppu);
 
+// SMW_PROBE_GHOST=1: after each extended frame, report OAM tiles drawn twice: one entry
+// at two X positions, two entries with the same tile at X and X +- 512, and tiles with no
+// owner drawn outside the native view (a guess at the 9-bit wrap).
+// The decode before OamOwner (nearest live object, 8-bit wrap plus the high bit), for the
+// probe: the X it would have drawn tile i at, or kPpuNoObjHint (then the split rule).
+static int ProbeCollectObjects(int *rx, int *ry, int cap) {
+  int n = 0;
+  uint16 cx = mirror_current_layer1_xpos, cy = mirror_current_layer1_ypos;
+#define ADD(x, y) do { if (n < cap) { rx[n] = (int16)((uint16)(x) - cx); ry[n] = (int16)((uint16)(y) - cy); n++; } } while (0)
+  ADD(player_xpos, player_ypos + 16);  // the player's tiles sit around his feet's block
+  ADD(player_xpos, player_ypos);
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k])
+      ADD(GetSprXPos(k), GetSprYPos(k));
+  for (int k = 0; k < 10; k++)
+    if (ext_spr_spriteid[k])
+      ADD(PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]), PAIR16(ext_spr_ypos_hi[k], ext_spr_ypos_lo[k]));
+  for (int k = 0; k < 12; k++)
+    if (mextspr_spriteid[k])
+      ADD(PAIR16(mextspr_xpos_hi[k], mextspr_xpos_lo[k]), PAIR16(mextspr_ypos_hi[k], mextspr_ypos_lo[k]));
+  for (int k = 0; k < 20; k++)
+    if (cluster_spr_spriteid[k])
+      ADD(PAIR16(cluster_spr_xpos_hi[k], cluster_spr_xpos_lo[k]), PAIR16(cluster_spr_ypos_hi[k], cluster_spr_ypos_lo[k]));
+  for (int k = 0; k < 4; k++)
+    if (bounce_spr_spriteid[k])
+      ADD(PAIR16(bounce_spr_xpos_hi[k], bounce_spr_xpos_lo[k]), PAIR16(bounce_spr_ypos_hi[k], bounce_spr_ypos_lo[k]));
+  for (int k = 0; k < 6; k++)
+    if (score_spr_spriteid[k])
+      ADD(PAIR16(score_spr_xpos_hi[k], score_spr_xpos_lo[k]), PAIR16(score_spr_ypos_hi[k], score_spr_ypos_lo[k]));
+#undef ADD
+  return n;
+}
+
+static int ProbeOldDecodeX(Ppu *ppu, int i, const int *rx, const int *ry, int n) {
+  int y8 = ppu->oam[i * 2] >> 8, x8 = ppu->oam[i * 2] & 0xff;
+  int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+  int best_cost = 1 << 30, bx = kPpuNoObjHint;
+  for (int j = 0; j < n; j++) {
+    int x = rx[j] + WrapDiff(x8 - rx[j], 256), y = ry[j] + WrapDiff(y8 - ry[j], 256);
+    if (abs(x - rx[j]) >= 112 || abs(y - ry[j]) >= 112)
+      continue;
+    if (x >= -256 && x < 512 && hi != (x < 0 || x >= 256))
+      continue;
+    int cost = abs(x - rx[j]) + abs(y - ry[j]);
+    if (!hi && (x < 0 || x >= 256))
+      cost += 1024;
+    if (x < -ppu->extraLeftCur - 64 || x >= 256 + ppu->extraRightCur + 64 || y < -ppu->marginRows - 64 ||
+        y >= 224 + ppu->marginRows + 64)
+      cost += 4096;
+    if (cost < best_cost)
+      best_cost = cost, bx = x;
+  }
+  if (bx == kPpuNoObjHint) {  // the old split rule
+    int split = ppu->extraLeftCur + ppu->extraRightCur <= 256 ?
+        256 + ppu->extraRightCur + (256 - ppu->extraLeftCur - ppu->extraRightCur) / 2 : 384;
+    bx = x8 | hi << 8;
+    if (bx >= split)
+      bx -= 512;
+  }
+  return bx;
+}
+
+void SmwScreenShape_EndFrame(Ppu *ppu) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_GHOST") != NULL;
+  if (!enabled || !ppu->extended || ppu->objViewOnly)
+    return;
+  int rx[80], ry[80];
+  int n = ProbeCollectObjects(rx, ry, 80);
+  for (int i = 0; i < 128; i++) {
+    // Visible tiles with no owner: drawn only in the native view now.
+    if (ppu->objHintX[i] == kPpuNoObjHint && (ppu->oam[i * 2] >> 8) != 0xf0)
+      fprintf(stderr, "ghost-noowner f=%d oam=%d x9=%d y8=%d tile=%04x owner=%d:%d,%d\n", snes_frame_counter, i,
+              (ppu->oam[i * 2] & 0xff) | ((ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1) << 8, ppu->oam[i * 2] >> 8,
+              ppu->oam[i * 2 + 1], OamOwner_Get(i)->valid, OamOwner_Get(i)->x, OamOwner_Get(i)->y);
+    int x = ppu->objDrawnX[i];
+    if (x == kPpuNoObjHint)
+      continue;
+    // Where the decode before OamOwner put this tile, if it differs from the owner's.
+    int old_x = ProbeOldDecodeX(ppu, i, rx, ry, n);
+    if (ppu->objHintX[i] != kPpuNoObjHint && i != 56 && abs(old_x - ppu->objHintX[i]) >= 64 &&
+        old_x > -ppu->extraLeftCur - 16 && old_x < 256 + ppu->extraRightCur)
+    {
+      fprintf(stderr, "ghost-olddecode f=%d oam=%d owner_x=%d old_x=%d\n", snes_frame_counter, i, ppu->objHintX[i], old_x);
+      static int dumps, last = -1000;
+      if (getenv("SMW_PROBE_GHOST_DUMP") && dumps < 6 && snes_frame_counter - last >= 30)
+        g_ghost_dump_frame = last = snes_frame_counter, dumps++;
+    }
+    if (ppu->objDrawnTwice[i])
+      fprintf(stderr, "ghost-multi f=%d oam=%d\n", snes_frame_counter, i);
+    if (ppu->objHintX[i] == kPpuNoObjHint && (x < -8 || x >= 256))
+      fprintf(stderr, "ghost-unowned f=%d oam=%d x=%d y8=%d\n", snes_frame_counter, i, x, ppu->oam[i * 2] >> 8);
+    for (int j = i + 1; j < 128; j++) {
+      if (ppu->objDrawnX[j] == kPpuNoObjHint || ppu->oam[j * 2 + 1] != ppu->oam[i * 2 + 1] ||
+          (ppu->oam[j * 2] >> 8) != (ppu->oam[i * 2] >> 8))
+        continue;
+      if (abs(abs(ppu->objDrawnX[j] - x) - 512) < 8)
+        fprintf(stderr, "ghost-pair f=%d oam=%d,%d x=%d,%d\n", snes_frame_counter, i, j, x, ppu->objDrawnX[j]);
+    }
+  }
+}
+
+static void ResetDrawnRecord(Ppu *ppu) {
+  for (int i = 0; i < 128; i++) {
+    ppu->objDrawnX[i] = kPpuNoObjHint;
+    ppu->objDrawnTwice[i] = false;
+  }
+}
+
 int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
+  ResetDrawnRecord(ppu);
   ppu->extended = false;
   ppu->marginTile = NULL;
   ppu->bg3LineOffset = 0;
@@ -495,11 +566,9 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   // to the left edge of the view's first row in this picture.
   ppu->renderBuffer += (ptrdiff_t)(pic.top - ey) * ppu->renderPitch - ex * 4;
   ppu->marginTile = &SmwMarginTile;
-  // Unmatched tiles (drawn near the native view) read OAM X >= the split as left margin.
-  ppu->objSplitX = pic.left + pic.right <= 256 ? 256 + pic.right + (256 - pic.left - pic.right) / 2 : 384;
   PpuEnsureMargin(ppu, IntMax(pic.left, pic.right) + 64);
   SetupLayerSources(ppu);
-  SetObjHints(ppu, &pic);
+  SetObjHints(ppu);
   SetParallaxShift(ppu, &pic, ex, ey);
   if (getenv("SMW_PROBE_SCROLL"))
     fprintf(stderr, "scroll f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",

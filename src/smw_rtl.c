@@ -122,6 +122,7 @@ void SmwDrawPpuFrame(void) {
       irq_line = trigger > c ? trigger : INT_MIN;
     }
   }
+  SmwScreenShape_EndFrame(g_ppu);
   // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
