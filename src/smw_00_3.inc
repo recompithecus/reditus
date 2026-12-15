@@ -914,7 +914,7 @@ void UpdatePlayerSpritePosition() {  // 00dc2d
 
 void PlayerDraw() {  // 00e2bd
   int8 v4;
-  if (player_hide_player_tile_flags != 0xFF)
+  if (player_hide_player_tile_flags != 0xFF && !Coop_PartnerRiding())
     PlayerGFXRt_01EA70();
   if (timer_player_palette_cycle)
     goto LABEL_14;

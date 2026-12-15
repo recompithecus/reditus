@@ -14,7 +14,7 @@ static const struct { uint16 start, end; } fields[] = {
   {0x15,0x19}, {0x71,0x81}, {0x88,0x8c}, {0x90,0x97}, {0xd1,0xd4},
   {0xdc2,0xdc2}, {0x13da,0x13f0}, {0x13f3,0x13f3}, {0x13f9,0x13fb},
   {0x13ff,0x13ff}, {0x1407,0x1409}, {0x140d,0x140d}, {0x1470,0x1471},
-  {0x148f,0x1490}, {0x1496,0x14a6}, {0x185c,0x185c}, {0x1878,0x187a},
+  {0x148f,0x1490}, {0x1496,0x14a6}, {0x1697,0x1697}, {0x185c,0x185c}, {0x1878,0x187a},
   {0x188b,0x188b}, {0x1891,0x1891}, {0x18bd,0x18be}, {0x18c2,0x18c2},
   {0x18d2,0x18d3},
 };
@@ -42,6 +42,7 @@ static int OtherY(void) { return partner.bytes[0x96] | partner.bytes[0x97] << 8;
 int Coop_Reserve(void) { return partner.bytes[0xdc2]; }
 bool Coop_Active(void) { return live && misc_game_mode == 0x14; }
 bool Coop_Waiting(void) { return live && wait[second]; }
+bool Coop_PartnerRiding(void) { return live && !second && partner.bytes[0x187a]; }
 bool Coop_PartnerWaiting(void) { return live && wait[1]; }
 
 bool Coop_Frame(void) {
@@ -119,6 +120,7 @@ void Coop_Camera(void) {
     return;
   }
   ++tick;
+  Coop_Probe(tick, OtherX(), OtherY(), partner.bytes[0x19], Coop_Reserve(), partner.bytes[0x187a]);
   uint16 x = player_xpos, y = player_ypos;
   if (wait[0]) {
     player_xpos = OtherX();
@@ -186,8 +188,13 @@ void Coop_PrepareDraw(void) {
 
 static void Turn(void) {
   GameMode14_InLevel_HandlePlayerState();
-  if (io_controller_press1 & 0x20)
+  if (io_controller_press1 & 0x20) {
+    uint16 camera = mirror_current_layer1_xpos;
+    // Drop from above the requesting seat, not the other side of a wide level.
+    if (live) mirror_current_layer1_xpos = player_xpos - 120;
     DropReservedItem();
+    mirror_current_layer1_xpos = camera;
+  }
 }
 
 // Input and actor fields are excluded. The rest includes shared scratch,
@@ -279,6 +286,9 @@ void Coop_Sprite(uint8 k) {
   if (use_second) Exchange();
   ProcessNormalSprites_HandleSprite(k);
   held_by[k] = use_second;
+  if (trace && (player_current_state || player_riding_yoshi_flag) && tick % 16 == 0 && spr_current_status[k])
+    fprintf(stderr, "actor %u p%d sprite=%02x state=%d power=%d reserve=%d riding=%d\n", tick, second+1,
+            spr_spriteid[k], player_current_state, player_current_power_up, player_current_item_box, player_riding_yoshi_flag);
   if (use_second) FinishSecond();
   else if (player_current_state == 9 || timer_end_level) live = false;
 }

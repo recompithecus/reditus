@@ -43,8 +43,8 @@ void Coop_Capture(void) {
   }
   memcpy(pose.colors + 6, GetPlayerPalette(), 20);
   for (int i = 0; i < 6; i += 2) {
-    memcpy(pose.tiles[i], g_ram + WORD(graphics_dynamic_sprite_pointers_top_lo[i]), 64);
-    memcpy(pose.tiles[i + 16], g_ram + WORD(graphics_dynamic_sprite_pointers_bottom_lo[i]), 64);
+    memcpy(&pose.tiles[i], g_ram + WORD(graphics_dynamic_sprite_pointers_top_lo[i]), 64);
+    memcpy(&pose.tiles[i + 16], g_ram + WORD(graphics_dynamic_sprite_pointers_bottom_lo[i]), 64);
   }
   memcpy(pose.tiles[31], g_ram + graphics_dynamic_sprite_tile7, 32);
   memcpy(oam_buf, oam, sizeof oam);
