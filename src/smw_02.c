@@ -1383,8 +1383,12 @@ void MExtSpr02_SmallStar(uint8 k) {  // 028ed2
   if (!flag_sprites_locked)
     --mextspr_timer[k];
   uint8 v1 = kMinorExtendedSpriteOAMIndexes[k];
-  if ((uint8)(mextspr_xpos_lo[k] - mirror_current_layer1_xpos) < 0xF0 &&
-      (oam = get_OamEnt(oam_buf, v1), oam->xpos = mextspr_xpos_lo[k] - mirror_current_layer1_xpos,
+  uint8 bx, bhi;
+  // Screen shape: drawn while inside the picture (upstream: low byte on the screen).
+  if ((SmwSpriteMarginLeft() | SmwSpriteMarginRight()
+           ? SmwExtSpriteOamX(mextspr_xpos_lo[k], mextspr_xpos_hi[k], &bx, &bhi)
+           : (bx = mextspr_xpos_lo[k] - mirror_current_layer1_xpos, bhi = 0, bx < 0xF0)) &&
+      (oam = get_OamEnt(oam_buf, v1), oam->xpos = bx,
        (uint8)(mextspr_ypos_lo[k] - mirror_current_layer1_ypos) < 0xF0)) {
     oam->ypos = mextspr_ypos_lo[k] - mirror_current_layer1_ypos;
     uint8 v4 = mextspr_spriteid[k];
@@ -1393,7 +1397,7 @@ void MExtSpr02_SmallStar(uint8 k) {  // 028ed2
       v3 += 3;
     oam->charnum = kMExtSpr02_SmallStar_Tiles[v3];
     oam->flags = sprites_tile_priority | 6;
-    sprites_oamtile_size_buffer[v1 >> 2] = 0;
+    sprites_oamtile_size_buffer[v1 >> 2] = bhi;
   } else {
 LABEL_2:
     MExtSpr_Delete(k);
@@ -1447,9 +1451,10 @@ void MExtSpr01_BrickPiece(uint8 k) {  // 028f8b
   }
   uint8 v8 = kMinorExtendedSpriteOAMIndexes[k];
 
-  uint16 tx = PAIR16(mextspr_xpos_hi[k], mextspr_xpos_lo[k]) - mirror_current_layer1_xpos;
-  uint8 r1 = tx;
-  if ((tx >> 8) || (oam = get_OamEnt(oam_buf, v8), oam->xpos = tx, r0 >= 0xF0)) {
+  uint8 bx, bhi;
+  // Screen shape: drawn while inside the picture (upstream: on the native screen).
+  if (!SmwExtSpriteOamX(mextspr_xpos_lo[k], mextspr_xpos_hi[k], &bx, &bhi) ||
+      (oam = get_OamEnt(oam_buf, v8), oam->xpos = bx, r0 >= 0xF0)) {
 LABEL_15:
     MExtSpr_Delete(k);
     return;
@@ -1462,7 +1467,7 @@ LABEL_15:
   if (v13)
     v12 = counter_global_frames & 0xE;
   oam->flags = sprites_tile_priority | kMExtSpr01_BrickPiece_Flip[v11] ^ v12;
-  sprites_oamtile_size_buffer[v8 >> 2] = 0;
+  sprites_oamtile_size_buffer[v8 >> 2] = bhi;
 }
 
 void ProcessBounceAndSmokeSprites() {  // 02902d
@@ -1596,17 +1601,18 @@ void BounceSpriteDraw(uint8 k) {  // 0291f8
   uint8 r3 = *((uint8 *)&mirror_current_layer1_xpos + v1);
   uint8 r4 = *((uint8 *)&mirror_current_layer1_ypos + v1 + 1);
   uint8 r5 = *((uint8 *)&mirror_current_layer1_xpos + v1 + 1);
+  uint8 bx, bhi = 0;
+  // Screen shape: drawn while inside the picture (upstream: on the native screen).
   if (bounce_spr_ypos_hi[k] == (uint8)((bounce_spr_ypos_lo[k] < r2) + r4) &&
-      bounce_spr_xpos_hi[k] == (uint8)((bounce_spr_xpos_lo[k] < r3) + r5)) {
+      SmwPictureOamX(PAIR16(bounce_spr_xpos_hi[k], bounce_spr_xpos_lo[k]) - PAIR16(r5, r3), &bx, &bhi)) {
     uint8 v2 = kBounceSpriteGFXRt_OAMIndex[k];
     uint8 r1 = bounce_spr_ypos_lo[k] - r2;
     OamEnt *oam = get_OamEnt(oam_buf, v2);
     oam->ypos = r1;
-    uint8 r0 = bounce_spr_xpos_lo[k] - r3;
-    oam->xpos = r0;
+    oam->xpos = bx;
     oam->flags = sprites_tile_priority | bounce_spr_yxppccct[k];
     oam->charnum = kBounceSpriteGFXRt_Tiles[bounce_spr_spriteid[k] - 1];
-    sprites_oamtile_size_buffer[v2 >> 2] = 2;
+    sprites_oamtile_size_buffer[v2 >> 2] = 2 | bhi;
   }
 }
 
@@ -2600,9 +2606,9 @@ uint8 GenericExtendedSpriteGFXRt_FireballEntry(uint8 k, uint8 j) {  // 02a1a7
   uint8 r2;
 
   uint8 r0 = (uint8)(ext_spr_xspeed[k] & 0x80 ^ 0x80) >> 1;
-  uint8 v2 = ext_spr_xpos_lo[k];
-  uint8 r1 = v2 - mirror_current_layer1_xpos;
-  if (ext_spr_xpos_hi[k] == (uint8)((v2 < (uint8)mirror_current_layer1_xpos) + HIBYTE(mirror_current_layer1_xpos)) &&
+  uint8 r1, xhi_bit;
+  // Screen shape: on while inside the picture (upstream: on the native view's screen).
+  if (SmwExtSpriteOamX(ext_spr_xpos_lo[k], ext_spr_xpos_hi[k], &r1, &xhi_bit) &&
       (v3 = ext_spr_ypos_lo[k], r2 = v3 - mirror_current_layer1_ypos,
        ext_spr_ypos_hi[k] == (uint8)((v3 < (uint8)mirror_current_layer1_ypos) + HIBYTE(mirror_current_layer1_ypos))) &&
       r2 < 0xF0) {
@@ -2616,7 +2622,7 @@ uint8 GenericExtendedSpriteGFXRt_FireballEntry(uint8 k, uint8 j) {  // 02a1a7
     oam->flags = v6;
     if (r1)
       oam->flags = v6 & 0xCF | 0x10;
-    sprites_oamtile_size_buffer[j >> 2] = 0;
+    sprites_oamtile_size_buffer[j >> 2] = xhi_bit;
   } else {
     EraseExtSprite(k);
   }
@@ -2654,8 +2660,11 @@ void ExtSpr0D_Baseball(uint8 k) {  // 02a254
   }
   if (ext_spr_spriteid[k] == 13) {
     uint8 v1 = ext_spr_xpos_lo[k];
-    uint8 r0 = v1 - mirror_current_layer1_xpos;
+    uint8 r0, xhi_bit = 0;
     int8 v2 = ext_spr_xpos_hi[k] - ((v1 < (uint8)mirror_current_layer1_xpos) + HIBYTE(mirror_current_layer1_xpos));
+    // Screen shape: in the picture counts as on screen (0 = upstream).
+    if (SmwExtSpriteOamX(v1, ext_spr_xpos_hi[k], &r0, &xhi_bit))
+      v2 = 0;
     if (v2) {
       if (((ext_spr_xspeed[k] ^ v2) & 0x80) != 0)
         return;
@@ -2673,7 +2682,7 @@ LABEL_12:
     oam->ypos = r1;
     oam->charnum = -83;
     oam->flags = (16 * counter_local_frames) & 0xC0 | 0x39;
-    sprites_oamtile_size_buffer[v3 >> 2] = 0;
+    sprites_oamtile_size_buffer[v3 >> 2] = xhi_bit;
   } else {
     uint8 v6 = ExtSpr04_Hammer_ThrownBoneEntry(k);
     OamEnt *v7 = get_OamEnt(oam_buf, v6);
@@ -2709,7 +2718,7 @@ uint8 ExtSpr04_Hammer_ThrownBoneEntry(uint8 k) {  // 02a317
   OamEnt *oam = get_OamEnt(oam_buf, result);
   oam->charnum = kExtSpr04_Hammer_Tiles[v2];
   oam->flags = sprites_tile_priority | r0 ^ kExtSpr04_Hammer_Prop[v2] ^ 0x40;
-  sprites_oamtile_size_buffer[result >> 2] = 2;
+  sprites_oamtile_size_buffer[result >> 2] = 2 | (sprites_oamtile_size_buffer[result >> 2] & 1);
   return result;
 }
 
