@@ -415,6 +415,29 @@ static void SetParallaxShift(Ppu *ppu, const SmwPicture *pic, int ex, int ey) {
 
 // SMW_PROBE_OAM=1: every 30 frames, log the picture, the player and every visible OAM
 // tile with its decoded position (sprite-position debugging).
+// SMW_PROBE_PLAYER=1: report OAM tiles at the player's screen position (8-bit, as the
+// game wrote them) that the decode placed somewhere else: the player blinking out.
+static void ProbePlayerTiles(Ppu *ppu) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_PLAYER") != NULL;
+  if (!enabled)
+    return;
+  int px = (int16)player_on_screen_pos_x, py = (int16)player_on_screen_pos_y;
+  for (int i = 0; i < 128; i++) {
+    int x8 = ppu->oam[i * 2] & 0xff, y8 = ppu->oam[i * 2] >> 8;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    int x = hi ? x8 - 256 : x8;  // the SNES's own reading
+    if (y8 == 0xf0 || abs(x - px) > 24 || y8 - py < -24 || y8 - py > 40)
+      continue;
+    if (ppu->objHintX[i] == kPpuNoObjHint)
+      continue;
+    if (abs(ppu->objHintX[i] - x) > 32 || abs(ppu->objHintY[i] - y8) > 32)
+      fprintf(stderr, "player-tile-moved f=%d oam=%d at %d,%d decoded %d,%d player %d,%d\n", snes_frame_counter, i,
+              x, y8, ppu->objHintX[i], ppu->objHintY[i], px, py);
+  }
+}
+
 static void ProbeOam(Ppu *ppu, const SmwPicture *pic) {
   static int enabled = -1, frames;
   if (enabled < 0)
@@ -478,6 +501,22 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   SetupLayerSources(ppu);
   SetObjHints(ppu, &pic);
   SetParallaxShift(ppu, &pic, ex, ey);
+  if (getenv("SMW_PROBE_SCROLL"))
+    fprintf(stderr, "scroll f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
+            snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
+            mirror_current_layer1_ypos, mirror_current_layer2_xpos, mirror_current_layer2_ypos,
+            flag_layer2_horiz_scroll_level_setting, flag_layer2_vert_scroll_level_setting, pic.left, pic.top,
+            ppu->layerShiftX[1], ppu->layerShiftY[1], ppu->hScroll[1], ppu->vScroll[1], mirror_layer3_xpos,
+            mirror_layer3_ypos, ppu->hScroll[2], misc_level_layer3_settings, flag_disable_layer3_scroll,
+            ppu->screenEnabled[0], ppu->screenEnabled[1], ppu->extraLeftCur);
+  if (getenv("SMW_PROBE_SCROLL")) {
+    for (int k = 0; k < 10; k++)
+      if (ext_spr_spriteid[k])
+        fprintf(stderr, "ext f=%d k=%d id=%d x=%d rel=%d pow=%d\n", snes_frame_counter, k, ext_spr_spriteid[k],
+                PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]),
+                (int16)(PAIR16(ext_spr_xpos_hi[k], ext_spr_xpos_lo[k]) - mirror_current_layer1_xpos),
+                player_current_power_up);
+  }
 
   HudGroupPlace hud[kHudGroup_Count];
   ScreenShape_PlanHud(kStatusBarGroups, kHudGroup_Count, pic.left, pic.right, kStatusBarInset, hud);
@@ -510,6 +549,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   }
   MarginSelfCheck(ppu);
   ProbeOam(ppu, &pic);
+  ProbePlayerTiles(ppu);
   *rows_after = pic.bottom;
   return pic.top;
 }
@@ -666,5 +706,19 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
   } else {
     ppu->w1WideL = (int16)(g_iris.cx - w);
     ppu->w1WideR = (int16)(g_iris.cx + w);
+  }
+  // SMW_PROBE_IRIS: on native lines the clamped wide window must equal the game's HDMA one.
+  static int probe = -1;
+  if (probe < 0)
+    probe = getenv("SMW_PROBE_IRIS") != NULL;
+  if (probe && line >= 1 && line <= 224) {
+    int l = IntMax(ppu->w1WideL, 0), r = IntMin(ppu->w1WideR, 255);
+    bool empty = l > r, hw_empty = ppu->window1left > ppu->window1right;
+    if (empty != hw_empty || (!empty && (l != ppu->window1left || r != ppu->window1right)))
+      fprintf(stderr, "iris-mismatch f=%d line=%d wide=%d..%d hdma=%d..%d\n", snes_frame_counter, line,
+              ppu->w1WideL, ppu->w1WideR, ppu->window1left, ppu->window1right);
+    else if (line == 112)
+      fprintf(stderr, "iris-ok f=%d scale=%d cx=%d cy=%d line112=%d..%d\n", snes_frame_counter,
+              timer_hdmawindow_scaling_factor, g_iris.cx, g_iris.cy, ppu->w1WideL, ppu->w1WideR);
   }
 }
