@@ -378,6 +378,13 @@ void SmwCollect_AfterFrame(bool is_replay) {
   }
   if (mode == 0x14 && g_collect_room.known)
     DetectTaken();
+  if (getenv("SMW_COLLECT_LOG") && g_collect_room.known) {
+    static int logged = -1;
+    int t = g_collect_room.translevel;
+    if (Collect_Bit(flag_collected5_yoshi_coins, t) && logged != t)
+      fprintf(stderr, "collect: f=%d the game's all-coins flag ($1F2F) is set for level %02X\n", snes_frame_counter, t);
+    logged = Collect_Bit(flag_collected5_yoshi_coins, t) ? t : -1;
+  }
 }
 
 CollectMarks SmwCollect_MarksFor(int t) {

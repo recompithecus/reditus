@@ -303,7 +303,8 @@ void SmwCollect_BuildCatalog(void) {
     uint8 name[19];
     info->present = SmwCollect_LevelName(t, name);
     info->event = kLoadLevel_DATA_05D608[t];
-    info->has_normal_exit = info->event != kNoExit;
+    // Event 0 is no exit (Yoshi's House): leaving it triggers nothing.
+    info->has_normal_exit = info->event != kNoExit && info->event != 0;
     info->has_secret_exit = info->has_normal_exit && walks[t].secret;
     PickCoins(t, &walks[t]);
   }
