@@ -12,7 +12,7 @@ enum {
 
 static struct {
   SDL_Renderer *renderer;
-  int max_w, max_h;
+  int max_w, max_h;              // buffer and texture size; grows with the picture
   size_t pitch;                  // bytes per row of every picture buffer (max_w * 4)
   // The last logic step's picture.
   SDL_Texture *step_tex;
@@ -67,24 +67,43 @@ static SDL_Texture *MakeTexture(SDL_BlendMode blend) {
   return t;
 }
 
-bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz, int max_w, int max_h) {
+// Grows the picture buffers and textures to hold w x h (they never shrink). The pictures
+// in them are lost; a picture that grew snaps anyway (picture-size).
+static bool EnsureCapacity(int w, int h) {
+  if (w <= g_mi.max_w && h <= g_mi.max_h && g_mi.step_tex)
+    return true;
+  int nw = w > g_mi.max_w ? (w + 63) & ~63 : g_mi.max_w;
+  int nh = h > g_mi.max_h ? (h + 63) & ~63 : g_mi.max_h;
+  free(g_mi.step_buf);
+  free(g_mi.base_buf);
+  free(g_mi.map);
+  if (g_mi.step_tex) SDL_DestroyTexture(g_mi.step_tex);
+  if (g_mi.base_tex) SDL_DestroyTexture(g_mi.base_tex);
+  g_mi.max_w = nw;
+  g_mi.max_h = nh;
+  g_mi.pitch = (size_t)nw * 4;
+  g_mi.step_buf = calloc(g_mi.pitch, nh);
+  g_mi.base_buf = calloc(g_mi.pitch, nh);
+  g_mi.map = calloc((size_t)nw, nh);
+  g_mi.step_tex = MakeTexture(SDL_BLENDMODE_NONE);
+  g_mi.base_tex = MakeTexture(SDL_BLENDMODE_NONE);
+  g_mi.step_dirty = true;
+  g_mi.step_state = kStepPlain;
+  bool ok = g_mi.step_buf && g_mi.base_buf && g_mi.map && g_mi.step_tex && g_mi.base_tex;
+  if (!ok) {
+    fprintf(stderr, "Motion interpolation: no %dx%d picture buffers: %s\n", nw, nh, SDL_GetError());
+    g_mi.max_w = g_mi.max_h = 0;
+  }
+  return ok;
+}
+
+bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz) {
   g_mi.renderer = renderer;
-  g_mi.max_w = max_w;
-  g_mi.max_h = max_h;
-  g_mi.pitch = (size_t)max_w * 4;
   const char *blend = getenv("SMW_MOTION_BLEND");
   g_mi.blend = !blend || strcmp(blend, "0") != 0;
   g_mi.stamp = getenv("SMW_MOTION_STAMP") != NULL;
-  g_mi.step_buf = calloc(g_mi.pitch, max_h);
-  g_mi.base_buf = calloc(g_mi.pitch, max_h);
-  g_mi.map = calloc((size_t)max_w, max_h);
-  g_mi.step_tex = MakeTexture(SDL_BLENDMODE_NONE);
-  g_mi.base_tex = MakeTexture(SDL_BLENDMODE_NONE);
-  bool ok = g_mi.step_buf && g_mi.base_buf && g_mi.map && g_mi.step_tex && g_mi.base_tex;
-  if (!ok) {
-    fprintf(stderr, "Motion interpolation: no textures: %s\n", SDL_GetError());
+  if (!EnsureCapacity(256, 224))
     return false;
-  }
   g_mi.nominal_hz = refresh_hz;
   MotionClock_Init(&g_mi.clock, SDL_GetPerformanceFrequency(), kMotionLogicHz, refresh_hz);
   return true;
@@ -108,7 +127,7 @@ MotionTick MotionInterp_BeginRefresh(void) {
 
 static bool CanBlend(const MotionPicture *pic, MotionTick tick) {
   g_mi.snap_reason = !g_mi.blend ? "blend-off" : tick.snap ? "clock" :
-      pic->width > g_mi.max_w || pic->height > g_mi.max_h ? "too-big" : NULL;
+      !EnsureCapacity(pic->width, pic->height) ? "no-memory" : NULL;
   return g_mi.snap_reason == NULL;
 }
 
@@ -118,6 +137,7 @@ static MotionShift ShiftFor(const MotionPicture *pic, MotionTick tick) {
 }
 
 uint8_t *MotionInterp_StepBuffer(const MotionPicture *pic, size_t *pitch) {
+  EnsureCapacity(pic->width, pic->height);
   *pitch = g_mi.pitch;
   // The last step of a refresh is drawn at this refresh's alpha in the same render.
   bool last = --g_mi.steps_left <= 0;

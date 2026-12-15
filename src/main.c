@@ -509,7 +509,7 @@ static bool StartMotionInterp(SDL_Window *window) {
   int display = SDL_GetWindowDisplayIndex(window);
   double hz = SDL_GetCurrentDisplayMode(display < 0 ? 0 : display, &mode) == 0 ? mode.refresh_rate : 0;
   fprintf(stderr, "Motion interpolation on: display %d Hz, logic %.4f Hz\n", (int)hz, kMotionLogicHz);
-  return MotionInterp_Init(g_renderer, hz, kCanvasMaxWidth, kCanvasMaxHeight);
+  return MotionInterp_Init(g_renderer, hz);
 }
 
 void MkDir(const char *s) {

@@ -27,9 +27,9 @@ typedef void MotionRenderFunc(uint8_t *buf, size_t pitch);
 // The SNES logic rate (NTSC: 21477272 Hz master clock / (1364 * 262 - 2) per frame).
 #define kMotionLogicHz 60.0988
 
-// Creates the textures for pictures up to max_w x max_h game pixels. refresh_hz is the
-// display mode's rate (0 = unknown, measured).
-bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz, int max_w, int max_h);
+// Sets up the clock and the first picture buffers (they grow with the picture). refresh_hz
+// is the display mode's rate (0 = unknown; it is measured either way).
+bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz);
 // The next refresh starts a new beat and draws without blending (after pause or turbo).
 void MotionInterp_Reset(void);
 // Starts a refresh: how many logic steps to run and at which alpha to draw.

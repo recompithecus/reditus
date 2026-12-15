@@ -13,8 +13,10 @@ extern bool g_new_ppu;
 extern Snes *g_snes;
 
 enum {
-  kLineBase = 64,                    // line index = PPU line + kLineBase (margins reach -63)
-  kLines = kLineBase + 225 + 64 + 1,
+  // Line index = PPU line + kLineBase. Margin rows reach kLineBase above line 1 and as far
+  // below line 224: room for a portrait 4K picture (about 480 rows at 4x).
+  kLineBase = 512,
+  kLines = kLineBase + 225 + 512 + 1,
   kLayers = 3,                       // BG1..BG3 (mode 1)
 };
 
