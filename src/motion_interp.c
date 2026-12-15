@@ -344,8 +344,17 @@ static void DrawStamp(const MotionPicture *pic) {
   }
 }
 
+static MotionPresentHook *g_present_before, *g_present_after;
+
+void MotionInterp_SetPresentHooks(MotionPresentHook *before, MotionPresentHook *after) {
+  g_present_before = before;
+  g_present_after = after;
+}
+
 void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render) {
   uint64_t t0 = SDL_GetPerformanceCounter();
+  if (g_present_before)
+    g_present_before(g_mi.renderer, pic);
   SDL_SetRenderDrawColor(g_mi.renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_mi.renderer);
   g_mi.planes_drawn = -1;
@@ -372,6 +381,8 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
   }
   if (g_mi.stamp)
     DrawStamp(pic);
+  if (g_present_after)
+    g_present_after(g_mi.renderer, pic);
   uint64_t t1 = SDL_GetPerformanceCounter();
   SDL_RenderPresent(g_mi.renderer);
   if (g_mi.paced)

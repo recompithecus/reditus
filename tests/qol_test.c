@@ -46,6 +46,10 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("Crt", "scanlines") && g_qol.crt == kQolCrt_Scanlines);
+  CHECK(Qol_SetKey("Crt", "CRT") && g_qol.crt == kQolCrt_Crt);
+  CHECK(!Qol_SetKey("Crt", "On"));
 }
 
 int main(void) {

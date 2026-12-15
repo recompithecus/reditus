@@ -41,6 +41,12 @@ void MotionInterp_StepRendered(const MotionPicture *pic);
 // current PPU state for an in-between picture.
 void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render);
 
+// Presentation hooks (enhancement picture options): `before` runs before a refresh clears
+// the window, `after` just before it presents. Unset hooks do nothing. The plain path
+// (main.c) calls the same hooks.
+typedef void MotionPresentHook(SDL_Renderer *renderer, const MotionPicture *pic);
+void MotionInterp_SetPresentHooks(MotionPresentHook *before, MotionPresentHook *after);
+
 // Frame log (SMW_FRAME_LOG) columns for the last refresh.
 typedef struct MotionLogInfo {
   double present_ms;      // SDL_RenderPresent, ms

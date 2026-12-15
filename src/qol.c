@@ -34,7 +34,18 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetCrt(const char *v) {
+  static const char *const kNames[] = { "Off", "Scanlines", "Crt" };
+  for (int i = 0; i < 3; i++)
+    if (EqNoCase(v, kNames[i])) {
+      g_qol.crt = (uint8_t)i;
+      return true;
+    }
+  return false;
+}
+
 static const QolKey kQolKeys[] = {
+  { "Crt", "crt", false, SetCrt },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

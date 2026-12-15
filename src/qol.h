@@ -16,8 +16,10 @@ enum {
   kQolMaxUnlocks = 256,     // achievements unlocked per save file
 };
 
+enum { kQolCrt_Off = 0, kQolCrt_Scanlines = 1, kQolCrt_Crt = 2 };
+
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  uint8_t crt;  // Crt: Off, Scanlines or Crt (mask and curvature)
 } QolConfig;
 
 extern QolConfig g_qol;
