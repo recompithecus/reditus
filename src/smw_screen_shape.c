@@ -319,6 +319,23 @@ static void SetObjHints(Ppu *ppu) {
   }
 }
 
+// On the title, OAM tiles no level object owns belong to the title's native frame, so they
+// move with the logo (BG3) to the picture's centre. One such tile: LoadOverworldSprites,
+// called by GameMode04_PrepareTitleScreen, leaves OAM entry 72 (tile 0x60) at (113, 55)
+// through the circle (game modes 04-06), behind the logo on the SNES. Left in the native
+// view's place it stood bare in the sky beside the centred logo.
+static void PlaceTitleFrameTiles(Ppu *ppu, const SmwPicture *pic) {
+  int dx = ScreenShape_CentreOffset(pic->left, pic->right), dy = ScreenShape_CentreOffset(pic->top, pic->bottom);
+  for (int i = 0; i < 128; i++) {
+    int y8 = ppu->oam[i * 2] >> 8;
+    if (ppu->objHintX[i] != kPpuNoObjHint || y8 == 0xf0)
+      continue;
+    int x9 = (ppu->oam[i * 2] & 0xff) | ((ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1) << 8;
+    ppu->objHintX[i] = (int16)((x9 > 255 ? x9 - 512 : x9) + dx);
+    ppu->objHintY[i] = (int16)((y8 > 0xe0 ? y8 - 256 : y8) + dy);
+  }
+}
+
 // Layer 2 scrolls at its own ratio of layer 1 (the level header's layer 2 scroll setting,
 // HandleStandardLevelCameraScroll). While the picture slides against a level bound, layer
 // 1 stays put on screen; layer 2 must stay put too, or it lurches back as the slide
@@ -596,6 +613,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     // picture: one group, moved by half the difference of the margins.
     ppu->hudGroups[0] = (PpuHudGroup){ 0, kScreenShapeNativeWidth, ScreenShape_CentreOffset(pic.left, pic.right) };
     ppu->hudGroupCount = 1;
+    PlaceTitleFrameTiles(ppu, &pic);
   }
   // The item box's item is OAM entry 56 at (120, 15) (UpdateStatusBarCounters_DrawItemBoxItem);
   // it moves with the item box.
