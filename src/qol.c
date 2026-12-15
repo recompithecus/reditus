@@ -39,6 +39,13 @@ static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); 
 static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
 static bool SetPlayTime(const char *v) { return SetBool(&g_qol.play_time, v); }
 static bool SetSaveEveryExit(const char *v) { return SetBool(&g_qol.save_every_exit, v); }
+static bool SetAchievements(const char *v) { return SetBool(&g_qol.achievements, v); }
+static bool SetAchievementSet(const char *v) {
+  if (strlen(v) >= sizeof(g_qol.achievement_set))
+    return false;
+  strcpy(g_qol.achievement_set, v);
+  return true;
+}
 
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
@@ -46,6 +53,8 @@ static const QolKey kQolKeys[] = {
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
   { "PlayTime", "play-time", true, SetPlayTime },
   { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
+  { "Achievements", "achievements", true, SetAchievements },
+  { "AchievementSet", "achievement-set", false, SetAchievementSet },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

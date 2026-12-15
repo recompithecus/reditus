@@ -1,0 +1,3 @@
+rcheevos v11.6.0 (https://github.com/RetroAchievements/rcheevos, tag v11.6.0, MIT, see LICENSE).
+Only the runtime (src/rcheevos), the game-data parser (src/rapi: common, runtime), md5, compat and util are kept;
+no networking code. Used by src/smw_qol_achievements.c.

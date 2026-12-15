@@ -92,6 +92,8 @@ void SmwQol_AfterFrame(bool is_replay) {
     SmwQolMessages_AfterFrame();
   if (g_qol.play_time)
     SmwQolPlayTime_AfterFrame();
+  if (g_qol.achievements)
+    SmwQolAchievements_AfterFrame();
   SmwQolToast_Tick();
 }
 
@@ -108,7 +110,7 @@ bool SmwQol_WantFastForward(void) {
 
 // True when any [Enhancements] setting that keeps sidecar state is on.
 static bool KeepsSidecar(void) {
-  return g_qol.continue_latest || g_qol.skip_seen_messages || g_qol.play_time;
+  return g_qol.continue_latest || g_qol.skip_seen_messages || g_qol.play_time || g_qol.achievements;
 }
 
 void SmwQol_OnFileChosen(uint8 file, bool has_save) {
@@ -116,6 +118,8 @@ void SmwQol_OnFileChosen(uint8 file, bool has_save) {
     SmwQolMessages_OnFileChosen(file, has_save);
   if (g_qol.play_time)
     SmwQolPlayTime_OnFileChosen(file, has_save);
+  if (g_qol.achievements)
+    SmwQolAchievements_OnFileChosen(file, has_save);
 }
 
 void SmwQol_OnErase(uint8 file) {
