@@ -556,7 +556,7 @@ void GameMode0A_PlayerSelect() {  // 009dfa
     CheckWhichControllersArePluggedIn();
     if ((t = HandleMenuCursor_Main_ReturnsTwice(4)) == 0xff)
       return;
-    flag_two_player_game = t;
+    flag_two_player_game = g_coop_enabled ? 0 : t;
     LoadSaveBufferData();
     LoadOverworldLayer2AndEventsTilemaps();
     GameMode0A_PlayerSelect_Entry2();

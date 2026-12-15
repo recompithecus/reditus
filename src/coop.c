@@ -48,8 +48,9 @@ bool Coop_Frame(void) {
   if (!g_coop_enabled)
     return false;
   if (misc_game_mode != 0x14 || timer_end_level || timer_end_level_via_keyhole || player_current_state == 9) {
+    if (live && trace) fprintf(stderr, "leave %u mode=%x state=%d goal=%d\n", tick, misc_game_mode, player_current_state, timer_end_level);
     live = false;
-    if (misc_game_mode < 0xb || player_current_state == 9)
+    if (misc_game_mode < 0xb || (misc_game_mode == 0x14 && player_current_state == 9))
       memset(&partner, 0, sizeof partner);
   }
   return true;
@@ -65,6 +66,24 @@ static void Join(int x, int y, uint8 power, uint8 item, int grace) {
   timer_player_hurt = grace;
   player_facing_direction = 1;
   player_in_air_flag = 1;
+}
+
+static void CatchUp(void) {
+  // The native camera has a dead zone. Measure the available space *after*
+  // its edge slide rather than assuming identical margins on both sides.
+  int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
+  int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
+  if (wait[0] || wait[1] || flag_sprites_locked)
+    return;
+  for (int i = 0; i < 2; ++i) {
+    int x = (int16)player_xpos, y = (int16)(player_ypos - mirror_current_layer1_ypos);
+    bool outside = x < left + 3 || x > right - 19 || y < -30;
+    if (outside && !player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
+      if (trace) fprintf(stderr, "catch %u p%d x=%d bounds=%d:%d partner=%d\n", tick, i+1, x, left, right, OtherX());
+      Join(OtherX(), OtherY() - 8, player_current_power_up, player_current_item_box, 48);
+    }
+    Exchange();
+  }
 }
 
 static void BeginPair(void) {
@@ -97,15 +116,17 @@ void Coop_Camera(void) {
   HandleStandardLevelCameraScroll();
   player_xpos = x;
   player_ypos = y;
+  CatchUp();
 }
 
 bool Coop_WideBoundary(void) {
   if (!live || flag_side_exits)
     return false;
   int x = (int16)(player_xpos - mirror_current_layer1_xpos);
-  if (x < 8 - SmwSpriteMarginLeft())
+  if (x < 8 - SmwSpriteMarginLeft() || (int16)player_xpos < 8)
     player_blocked_flags |= 2;
-  if (x > 232 + SmwSpriteMarginRight())
+  int width = (misc_level_layout_flags & 1) ? 512 : camera_last_screen_horiz * 256;
+  if (x > 232 + SmwSpriteMarginRight() || (width && (int16)player_xpos > width - 24))
     player_blocked_flags |= 1;
   return true;
 }
@@ -113,8 +134,10 @@ bool Coop_WideBoundary(void) {
 bool Coop_Down(void) {
   if (!live || !(counter_timer_ones | counter_timer_tens | counter_timer_hundreds))
     return false;
-  if (wait[!second])
+  if (wait[!second]) {
+    wait[!second] = 0;
     return false;
+  }
   if (!wait[second]) {
     wait[second] = 64;
     io_sound_ch1 = 4;
@@ -172,6 +195,22 @@ static uint32 SharedHash(bool after) {
   return hash;
 }
 
+// End an actor binding even when an exit starts inside a sprite call. The
+// lead inherits the travelling actor's pose and location, not its inventory.
+static void FinishSecond(void) {
+  bool exit = player_current_state >= 5 || timer_end_level || misc_game_mode != 0x14;
+  if (!exit) {
+    Exchange();
+    return;
+  }
+  uint8 power = partner.bytes[0x19], reserve = partner.bytes[0xdc2];
+  partner.bytes[0x19] = player_current_power_up;
+  partner.bytes[0xdc2] = player_current_item_box;
+  player_current_power_up = power;
+  player_current_item_box = reserve;
+  live = second = false;
+}
+
 void Coop_PlayerTurns(void) {
   if (!live) {
     Turn();
@@ -201,18 +240,7 @@ void Coop_PlayerTurns(void) {
   player_carrying_something_flag2 = misc_player_on_solid_sprite = flag_player_in_lakitus_cloud = 0;
   if (trace)
     fprintf(stderr, " -> %08x\n", SharedHash(true));
-  bool transfer = player_current_state >= 5 && player_current_state <= 9;
-  if (transfer) {
-    // Hand the one shared exit/death sequence to the native actor.
-    uint8 power = partner.bytes[0x19], reserve = partner.bytes[0xdc2];
-    partner.bytes[0x19] = player_current_power_up;
-    partner.bytes[0xdc2] = player_current_item_box;
-    player_current_power_up = power;
-    player_current_item_box = reserve;
-    live = second = false;
-  } else {
-    Exchange();
-  }
+  FinishSecond();
 }
 
 static int Distance(int x, int y, int sx, int sy) {
@@ -234,5 +262,6 @@ void Coop_Sprite(uint8 k) {
   if (use_second) Exchange();
   ProcessNormalSprites_HandleSprite(k);
   held_by[k] = use_second;
-  if (use_second) Exchange();
+  if (use_second) FinishSecond();
+  else if (player_current_state == 9 || timer_end_level) live = false;
 }

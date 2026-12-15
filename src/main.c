@@ -1141,6 +1141,14 @@ static void OpenOneGamepad(int i) {
 
     uint8 scan_order[3] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1 };
 
+    const char *name = SDL_GameControllerName(controller);
+    if (g_coop_enabled && name && strncmp(name, "Korri Seat P", 12) == 0) {
+      if (name[12] != '1' && name[12] != '2') {
+        SDL_GameControllerClose(controller);
+        return;
+      }
+      scan_order[0] = name[12] - '1';
+    }
     int found_idx = -1;
     for (int i = 0; i < 3; i++) {
       uint8 j = scan_order[i];

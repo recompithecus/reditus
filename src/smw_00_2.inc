@@ -1136,7 +1136,7 @@ void PlayerState00() {  // 00cc68
   if (timer_end_level) {
     PlayerState00_HandleEndOfLevel();
   } else {
-    PlayerState00_HandleLRScrolling();
+    if (!Coop_Active()) PlayerState00_HandleLRScrolling();
     if (!flag_sprites_locked) {
       flag_cape_to_sprite_interaction = 0;
       player_override_walking_frames = 0;
