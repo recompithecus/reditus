@@ -543,7 +543,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   for (int i = 0; i < 3; i++)
     ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
   ppu->layerAllMargin = 0;
-  UpdateScreenKind();
+  UpdateScreenKind();  // also latched per logic step (SmwScreenShape_WantMineOnly)
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
@@ -716,6 +716,11 @@ uint16 SmwMarginSpawnX(uint16 rel) {
 }
 
 bool SmwScreenShape_WantMineOnly(void) {
+  // Called before every game logic step, drawn or not. The screen kind is latched here
+  // too: Turbo, fast-forward and rewind run steps without drawing them, and the overworld
+  // load (0x0C) lasts one step; latched only at draw time, its fade-in drew as a level
+  // (no star border, a band of level tiles at the top).
+  UpdateScreenKind();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
   g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
       misc_game_mode >= 0x11 && misc_game_mode <= 0x14 && !(misc_nmito_use_flag & 0x80);
