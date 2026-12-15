@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_screen_shape.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -383,12 +384,14 @@ void LmHook_BE8A(uint16 x_base) {
 
   lm_var_0050 = x_base;
   lm_var_0046 = mirror_current_layer1_ypos & ~0xf;
-  lm_var_0052 = lm_var_0046 + kMinOffsFromScreenToSpawn[k];
+  // Screen shape: the spawn window grows by the margin (0 = upstream).
+  int my = SmwSpriteMarginY(), mx = SmwSpriteMarginX();
+  lm_var_0052 = lm_var_0046 + kMinOffsFromScreenToSpawn[k] - my;
   lm_var_0048 = lm_var_0052;
-  lm_var_0046 += kMaxOffsFromScreenToSpawn[k];
+  lm_var_0046 += kMaxOffsFromScreenToSpawn[k] + my;
   lm_var_004A = lm_var_0046 - 0x10;
-  lm_var_004C = (mirror_current_layer1_xpos & ~0xf) - 0x30;
-  lm_var_004E = lm_var_004C + 0x150;
+  lm_var_004C = (mirror_current_layer1_xpos & ~0xf) - 0x30 - mx;
+  lm_var_004E = lm_var_004C + 0x150 + 2 * mx;
 
   uint8 a = HIBYTE(lm_var_0048) & 1;
   HIBYTE(lm_var_0048) &= ~a;

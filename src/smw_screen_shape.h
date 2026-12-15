@@ -20,4 +20,12 @@ bool SmwScreenShape_WantMargins(Ppu *ppu);
 // Sets up the PPU for this frame. Returns the margin rows per side to draw (0 = native).
 int SmwScreenShape_BeginFrame(Ppu *ppu);
 
+// Sprites in the margins (0 = upstream behaviour).
+extern int g_smw_slot_full_count;  // times a sprite found no free slot
+int SmwSpriteMarginX(void);
+int SmwSpriteMarginY(void);
+uint16 SmwWidenOffscreenBound(uint16 bound, bool lower_side, int m);
+uint16 SmwMarginSpawnX(uint16 rel);
+int SmwSpriteDrawWiden(void);
+
 #endif  // SMW_SMW_SCREEN_SHAPE_H_

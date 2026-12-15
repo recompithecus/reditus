@@ -179,3 +179,46 @@ int SmwScreenShape_BeginFrame(Ppu *ppu) {
   }
   return ey;
 }
+
+// ---------------------------------------------------------------------------------------
+// Sprites in the margins. All of these return the upstream values when the margin is 0
+// (Original, native screens, Mode 7 levels), so those behave exactly as upstream.
+
+int g_smw_slot_full_count;
+
+static bool SpriteMarginsLive(void) {
+  // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
+  return misc_game_mode >= 0x11 && misc_game_mode <= 0x14 && !(misc_nmito_use_flag & 0x80);
+}
+
+int SmwSpriteMarginX(void) {
+  return SpriteMarginsLive() ? g_screen_extra_x : 0;
+}
+
+int SmwSpriteMarginY(void) {
+  return SpriteMarginsLive() ? g_screen_extra_y : 0;
+}
+
+uint16 SmwWidenOffscreenBound(uint16 bound, bool lower_side, int m) {
+  return lower_side ? (uint16)(bound - m) : (uint16)(bound + m);
+}
+
+uint16 SmwMarginSpawnX(uint16 rel) {
+  int m = SmwSpriteMarginX();
+  int r = (int16)rel;
+  if (m == 0)
+    return rel;
+  if (r < 0)
+    return (uint16)(r - m);
+  if (r >= 0xf0)
+    return (uint16)(r + m);
+  return rel;
+}
+
+int SmwSpriteDrawWiden(void) {
+  // OAM X is 9 bits and the PPU reads 256..383 as the right margin, 384..511 as the left.
+  // A sprite drawn with its base at most 0x140 + 31 right of the camera keeps its tiles
+  // (up to 32 px right of the base) below 384; on the left, tiles stay at or above 384.
+  // So sprites show up to 95 px into each margin.
+  return SmwSpriteMarginX() ? 31 : 0;
+}
