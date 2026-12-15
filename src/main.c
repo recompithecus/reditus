@@ -485,6 +485,8 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
     update_ticks += b - a;
     render_ticks += SDL_GetPerformanceCounter() - b;
   }
+  // The window can change between logic steps (live resize): every refresh uses its shape.
+  UpdateScreenShape();
   MotionPicture pic = CurrentMotionPicture();
   MotionInterp_Present(&pic, tick, &MotionRenderInBetween);
   if (g_frame_log) {

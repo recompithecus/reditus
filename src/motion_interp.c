@@ -33,6 +33,8 @@ static struct {
   MotionTick tick;               // this refresh
   int steps_left;                // logic steps of this refresh not rendered yet
   enum { kStepPlain, kStepShifted, kStepSpoiled } step_state;
+  MotionPicture step_pic;        // the picture the last step was rendered for
+  bool window_changed;           // since the last step: no in-between pictures until the next
   MotionGroup step_groups[kMotionMaxGroups];
   int step_group_count;
   int planes_drawn;              // last refresh: planes drawn, -1 = the step picture as is
@@ -126,7 +128,7 @@ MotionTick MotionInterp_BeginRefresh(void) {
 }
 
 static bool CanBlend(const MotionPicture *pic, MotionTick tick) {
-  g_mi.snap_reason = !g_mi.blend ? "blend-off" : tick.snap ? "clock" :
+  g_mi.snap_reason = !g_mi.blend ? "blend-off" : tick.snap ? "clock" : g_mi.window_changed ? "window-changed" :
       !EnsureCapacity(pic->width, pic->height) ? "no-memory" : NULL;
   return g_mi.snap_reason == NULL;
 }
@@ -153,6 +155,8 @@ void MotionInterp_StepRendered(const MotionPicture *pic) {
   const MotionGroup *groups;
   int r = MotionPpu_EndStep(&groups, &g_mi.step_group_count);
   g_mi.step_state = r > 0 ? kStepShifted : r < 0 ? kStepSpoiled : kStepPlain;
+  g_mi.step_pic = *pic;
+  g_mi.window_changed = false;
   if (r > 0)
     memcpy(g_mi.step_groups, groups, sizeof(MotionGroup) * g_mi.step_group_count);
   g_mi.step_dirty = true;
@@ -346,7 +350,19 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
   SDL_RenderClear(g_mi.renderer);
   g_mi.planes_drawn = -1;
   g_mi.t_render = g_mi.t_planes = g_mi.t_draw = 0;
-  if (tick.steps > 0 && g_mi.step_state == kStepShifted) {
+  bool same_shape = pic->scale == g_mi.step_pic.scale && pic->width == g_mi.step_pic.width &&
+      pic->height == g_mi.step_pic.height && SDL_RectEquals(&pic->dst, &g_mi.step_pic.dst);
+  if (!same_shape) {
+    // The window changed since the step was drawn: draw the step again for this shape.
+    // The next step snaps (picture size) and blending resumes after it.
+    EnsureCapacity(pic->width, pic->height);
+    g_mi.step_state = kStepSpoiled;
+    EnsurePlainStep(render);
+    g_mi.step_pic = *pic;
+    g_mi.window_changed = true;
+    g_mi.snap_reason = "window-changed";
+    DrawStep(pic);
+  } else if (tick.steps > 0 && g_mi.step_state == kStepShifted) {
     // This refresh's step render was drawn at alpha already.
     g_mi.snap_reason = NULL;
     DrawLayered(pic, g_mi.step_groups, g_mi.step_group_count, g_mi.step_buf);
