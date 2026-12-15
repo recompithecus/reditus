@@ -35,6 +35,7 @@ typedef struct StepRecord {
   uint16_t h[kLines][kLayers], v[kLines][kLayers];
   int16_t obj_x[128], obj_y[128];    // 9-bit X (plus the docked HUD's move), 8-bit Y as in OAM
   uint8_t obj_big[128];
+  uint16_t obj_tile[128];            // tile number and name table bit
   MotionOwners owners;
 } StepRecord;
 
@@ -138,6 +139,7 @@ static void RecordOam(StepRecord *r, const Ppu *ppu) {
     r->obj_x[e] = (int16_t)(((w & 0xff) | (hi & 1) << 8) + (ext ? ppu->objOffsetX[e] : 0));
     r->obj_y[e] = (int16_t)(w >> 8);
     r->obj_big[e] = (hi >> 1) & 1;
+    r->obj_tile[e] = ppu->oam[e * 2 + 1] & 0x1ff;
   }
 }
 
@@ -273,25 +275,34 @@ static void LineHook(Ppu *ppu, int line, bool after) {
 static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, int *dx, int *dy) {
   if (cur->obj_y[e] == 0xf0)
     return false;
+  bool raw = prev->obj_y[e] != 0xf0 && cur->obj_big[e] == prev->obj_big[e];
+  int rx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
+  int ry = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
   int o = cur->owners.of_entry[e];
-  if (o >= 0) {
-    // An owned entry moves with its owner: level motion against the camera.
-    const MotionOwner *a = &cur->owners.owner[o];
-    for (int i = 0; i < prev->owners.count; i++) {
-      const MotionOwner *b = &prev->owners.owner[i];
-      if (b->id != a->id)
-        continue;
-      *dx = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x;
-      *dy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y);
-      return true;
-    }
-    return false;
+  if (o < 0) {
+    // No owner: by OAM slot, and never against a slot an owner had.
+    if (!raw || prev->owners.of_entry[e] >= 0)
+      return false;
+    *dx = rx, *dy = ry;
+    return true;
   }
-  if (prev->owners.of_entry[e] >= 0 || prev->obj_y[e] == 0xf0 || cur->obj_big[e] != prev->obj_big[e])
-    return false;
-  *dx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
-  *dy = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
-  return true;
+  const MotionOwner *a = &cur->owners.owner[o];
+  int po = prev->owners.of_entry[e];
+  for (int i = 0; i < prev->owners.count; i++) {
+    const MotionOwner *b = &prev->owners.owner[i];
+    if (b->id != a->id)
+      continue;
+    int ox = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x;
+    int oy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y);
+    // The same tile in the same slot under the same owner: its own motion (it may move
+    // against its owner, as a held or thrown item does). A slot that changed tile or
+    // owner may hold another tile of the object: the owner's motion.
+    bool same = raw && po == i && cur->obj_tile[e] == prev->obj_tile[e];
+    *dx = same ? rx : ox;
+    *dy = same ? ry : oy;
+    return true;
+  }
+  return false;  // spawned, or its slot reused: draw it where it is now
 }
 
 // Sprites: blend each OAM entry's position between the two steps (EntryMotion). An entry
@@ -393,7 +404,7 @@ void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift)
   r->owners.count = 0;
   memset(r->owners.of_entry, -1, sizeof(r->owners.of_entry));
   if (g_mp.owner_func)
-    g_mp.owner_func(&r->owners);
+    g_mp.owner_func(&r->owners, g_ppu->oam, g_ppu->highOam);
   SaveState(&g_mp.pre);
   g_mp.mode = kRecord;
   g_mp.spoiled = false;
