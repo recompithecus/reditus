@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -783,7 +784,9 @@ void ProcessNormalSprites() {  // 01808c
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
+    OamOwner_Begin();
     ProcessNormalSprites_HandleSprite(i);
+    OamOwner_EndAt(GetSprXPos(i), GetSprYPos(i));
   }
   if (flag_run_cluster_sprites)
     ProcessClusterSprites();

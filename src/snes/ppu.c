@@ -1023,19 +1023,6 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
 
 }
 
-// Top line of a sprite for a margin line of an extended frame. OAM Y is 8 bits and
-// $F0 hides a sprite, so Y 224..239 counts as below the view and 241..255 as above it.
-static inline bool PpuSpriteMarginRow(int line, uint8 y, int height, int *row) {
-  if (y == 0xf0)
-    return false;
-  int top = y > 0xf0 ? y - 256 : y;
-  int r = line - top;
-  if (r < 0 || r >= height)
-    return false;
-  *row = r;
-  return true;
-}
-
 static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   static const uint8 spriteSizes[8][2] = {
     {8, 16}, {8, 32}, {8, 64}, {16, 32},
@@ -1065,28 +1052,26 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     int spriteHeight = PPU_objInterlace(ppu) ? spriteSize / 2 : spriteSize;
     bool on_line = row < spriteHeight;
     int hint_y = ext ? ppu->objHintY[index >> 1] : kPpuNoObjHint;
+    // On an extended frame a tile the game side could not place (no owner) is drawn only
+    // where the SNES would draw it: inside the native view, never guessed into a margin.
+    bool native_only = ext && ppu->objHintX[index >> 1] == kPpuNoObjHint;
     if (hint_y != kPpuNoObjHint) {
       // The game says where this tile's sprite is: pick that wrap of the 8-bit Y.
       int r = sl - hint_y;  // the tile's real top, decoded by the game side
       on_line = y != 0xf0 && r >= 0 && r < spriteHeight;
       row = (uint8_t)r;
     } else if (margin_line) {
-      int r;
-      on_line = PpuSpriteMarginRow(sl, y, spriteHeight, &r);
-      row = (uint8_t)r;
+      on_line = false;
     }
     if(on_line) {
       // in y-range, get the x location, using the high bit as well
       int x = ppu->oam[index] & 0xff;
       x |= ((ppu->highOam[index >> 3] >> (index & 7)) & 1) << 8;
-      // OAM X is 9 bits. On an extended frame the game's hint picks the wrap; without one,
-      // objSplitX divides the right margin from the left.
-      if (!ext) {
+      // OAM X is 9 bits. On an extended frame the game side gives the tile's real X.
+      if (!ext || native_only) {
         if (x > 255) x -= 512;
-      } else if (ppu->objHintX[index >> 1] != kPpuNoObjHint) {
-        x = ppu->objHintX[index >> 1];  // the tile's real X, decoded by the game side
-      } else if (x >= ppu->objSplitX) {
-        x -= 512;
+      } else {
+        x = ppu->objHintX[index >> 1];
       }
       if (ext)
         x += ppu->objOffsetX[index >> 1];
@@ -1113,7 +1098,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         PpuZbufType z = paletteBase + (prio << 8);
 
         for(int col = 0; col < spriteSize; col += 8) {
-          if(col + x > -8 - extra_left && col + x < 256 + extra_right) {
+          if(native_only ? col + x > -8 && col + x < 256 : col + x > -8 - extra_left && col + x < 256 + extra_right) {
             // break if we found 34 8*1 slivers already
             tilesFound++;
             if(tilesFound > 34 && !ext) {
@@ -1126,8 +1111,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
             uint16 *addr = &ppu->vram[(objAdr + usedTile * 16 + (row & 0x7)) & 0x7fff];
             uint32 plane = addr[0] | addr[8] << 16;
             // go over each pixel
-            int px_left = IntMax(-(col + x + ppu->bufOffset), 0);
-            int px_right = IntMin(256 + ppu->bufOffset - (col + x), 8);
+            int px_left = IntMax(-(col + x + (native_only ? 0 : ppu->bufOffset)), 0);
+            int px_right = IntMin(256 + (native_only ? 0 : ppu->bufOffset) - (col + x), 8);
             PpuZbufType *dst = ppu->objBuffer.data + col + x + px_left + ppu->bufOffset;
 
             for (int px = px_left; px < px_right; px++, dst++) {

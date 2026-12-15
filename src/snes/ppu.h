@@ -158,11 +158,9 @@ struct Ppu {
   // y 1-based line) are past the level and go black, except status bar BG3 pixels.
   int16_t boundLeft, boundRight, boundTop, boundBottom;
   PpuMarginTileFunc *marginTile;
-  // OAM X values at or above objSplitX are the left margin (x - 512).
-  int16_t objSplitX;
   // Per OAM entry, the tile's real position relative to the view, decoded by the game
-  // from its sprite tables (kPpuNoObjHint when unknown: then the 9-bit X and the split
-  // rule decide). This lifts OAM's 512 px X range.
+  // from the object that wrote it (kPpuNoObjHint when it has none: then the tile is drawn
+  // only inside the native view). This lifts OAM's 512 px X range.
   int16_t objHintX[128], objHintY[128];
   int16_t objOffsetX[128], objOffsetY[128];  // moves an OAM entry (the item box item with the docked HUD)
   // Window 1 for this line given by the game in canvas pixels (the iris across a wide
