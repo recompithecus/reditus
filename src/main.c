@@ -418,9 +418,10 @@ static uint32 PlainInputs(void) {
   return g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
 }
 
-// SMW_RAM_HASH_LOG=FILE: one line per logic step, "frame fnv1a64-of-RAM", to check that
-// presentation never changes the game's state.
-static void RamHashLog_Step(void) {
+// SMW_RAM_HASH_LOG=FILE: one line per logic step, "frame fnv1a64-of-RAM replaying", to
+// check that presentation never changes the game's state (replaying = 1 while a replay
+// feeds the input).
+static void RamHashLog_Step(uint8 is_replay) {
   static FILE *f;
   static int enabled = -1;
   if (enabled < 0) {
@@ -433,7 +434,7 @@ static void RamHashLog_Step(void) {
   uint64 h = 0xcbf29ce484222325ull;
   for (size_t i = 0; i < 0x20000; i++)
     h = (h ^ g_ram[i]) * 0x100000001b3ull;
-  fprintf(f, "%d %016llx\n", snes_frame_counter, (unsigned long long)h);
+  fprintf(f, "%d %016llx %d\n", snes_frame_counter, (unsigned long long)h, is_replay);
   fflush(f);
 }
 
@@ -460,7 +461,7 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
     uint32 inputs = PlainInputs() | g_input_latched;
     g_input_latched = 0;
     is_replay = RtlRunFrame(inputs | GetActiveControllers());
-    RamHashLog_Step();
+    RamHashLog_Step(is_replay);
     (*frame_ctr)++;
     uint64 b = SDL_GetPerformanceCounter();
     UpdateScreenShape();
@@ -786,7 +787,7 @@ error_reading:;
     g_apu_lock_wait_ticks = 0;
     uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
     last_is_replay = is_replay;
-    RamHashLog_Step();
+    RamHashLog_Step(is_replay);
     double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
     double frame_log_sleep_ms = 0;
 
