@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include <time.h>
@@ -128,6 +129,7 @@ void SmwDrawPpuFrame(void) {
   // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
+  Coop_Render(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
   SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 

@@ -1,3 +1,4 @@
+#include "coop.h"
 // "More world, same pixels" for SMW levels.
 //
 // The game draws its native 256x224 view from VRAM, unchanged. Margin tiles around it
@@ -765,7 +766,7 @@ bool SmwScreenShape_WantMineOnly(void) {
   bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
   g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
       level && !(misc_nmito_use_flag & 0x80);
-  return g_sprite_margins_live;
+  return Coop_Frame() || g_sprite_margins_live;
 }
 
 void SmwScreenShape_ProbeBg3(Ppu *ppu) {

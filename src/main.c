@@ -1,3 +1,4 @@
+#include "coop.h"
 #include <stdio.h>
 #include "frame_pacer.h"
 #include <stdlib.h>
@@ -608,7 +609,15 @@ static const char *ParseCommandLine(int argc, char **argv) {
   const char *screen_shape_arg = NULL, *motion_arg = NULL;
   char *collect_args[16];
   int collect_n = 0;
-  while (argc >= 2) {
+  bool coop = false;
+  while (argc) {
+    if (strcmp(argv[0], "--coop") == 0) {
+      coop = true;
+      argc--, argv++;
+      continue;
+    }
+    if (argc < 2)
+      break;
     if (strcmp(argv[0], "--screen-shape") == 0) {
       screen_shape_arg = argv[1];
     } else if (strcmp(argv[0], "--motion-interpolation") == 0) {
@@ -622,6 +631,7 @@ static const char *ParseCommandLine(int argc, char **argv) {
     argc -= 2, argv += 2;
   }
   ParseConfigFile(config_file);
+  g_coop_enabled |= coop;
   if (screen_shape_arg) {
     ScreenShapeMode m;
     if (!ScreenShape_ParseMode(screen_shape_arg, &m))
@@ -1131,6 +1141,14 @@ static void OpenOneGamepad(int i) {
 
     uint8 scan_order[3] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1 };
 
+    const char *name = SDL_GameControllerName(controller);
+    if (g_coop_enabled && name && strncmp(name, "Korri Seat P", 12) == 0) {
+      if (name[12] != '1' && name[12] != '2') {
+        SDL_GameControllerClose(controller);
+        return;
+      }
+      scan_order[0] = name[12] - '1';
+    }
     int found_idx = -1;
     for (int i = 0; i < 3; i++) {
       uint8 j = scan_order[i];

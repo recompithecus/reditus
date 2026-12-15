@@ -39,6 +39,9 @@ all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
 	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS)
 
+src/smw_00.o: $(wildcard src/smw_00_*.inc)
+src/smw_01.o: $(wildcard src/smw_01_*.inc)
+
 %.o : %.c
 	$(CC) -c $(CFLAGS) $< -o $@
 
