@@ -77,6 +77,10 @@ bool SmwQol_WantMineOnly(void) {
 void SmwQol_BeforeFrame(void) {
 }
 
+bool SmwQol_WantFastForward(void) {
+  return g_qol.skip_tally && SmwQolTally_WantFastForward();
+}
+
 void SmwQol_AfterFrame(bool is_replay) {
   SmwQolTally_AfterFrame();
 }

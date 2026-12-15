@@ -27,6 +27,7 @@ void SmwQol_AfterFrame(bool is_replay);
 // True while the frontend should run the game's frames back to back, unseen (SkipTally,
 // smw_qol_tally.c).
 bool SmwQol_WantFastForward(void);
+bool SmwQolTally_WantFastForward(void);
 void SmwQolTally_AfterFrame(void);
 
 // --- shared between the smw_qol*.c files ---

@@ -2,7 +2,7 @@
 //
 // Nothing in the game's level end changes. From the frame the goal tape (or goal sphere)
 // starts the level end ($1493 set) until the game leaves the level, the frontend runs the
-// game's own frames back to back without drawing or pacing them (SmwQol_WantFastForward):
+// game's own frames back to back without drawing or pacing them (SmwQolTally_WantFastForward):
 // the walk, the victory pose, COURSE CLEAR, the time bonus counted into the score, the
 // bonus stars and the 1-up check all happen in the game's own code, frame by frame, so the
 // score, stars and coins come out as they would. The ROM cross-check runs every one of
@@ -19,8 +19,8 @@ enum {
   kModeInLevel = 0x14,
 };
 
-bool SmwQol_WantFastForward(void) {
-  return g_qol.skip_tally && misc_game_mode == kModeInLevel && timer_end_level != 0 &&
+bool SmwQolTally_WantFastForward(void) {
+  return misc_game_mode == kModeInLevel && timer_end_level != 0 &&
          !misc_currently_active_boss_end_cutscene && !misc_color_of_palace_switch_pressed1;
 }
 
