@@ -160,7 +160,7 @@ static void PatchWord(uint32 addr, uint16 v) {
 // game's own block code takes each. He glides there at 8 px a frame and the camera
 // follows as in play, so the game streams the tilemap columns it passes (a jump of
 // hundreds of pixels in one frame skips that streaming and leaves stale columns in VRAM;
-// SMW_TEST_COIN_JUMP=1 keeps such a jump, to reproduce it). Then E: 0 nothing, 1 drop him
+// SMW_TEST_COIN_JUMP=1, or a fourth field D-N-E-1 for one step, keeps such a jump: it reproduces the stale columns, and reaches a coin the glide cannot). Then E: 0 nothing, 1 drop him
 // below the level (the game's own death), 2 stand him on the room's first enterable pipe
 // (Map16 0x137) for 4 s for a route to press Down, 3 end the level as the goal does.
 // The writes go into the replay log like the coin patches.
@@ -184,17 +184,34 @@ static int AidNextCoin(void) {
   return -1;
 }
 
+static int g_aid_jump;  // this step moves in one frame (fourth field 1, or SMW_TEST_COIN_JUMP)
+
 static void AidMoveToCoin(int i) {
   int tx = g_collect_room.x[i], ty = g_collect_room.y[i] - 8;
-  static int jump = -1;
-  if (jump < 0)
-    jump = getenv("SMW_TEST_COIN_JUMP") != NULL;
+  bool jump = g_aid_jump || getenv("SMW_TEST_COIN_JUMP");
   int dx = tx - (int)player_xpos;
   if (!jump)
     dx = dx > 8 ? 8 : dx < -8 ? -8 : dx;
-  // Far from the coin he travels along the top of the level, where no wall pushes him
-  // back, and comes down onto it.
-  AidPlace(player_xpos + dx, jump || abs(tx - (int)player_xpos) <= 8 ? ty : 16);
+  // He travels at the coin's height. Once a wall has pushed him back he takes the top of
+  // the level instead, where none does, and comes down onto the coin.
+  static int last_x = -1, last_coin = -1;
+  static bool high;
+  if (i != last_coin)
+    high = false, last_coin = i;
+  else if (last_x >= 0 && (int)player_xpos != last_x)
+    high = true;
+  int x = player_xpos + dx;
+  last_x = x;
+  if (!jump && x == tx && (int)player_xpos == tx) {
+    // Over the coin: drop him through it from just above every 20 frames, as a fall
+    // does (pinned in place, some rooms never ran the coin's block code).
+    if (g_frames_in_room % 20 == 0)
+      AidPlace(x, ty - 16);
+    return;
+  }
+  if (getenv("SMW_COLLECT_LOG") && g_frames_in_room % 30 == 0)
+    fprintf(stderr, "collect: aid coin %d player %d,%d target %d,%d high=%d\n", i, player_xpos, player_ypos, tx, ty, high);
+  AidPlace(x, high && abs(tx - x) > 8 ? 16 : ty);
 }
 
 static void TestTouchCoins(void) {
@@ -204,7 +221,8 @@ static void TestTouchCoins(void) {
   for (int i = 1; i < g_room_steps && e; i++)
     e = (e = strchr(e, '/')) ? e + 1 : NULL;
   int delay, count, end = 0;
-  if (!e || sscanf(e, "%d-%d-%d", &delay, &count, &end) < 2)
+  g_aid_jump = 0;
+  if (!e || sscanf(e, "%d-%d-%d-%d", &delay, &count, &end, &g_aid_jump) < 2)
     return;
   int k = g_frames_in_room - delay;
   if (k < 0)
