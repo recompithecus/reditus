@@ -185,26 +185,29 @@ static void TestChecklistPaging(void) {
   EXPECT(Collect_ChecklistFirst(&p, 3, 0) == 0);
 }
 
-static void TestBannerPlace(void) {
-  // "Yoshi's Island 1" ends at column 27: a native picture has no room after it (27 + 1 + 5
-  // > 32), so the pips go on the row above and end where the name ends; one more column
-  // of picture and they follow the name.
-  BannerPlace b = Collect_PlaceBanner(27, 4, 5, 32);
-  EXPECT(b.col == 22 && b.row == 3);
-  b = Collect_PlaceBanner(27, 4, 5, 33);
-  EXPECT(b.col == 28 && b.row == 4);
-  // A full 19-tile name ends at 30: on a native picture the pips go on the row above.
-  b = Collect_PlaceBanner(30, 4, 5, 32);
-  EXPECT(b.col == 25 && b.row == 3);
-  // On a wide picture they follow the name.
-  b = Collect_PlaceBanner(30, 4, 7, 60);
-  EXPECT(b.col == 31 && b.row == 4);
+static void TestBannerPlan(void) {
+  // The game's block: icon box (32 px) to the end of a 16-tile name (col 27): 192 px.
+  // Five pips and a star: 56 px. Line = 192 + 8 + 56 = 256.
+  BannerPlan b = Collect_PlanBanner(480, 192, 56);  // 16:9, k = 4
+  EXPECT(!b.split && b.block_x == 112 && b.marks_x == 112 + 200 && b.marks_row == 4);
+  EXPECT(b.block_x + 256 / 2 == 480 / 2);           // centred on the picture
+  // A native 256 picture (Original, 640x480 at k = 2 is 320) cannot hold it with edges: split.
+  b = Collect_PlanBanner(256, 192, 56);
+  EXPECT(b.split && b.block_x == 32 && b.marks_x == 32 + 192 - 56 && b.marks_row == 3);
+  b = Collect_PlanBanner(320, 192, 56);              // 640x480
+  EXPECT(!b.split && b.block_x == 32);
+  // Portrait 1080x1920 (k = 4, 270 px) with the longest name (19 tiles: 216 px): split, all inside.
+  b = Collect_PlanBanner(270, 216, 56);
+  EXPECT(b.split && b.block_x >= 0 && b.block_x + 216 <= 270 && b.marks_x >= 0 && b.marks_x + 56 <= 270);
+  // No marks: the block alone, centred.
+  b = Collect_PlanBanner(300, 216, 0);
+  EXPECT(!b.split && b.block_x == 42);
 }
 
 int main(void) {
   TestChecklistPlanFits();
   TestChecklistPaging();
-  TestBannerPlace();
+  TestBannerPlan();
   TestAddHas();
   TestFull();
   TestRoundTrip();

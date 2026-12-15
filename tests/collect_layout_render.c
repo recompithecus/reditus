@@ -4,8 +4,8 @@
 //   <name>-list.ppm: the checklist plan: title and label rows (grey bands), each row's
 //     name (white), coin pips (gold) and marks (blue), the cursor row outlined;
 //   <name>-hud.ppm: the status bar's coin slots where the docked HUD puts them (gold,
-//     left group red outline) and the overworld banner's pips after the longest
-//     (19-tile) and a short (16-tile) level name (white name, gold pips).
+//     left group red outline) and the overworld banner centred on the picture (the
+//     game's block and the marks; split onto two rows where one does not fit).
 // Item count 57 (RTDL's overworld levels).
 //   cc -I. -o collect_layout_render tests/collect_layout_render.c src/collect_layout.c src/screen_shape.c
 //   ./collect_layout_render OUTDIR
@@ -86,17 +86,21 @@ static void RenderHud(const ScreenShape *s) {
   int vx = s->extra_x;
   Outline(vx + 16 + hud[0].shift, 8, vx + 112 + hud[0].shift, 32, 255, 60, 60);
   Box(vx + 64 + hud[0].shift, 16, vx + 64 + 5 * 8 + hud[0].shift, 24, 230, 180, 40);
-  // Overworld banner: row 4 of the native view, names from column 11.
-  int right_limit = (s->picture_width - vx) / kCollectGlyph;
+  // Overworld banner, centred: the game's block (icon box and lives: dark red; name:
+  // white) and the marks (gold pips, red star), for the longest (19-tile) and a 16-tile
+  // name, one under the other.
   static const int kNames[2] = { 19, 16 };
   for (int n = 0; n < 2; n++) {
-    int vy = s->extra_y + n * 40 + 40;  // two examples, one under the other
-    int end = 11 + kNames[n];
-    BannerPlace b = Collect_PlaceBanner(end, 4, kCollectPips + 2, right_limit);
-    Box(vx + 11 * 8, vy + 32, vx + end * 8, vy + 40, 230, 230, 230);
-    Box(vx + b.col * 8, vy + b.row * 8, vx + (b.col + kCollectPips) * 8, vy + b.row * 8 + 8, 230, 180, 40);
-    Box(vx + (b.col + kCollectPips + 1) * 8, vy + b.row * 8, vx + (b.col + kCollectPips + 2) * 8, vy + b.row * 8 + 8,
-        230, 60, 40);
+    int dy = s->extra_y + n * 48;
+    int block_w = (11 + kNames[n]) * 8 - 24, marks_w = (kCollectPips + 2) * 8;
+    BannerPlan b = Collect_PlanBanner(s->picture_width, block_w, marks_w);
+    int bx = b.block_x;
+    Box(bx, dy + 8, bx + 32, dy + 40, 150, 40, 40);
+    Box(bx + 32, dy + 32, bx + 48, dy + 40, 150, 40, 40);
+    Box(bx + 64, dy + 32, bx + block_w, dy + 40, 230, 230, 230);
+    int my = dy + b.marks_row * 8;
+    Box(b.marks_x, my, b.marks_x + kCollectPips * 8, my + 8, 230, 180, 40);
+    Box(b.marks_x + (kCollectPips + 1) * 8, my, b.marks_x + marks_w, my + 8, 230, 60, 40);
   }
 }
 
@@ -109,11 +113,11 @@ int main(int argc, char **argv) {
     {"16x9-1920x1080", 1920, 1080}, {"phone-2688x1216", 2688, 1216}, {"4x3-1600x1200", 1600, 1200},
     {"handheld-1240x1080", 1240, 1080}, {"21x9-2560x1080", 2560, 1080}, {"32x9-5120x1440", 5120, 1440},
     {"tiny-640x480", 640, 480}, {"4k-3840x2160", 3840, 2160}, {"portrait-1080x1920", 1080, 1920},
-    {"odd-1337x777", 1337, 777}, {"odd-901x613", 901, 613},
+    {"odd-1337x777", 1337, 777}, {"odd-901x613", 901, 613}, {"original-256", 256, 224},
   };
   for (size_t i = 0; i < sizeof(kLadder) / sizeof(kLadder[0]); i++) {
     ScreenShape s;
-    ScreenShape_Solve(kLadder[i].w, kLadder[i].h, 1 << 16, 1 << 16, kScreenShape_Fill, &s);
+    ScreenShape_Solve(kLadder[i].w, kLadder[i].h, 1 << 16, 1 << 16, kScreenShape_Fill, &s);  // 256x224: the Original picture
     g_w = kLadder[i].w, g_h = kLadder[i].h, g_k = s.scale, g_ox = s.dst_x, g_oy = s.dst_y;
     g_img = malloc((size_t)g_w * g_h * 3);
     Picture(&s);

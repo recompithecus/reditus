@@ -24,13 +24,11 @@ uint16 g_collect_pal_text[4] = { 0, 0x0000, 0x7aab, 0x7fff };  // palette 6: whi
 enum {
   kStatusCoinCol = 8,   // the status bar's dragon coin slots: tilemap row 2, columns 8-11
   kStatusCoinRow = 2,
-  kBannerNameCol = 11,  // the overworld banner's name: BG3 row 4, columns 11-29
-  kBannerRow = 4,
   kTileCoinTop = 0x2d,
   kTileCoinBottom = 0x2e,
 };
 
-static uint32 ToRgb(uint16 c, int bright) {
+uint32 Collect_ToRgb(uint16 c, int bright) {
   int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
   r = (r * 255 / 31) * bright / 15;
   g = (g * 255 / 31) * bright / 15;
@@ -38,7 +36,7 @@ static uint32 ToRgb(uint16 c, int bright) {
   return (uint32)(r << 16 | g << 8 | b);
 }
 
-static void Put(Canvas *c, int x, int y, uint32 rgb, int alpha) {
+void Collect_Put(Canvas *c, int x, int y, uint32 rgb, int alpha) {
   if (x < 0 || y < 0 || x >= c->w || y >= c->h)
     return;
   uint32 *p = (uint32 *)(c->p + (ptrdiff_t)y * c->pitch + (ptrdiff_t)x * 4);
@@ -64,10 +62,10 @@ void Collect_DimRect(Canvas *c, int x0, int y0, int x1, int y1, int mul) {
 }
 
 void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, int alpha) {
-  uint32 rgb = ToRgb(color, 15);
+  uint32 rgb = Collect_ToRgb(color, 15);
   for (int y = y0; y < y1; y++)
     for (int x = x0; x < x1; x++)
-      Put(c, x, y, rgb, alpha);
+      Collect_Put(c, x, y, rgb, alpha);
 }
 
 // One 8x8 BG3 tile (2 bpp) of the game's font. kGlyph_Dim keeps the outline (colour 1)
@@ -85,7 +83,7 @@ void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16
       uint16 col = pal[ci];
       if (style == kGlyph_Dim)
         col = ci == 1 ? pal[1] : ci == 2 ? 0x1084 : 0x2529;
-      Put(c, x + i, y + r, ToRgb(col, bright), 256);
+      Collect_Put(c, x + i, y + r, Collect_ToRgb(col, bright), 256);
     }
   }
 }
@@ -101,7 +99,7 @@ static void DrawBg1Tile(Canvas *c, Ppu *ppu, int x, int y, uint16 tw, int alpha,
       int b = (tw & 0x4000) ? i : 7 - i;
       int ci = ((w0 >> b) & 1) | ((w0 >> (8 + b)) & 1) << 1 | ((w1 >> b) & 1) << 2 | ((w1 >> (8 + b)) & 1) << 3;
       if (ci)
-        Put(c, x + i, y + r, ToRgb(ppu->cgram[pal * 16 + ci], bright), alpha);
+        Collect_Put(c, x + i, y + r, Collect_ToRgb(ppu->cgram[pal * 16 + ci], bright), alpha);
     }
   }
 }
@@ -174,57 +172,6 @@ static void DrawHud(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   Collect_DrawPips(c, ppu, x, y, &m, slots, bright);
 }
 
-// The overworld level whose name the banner shows, by its tiles in BG3, or -1.
-static int BannerLevel(Ppu *ppu, int *name_end_col) {
-  int tm = PPU_bgTilemapAdr(ppu, 2) + kBannerRow * 32 + kBannerNameCol;
-  uint8 shown[kCollectNameTiles];
-  for (int i = 0; i < kCollectNameTiles; i++) {
-    uint16 w = ppu->vram[(tm + i) & 0x7fff];
-    if ((w & 0x300) != 0x100)
-      return -1;
-    shown[i] = (uint8)w;
-  }
-  static int last = -1;
-  uint8 name[kCollectNameTiles];
-  if (!(last >= 0 && SmwCollect_LevelName(last, name) && !memcmp(name, shown, sizeof(name)))) {
-    last = -1;
-    for (int t = 0; t < kCollectTranslevels && last < 0; t++)
-      if (g_collect_on_map[t] && SmwCollect_LevelName(t, name) && !memcmp(name, shown, sizeof(name)))
-        last = t;
-  }
-  int end = kCollectNameTiles;
-  while (end > 0 && shown[end - 1] == kCollectTileNameSpace)
-    end--;
-  *name_end_col = kBannerNameCol + end;
-  return last;
-}
-
-int g_collect_banner_level = -1;
-
-static void DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
-  int end_col, t = BannerLevel(ppu, &end_col);
-  g_collect_banner_level = t;
-  if (!g_config.collect_banner && !g_config.collect_marks)
-    return;
-  if (t < 0)
-    return;
-  CollectMarks m = SmwCollect_MarksFor(t);
-  int slots = g_config.collect_banner ? (m.coins_total < kCollectPips ? m.coins_total : kCollectPips) : 0;
-  bool star = g_config.collect_marks && m.perfect;
-  int tiles = slots + (star ? (slots ? 2 : 1) : 0);
-  if (!tiles)
-    return;
-  // Columns of the native view up to the picture's right edge.
-  int right_limit = (c->w - view_x) / kCollectGlyph;
-  BannerPlace bp = Collect_PlaceBanner(end_col, kBannerRow, tiles, right_limit);
-  int x = view_x + bp.col * kCollectGlyph, y = view_y + bp.row * kCollectGlyph - ppu->vScroll[2];
-  int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
-  Collect_DrawPips(c, ppu, x, y, &m, slots, bright);
-  if (star)
-    Collect_DrawGlyph(c, ppu, x + (tiles - 1) * kCollectGlyph, y, kCollectTileStar, g_collect_pal_star, kGlyph_Normal,
-                      bright);
-}
-
 // A small star on each overworld level tile with everything done.
 static void DrawMapStars(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   if (!g_config.collect_marks || misc_game_mode != 0x0e)
@@ -295,6 +242,6 @@ void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int vie
     DrawHud(&c, ppu, view_x, view_y);
   } else if (mode >= 0x0c && mode <= 0x0e) {
     DrawMapStars(&c, ppu, view_x, view_y);
-    DrawBanner(&c, ppu, view_x, view_y);
+    SmwCollect_DrawBanner(&c, ppu, view_x, view_y);
   }
 }

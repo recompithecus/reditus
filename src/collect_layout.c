@@ -35,14 +35,18 @@ int Collect_ChecklistFirst(const ChecklistPlan *p, int cursor, int count) {
   return cursor / p->page * p->page;
 }
 
-BannerPlace Collect_PlaceBanner(int name_end_col, int name_row, int tiles, int right_limit_col) {
-  BannerPlace b;
-  if (name_end_col + 1 + tiles <= right_limit_col) {
-    b.col = name_end_col + 1;
-    b.row = name_row;
+BannerPlan Collect_PlanBanner(int picture_w, int banner_w, int marks_w) {
+  BannerPlan b;
+  int line = banner_w + (marks_w > 0 ? kCollectBannerGap + marks_w : 0);
+  b.split = line > picture_w - 2 * kCollectBannerEdge;
+  if (!b.split) {
+    b.block_x = (picture_w - line) / 2;
+    b.marks_x = b.block_x + banner_w + kCollectBannerGap;
+    b.marks_row = kCollectBannerRow;
   } else {
-    b.col = MaxI(0, name_end_col - tiles);
-    b.row = name_row - 1;
+    b.block_x = (picture_w - banner_w) / 2;
+    b.marks_x = MaxI(0, b.block_x + banner_w - marks_w);
+    b.marks_row = kCollectBannerRow - 1;
   }
   return b;
 }

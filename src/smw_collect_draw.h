@@ -35,5 +35,8 @@ void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, i
 void Collect_DrawPips(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMarks *m, int slots, int bright);
 
 void SmwCollect_DrawChecklist(struct Ppu *ppu, Canvas *c);
+void SmwCollect_DrawBanner(Canvas *c, struct Ppu *ppu, int view_x, int view_y);
+void Collect_Put(Canvas *c, int x, int y, uint32 rgb, int alpha);
+uint32 Collect_ToRgb(uint16 c, int bright);
 
 #endif  // SMW_SMW_COLLECT_DRAW_H_

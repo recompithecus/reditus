@@ -40,14 +40,23 @@ ChecklistPlan Collect_PlanChecklist(int canvas_w, int canvas_h);
 // First item to show so that `cursor` is on screen, moving by whole pages.
 int Collect_ChecklistFirst(const ChecklistPlan *p, int cursor, int count);
 
-// Overworld banner: where the level's coin pips (and the perfect star) go, in native
-// tile columns and rows of the 256 px view. The banner's name ends at name_end_col
-// (exclusive) on row name_row. The pips follow the name with one blank tile when they
-// fit before right_limit_col (exclusive: the picture's right edge in view columns,
-// 32 for a native picture); otherwise they go on the row above, ending where the name ends.
-typedef struct BannerPlace {
-  int col, row;
-} BannerPlace;
-BannerPlace Collect_PlaceBanner(int name_end_col, int name_row, int tiles, int right_limit_col);
+// Overworld banner: the game's own banner (Mario's icon, his lives, the level name) is
+// one block banner_w px wide; the marks (coin pips and the perfect star) are marks_w px.
+// The plan centres them on the picture (the overworld's native view sits in its middle,
+// so this is also centred on the map). When block, gap and marks do not fit in the
+// picture they split: the block stays centred and the marks go on the row above the
+// name, ending where the name ends (that row holds only the border). Positions are
+// picture x; rows are BG3 tile rows of the native view.
+enum {
+  kCollectBannerGap = 8,     // between the name and the marks
+  kCollectBannerEdge = 4,    // the line keeps this far from the picture's edges
+  kCollectBannerRow = 4,     // the game's banner row
+};
+typedef struct BannerPlan {
+  int block_x;          // the banner block's left edge
+  int marks_x, marks_row;
+  bool split;           // the marks sit on the row above
+} BannerPlan;
+BannerPlan Collect_PlanBanner(int picture_w, int banner_w, int marks_w);
 
 #endif  // SMW_COLLECT_LAYOUT_H_
