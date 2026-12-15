@@ -4,6 +4,10 @@
 #include "util.h"
 #include "config.h"
 #include "snes/snes.h"
+#include <SDL.h>
+
+// Ticks the last RtlRunFrame spent in the game itself (the rest is input and APU queue).
+uint64 g_perf_game_ticks;
 
 struct StateRecorder;
 
@@ -447,7 +451,9 @@ bool RtlRunFrame(uint32 inputs) {
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 
+  uint64 perf_t0 = SDL_GetPerformanceCounter();
   RtlRunFrameCompare();
+  g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
 
   snes_frame_counter++;
 
@@ -668,6 +674,10 @@ static bool IsFrameEmpty(ApuWriteEnt *w) {
   return (w->ports[0] == 0) && (w->ports[1] == 0) && (w->ports[2] == 0) && (w->ports[3] == 0);
 }
 
+int RtlApuQueueSize(void) {
+  return g_apu_queue_size;
+}
+
 void RtlPushApuState(void) {
   RtlApuLock();
   if (!g_is_uploading_apu) {
@@ -782,10 +792,19 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels) {
   RtlApuUnlock();
 }
 
+// Test cheats (CheatLife / CheatJump keys), applied to RAM between frames so the ROM
+// cross-check sees them too. SMW: 'w' gives star power and makes small Mario big, 'q' a
+// jump in mid-air.
+// Off unless SMW_TEST_CHEATS is set, so a stray key never changes a player's game.
 void RtlCheat(char c) {
+  if (game_id != kGameID_SMW || !getenv("SMW_TEST_CHEATS"))
+    return;
   if (c == 'w') {
+    g_ram[0x1490] = 0xff;  // star power timer
+    if (g_ram[0x19] == 0)
+      g_ram[0x19] = 1;     // and big Mario (spin jumps break turn blocks)
   } else if (c == 'q') {
-  } else if (c == 'q') {
+    g_ram[0x7d] = 0xb0;    // player Y speed: upward
   }
 }
 

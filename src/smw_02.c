@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_screen_shape.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -2960,16 +2961,26 @@ void ParseLevelSpriteList() {  // 02a7fc
 void ParseLevelSpriteList_Entry2() {  // 02a802
   int8 v0;
   uint8 r0, r1;
+  // Screen shape: the spawn column moves out by the margin (direction 0: left, 2: right).
+  uint8 dir = camera_layer1_scrolling_direction;
+  bool vert = (misc_level_layout_flags & 1) != 0;
+  int widen = dir == 0 ? -(vert ? SmwSpriteMarginTop() : SmwSpriteMarginLeft()) :
+              dir == 2 ? (vert ? SmwSpriteMarginBottom() : SmwSpriteMarginRight()) : 0;
   if (misc_level_layout_flags & 1) {
-    uint16 t = kParseLevelSpriteList_DATA_02A7F6[camera_layer1_scrolling_direction] + (uint8)mirror_current_layer1_ypos;
+    uint16 t = kParseLevelSpriteList_DATA_02A7F6[dir] + (uint8)mirror_current_layer1_ypos;
     r0 = t & 0xF0;
     v0 = HIBYTE(mirror_current_layer1_ypos) + (t >> 8);
   } else {
-    uint16 t = kParseLevelSpriteList_DATA_02A7F6[camera_layer1_scrolling_direction] + (uint8)mirror_current_layer1_xpos;
+    uint16 t = kParseLevelSpriteList_DATA_02A7F6[dir] + (uint8)mirror_current_layer1_xpos;
     r0 = t & 0xF0;
     v0 = HIBYTE(mirror_current_layer1_xpos) + (t >> 8);
   }
-  r1 = kParseLevelSpriteList_DATA_02A7F9[camera_layer1_scrolling_direction] + v0;
+  r1 = kParseLevelSpriteList_DATA_02A7F9[dir] + v0;
+  if (widen) {
+    uint16 base = (uint16)((r0 | r1 << 8) + widen);
+    r0 = base & 0xF0;
+    r1 = base >> 8;
+  }
 
   if (g_lunar_magic) {
     LmHook_BE8A(r0 | r1 << 8);
@@ -3114,8 +3125,10 @@ uint8 FindFreeNormalSpriteSlot_02A9E6(uint8 r14) {  // 02a9ef
   uint8 r15 = kParseLevelSpriteList_SpriteSlotStart[sprites_sprite_memory_setting];
   uint8 result = kParseLevelSpriteList_SpriteSlotMax[sprites_sprite_memory_setting] - r14;
   while (spr_current_status[result]) {
-    if (--result == r15)
+    if (--result == r15) {
+      g_smw_slot_full_count++;
       return -1;
+    }
   }
   return result;
 }
@@ -3285,13 +3298,15 @@ void LoadSpritesOnLevelLoad() {  // 02ac5c
     if (g_lunar_magic)
       LmHook_LoadSpritesOnLevelLoad();
     uint16 old_x = mirror_current_layer1_xpos;
-    mirror_current_layer1_xpos -= 96;
+    // Screen shape: sweep the margin columns on both sides too (0 = upstream).
+    int lcols = (SmwSpriteMarginLeft() + 15) >> 4, rcols = (SmwSpriteMarginRight() + 15) >> 4;
+    mirror_current_layer1_xpos -= 96 + lcols * 16;
     misc_scratch7e18b6 = 0;
     do {
       ParseLevelSpriteList_Entry2();
       ParseLevelSpriteList_Entry2();
       mirror_current_layer1_xpos += 16;
-    } while (++misc_scratch7e18b6 < 0x20);
+    } while (++misc_scratch7e18b6 < 0x20 + lcols + rcols);
     mirror_current_layer1_xpos = old_x;
     camera_layer1_scrolling_direction = v6;
   }
@@ -3493,7 +3508,7 @@ void GenSpr0E_GenerateFire() {  // 02b036
       InitializeNormalSpriteRAMTables(j);
       uint8 r = GetRand();
       SetSprYPos(j, (mirror_current_layer1_ypos + (r & 0x7F) + 32) & ~0xf);
-      SetSprXPos(j, mirror_current_layer1_xpos + 255);
+      SetSprXPos(j, mirror_current_layer1_xpos + SmwMarginSpawnX(255));
       ++spr_table157c[j];
     }
   }
@@ -3509,7 +3524,7 @@ void GenSpr0B_GenerateBullet() {  // 02b07c
       InitializeNormalSpriteRAMTables(j);
       uint8 r = GetRand();
       SetSprYPos(j, (mirror_current_layer1_ypos + (r & 0x7F) + 32) & ~0xf);
-      SetSprXPos(j, mirror_current_layer1_xpos + PAIR16(kGenSpr09_GenerateSuperKoopa_InitialXHi[r & 1], kGenSpr09_GenerateSuperKoopa_InitialXLo[r & 1]));
+      SetSprXPos(j, mirror_current_layer1_xpos + SmwMarginSpawnX(PAIR16(kGenSpr09_GenerateSuperKoopa_InitialXHi[r & 1], kGenSpr09_GenerateSuperKoopa_InitialXLo[r & 1])));
       spr_table00c2[j] = r & 1;
     }
   }
@@ -3577,7 +3592,7 @@ void GenSpr09_GenerateSuperKoopa() {  // 02b1bc
       uint8 v1 = (r & 0x3F) + 32;
       SetSprYPos(j, mirror_current_layer1_ypos + v1);
       spr_yspeed[j] = 40;
-      SetSprXPos(j, mirror_current_layer1_xpos + PAIR16(kGenSpr09_GenerateSuperKoopa_InitialXHi[r & 1], kGenSpr09_GenerateSuperKoopa_InitialXLo[r & 1]));
+      SetSprXPos(j, mirror_current_layer1_xpos + SmwMarginSpawnX(PAIR16(kGenSpr09_GenerateSuperKoopa_InitialXHi[r & 1], kGenSpr09_GenerateSuperKoopa_InitialXLo[r & 1])));
       spr_table157c[j] = r & 1;
     }
   }
@@ -3593,7 +3608,7 @@ void GenSpr0A_GenerateBubbles() {  // 02b207
       uint8 r = GetRand();
       uint8 v1 = (r & 0x3F) + 32;
       SetSprYPos(j, mirror_current_layer1_ypos + v1);
-      SetSprXPos(j, mirror_current_layer1_xpos + PAIR16(kGenSpr09_GenerateSuperKoopa_InitialXHi[r & 1], kGenSpr09_GenerateSuperKoopa_InitialXLo[r & 1]));
+      SetSprXPos(j, mirror_current_layer1_xpos + SmwMarginSpawnX(PAIR16(kGenSpr09_GenerateSuperKoopa_InitialXHi[r & 1], kGenSpr09_GenerateSuperKoopa_InitialXLo[r & 1])));
       spr_table157c[j] = r & 1;
       spr_table00c2[j] = kGenSpr0A_GenerateBubbles_DATA_02B25A[GetRand() & 3];
     }
@@ -3615,7 +3630,7 @@ void GenSprXX_GenerateDolphins() {  // 02b26c
     uint8 v1 = (GetRand() & 0x7F) + 64;
     SetSprYPos(j, mirror_current_layer1_ypos + v1);
     spr_yspeed[j] = kGenSprXX_GenerateDolphins_InitialYSpeed[GetRand() & 3];
-    SetSprXPos(j, mirror_current_layer1_xpos + PAIR16(kGenSprXX_GenerateDolphins_InitialXHi[v5 - 5], kGenSprXX_GenerateDolphins_InitialXLo[v5 - 5]));
+    SetSprXPos(j, mirror_current_layer1_xpos + SmwMarginSpawnX(PAIR16(kGenSprXX_GenerateDolphins_InitialXHi[v5 - 5], kGenSprXX_GenerateDolphins_InitialXLo[v5 - 5])));
     spr_xspeed[j] = kGenSprXX_GenerateDolphins_InitialXSpeed[v5 - 5];
     ++spr_table151c[j];
   }
@@ -3631,7 +3646,7 @@ void GenSpr01_GenerateEerie() {  // 02b2d6
       uint8 v1 = (GetRand() & 0x7F) + 64;
       SetSprYPos(j, mirror_current_layer1_ypos + v1);
       uint8 v6 = misc_random_byte2 & 1;
-      SetSprXPos(j, mirror_current_layer1_xpos + PAIR16(kGenSpr01_GenerateEerie_InitialXHi[v6], kGenSpr01_GenerateEerie_InitialXLo[v6]));
+      SetSprXPos(j, mirror_current_layer1_xpos + SmwMarginSpawnX(PAIR16(kGenSpr01_GenerateEerie_InitialXHi[v6], kGenSpr01_GenerateEerie_InitialXLo[v6])));
       spr_xspeed[j] = kGenSpr01_GenerateEerie_InitialXSpeed[v6];
     }
   }
@@ -5363,7 +5378,7 @@ LABEL_10:
         return;
     }
     uint8 r1 = r3 | counter_global_frames & 1;
-    uint16 xpos = PAIR16(kSubOffscreen_Bank02_DATA_02D00F[r1], kSubOffscreen_Bank02_DATA_02D007[r1]) +
+    uint16 xpos = SmwWidenOffscreenX(PAIR16(kSubOffscreen_Bank02_DATA_02D00F[r1], kSubOffscreen_Bank02_DATA_02D007[r1]), r1 & 1) +
         mirror_current_layer1_xpos - GetSprXPos(k);
     uint8 v3 = (xpos >> 8);
     if (r1 & 1)
@@ -5386,7 +5401,7 @@ void sub_2D091(uint8 k) {  // 02d091
   if ((spr_property_bits167a[k] & 4) == 0 && !(counter_global_frames & 1)) {
     bool v1 = (counter_global_frames & 2) != 0;
 //    uint8 r1 = v1;
-    uint16 ypos = mirror_current_layer1_ypos + PAIR16(kSubOffscreen_Bank02_DATA_02D005[v1], kSubOffscreen_Bank02[v1]) - GetSprYPos(k);
+    uint16 ypos = mirror_current_layer1_ypos + SmwWidenOffscreenY(PAIR16(kSubOffscreen_Bank02_DATA_02D005[v1], kSubOffscreen_Bank02[v1]), v1) - GetSprYPos(k);
     uint8 r0 = ypos >> 8;
     if ((counter_global_frames & 2) != 0)
       r0 ^= 0x80;
@@ -5551,15 +5566,16 @@ PointU8 AimTowardsPlayer_Bank23(uint8 k, uint8 a) {  // 02d2fb
 GetDrawInfoRes GetDrawInfo_Bank23_ReturnsTwice(uint8 k) {  // 02d378
   spr_yoffscreen_flag[k] = 0;
   spr_xoffscreen_flag[k] = (uint16)(GetSprXPos(k) - mirror_current_layer1_xpos) >= 256;
-  bool carry = (uint16)(GetSprXPos(k) - mirror_current_layer1_xpos + 0x40) >= 0x180;
+  int wl = SmwSpriteMarginLeft(), wr = SmwSpriteMarginRight();
+  bool carry = (uint16)(GetSprXPos(k) - mirror_current_layer1_xpos + 0x40 + wl) >= 0x180 + wl + wr;
   spr_table15c4[k] = carry;
   if (carry) {
     return (GetDrawInfoRes) { .idx = 0xff, .x = 0, .y = 0 };
   } else {
     uint8 v3 = (spr_property_bits1662[k] & 0x20) != 0;
     do {
-      uint16 ypos = GetSprYPos(k) + kGetDrawInfo_DATA_02D374[v3] - mirror_current_layer1_ypos;
-      if ((ypos >> 8) != 0)
+      uint16 ypos = GetSprYPos(k) + kGetDrawInfo_DATA_02D374[v3] - mirror_current_layer1_ypos + SmwSpriteMarginTop();
+      if (ypos >= 256 + SmwSpriteMarginTop() + SmwSpriteMarginBottom())
         spr_yoffscreen_flag[k] |= kGetDrawInfo_DATA_02D376[v3];
     } while ((--v3 & 0x80) == 0);
     uint8 r0 = spr_xpos_lo[k] - mirror_current_layer1_xpos;
