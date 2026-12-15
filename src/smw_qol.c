@@ -78,4 +78,5 @@ void SmwQol_BeforeFrame(void) {
 }
 
 void SmwQol_AfterFrame(bool is_replay) {
+  SmwQolTally_AfterFrame();
 }

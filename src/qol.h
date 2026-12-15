@@ -17,7 +17,7 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool skip_tally;  // SkipTally: the goal sequence ends right after the tape
 } QolConfig;
 
 extern QolConfig g_qol;

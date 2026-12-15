@@ -34,7 +34,10 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetSkipTally(const char *v) { return SetBool(&g_qol.skip_tally, v); }
+
 static const QolKey kQolKeys[] = {
+  { "SkipTally", "skip-tally", true, SetSkipTally },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };
