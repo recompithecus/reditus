@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -818,6 +819,10 @@ void SpawnSparkles(uint8 r0, uint8 r2) {  // 0285ba
   mextspr_yspeed[v0] = 0;
   mextspr_ypos_lo[v0] = r0;
   mextspr_xpos_lo[v0] = r2;
+  // Screen shape: the game sets only the low bytes (sparkles spawn on the native screen);
+  // the high bytes place them in the margins. No margin: RAM as upstream.
+  SmwMarginSetHi(&mextspr_xpos_hi[v0], r2, mirror_current_layer1_xpos + 128);
+  SmwMarginSetHi(&mextspr_ypos_hi[v0], r0, mirror_current_layer1_ypos + 112);
   mextspr_timer[v0] = 23;
 }
 
@@ -1176,7 +1181,9 @@ void ProcessMinorExtendedSprites() {  // 028b67
     uint8 v1 = mextspr_spriteid[i];
     if (v1) {
       sprites_currently_processed_misc_sprite = i;
+      OamOwner_Begin();
       ProcessMinorExtendedSprites_028B94(i, v1);
+      OamOwner_EndAt(PAIR16(mextspr_xpos_hi[i], mextspr_xpos_lo[i]), PAIR16(mextspr_ypos_hi[i], mextspr_ypos_lo[i]));
     }
   }
 }
@@ -1475,9 +1482,17 @@ void ProcessBounceAndSmokeSprites() {  // 02902d
     --blocks_multi_coin_block_timer;
   for (int8 i = 3; i >= 0; --i) {
     sprites_currently_processed_misc_sprite = i;
+    OamOwner_Begin();
     ProcessBounceAndSmokeSprites_BounceSprites(i);
+    {  // BounceSpriteDraw: layer 2's camera when properties bit 7 is set
+      bool l2 = (bounce_spr_properties[i] & 0x80) != 0;
+      OamOwner_End((int16)(PAIR16(bounce_spr_xpos_hi[i], bounce_spr_xpos_lo[i]) - (l2 ? mirror_current_layer2_xpos : mirror_current_layer1_xpos)),
+                   (int16)(PAIR16(bounce_spr_ypos_hi[i], bounce_spr_ypos_lo[i]) - (l2 ? mirror_current_layer2_ypos : mirror_current_layer1_ypos)));
+    }
     CheckPlayerAttackToNormalSpriteCollision(i);
+    OamOwner_Begin();
     ProcessBounceAndSmokeSprites_SmokeSprites(i);
+    OamOwner_EndNearObjects(smoke_spr_xpos_lo[i], smoke_spr_ypos_lo[i]);
   }
 }
 
@@ -2031,6 +2046,9 @@ void SmokeSpr05_Glitter(uint8 k) {  // 0298ca
         uint8 v3 = (smoke_spr_timer[k] >> 2) & 3;
         mextspr_xpos_lo[v2] = r0 + kSmokeSpr05_Glitter_DATA_0298C2[v3];
         mextspr_ypos_lo[v2] = r1 + kSmokeSpr05_Glitter_DATA_0298C6[v3];
+        // Screen shape: high bytes for the margins (glitter is where the player got a coin).
+        SmwMarginSetHi(&mextspr_xpos_hi[v2], mextspr_xpos_lo[v2], player_xpos);
+        SmwMarginSetHi(&mextspr_ypos_hi[v2], mextspr_ypos_lo[v2], player_ypos);
         mextspr_timer[v2] = 23;
       }
     }
@@ -2079,8 +2097,12 @@ void SmokeSpr03_TurnAroundSmoke(uint8 k) {  // 029927
 void ProcessSpinningCoinSprites() {  // 0299d2
   for (uint8 i = 3; (i & 0x80) == 0; --i) {
     spr_current_slotid = i;
-    if (block_coin_spr_slotid[i])
+    if (block_coin_spr_slotid[i]) {
+      OamOwner_Begin();
       ProcessSpinningCoinSprites_Sub(i);
+      OamOwner_EndAt(PAIR16(block_coin_spr_xpos_hi[i], block_coin_spr_xpos_lo[i]),
+                     PAIR16(block_coin_spr_ypos_hi[i], block_coin_spr_ypos_lo[i]));
+    }
   }
 }
 
@@ -2162,7 +2184,9 @@ void ProcessSpinningCoinSprites_029ADA(uint8 k) {  // 029ada
 void ProcessExtendedSprites() {  // 029b0a
   for (int8 i = 9; i >= 0; --i) {
     spr_current_slotid = i;
+    OamOwner_Begin();
     ProcessExtendedSprites_029B16(i);
+    OamOwner_EndAt(PAIR16(ext_spr_xpos_hi[i], ext_spr_xpos_lo[i]), PAIR16(ext_spr_ypos_hi[i], ext_spr_ypos_lo[i]));
   }
 }
 
@@ -3362,8 +3386,13 @@ void ProcessScoreSprites() {  // 02ada4
   }
   for (uint8 i = 5; (i & 0x80) == 0; --i) {
     spr_current_slotid = i;
-    if (score_spr_spriteid[i])
+    if (score_spr_spriteid[i]) {
+      OamOwner_Begin();
       ProcessScoreSprites_Sub(i);
+      uint8 l = 4 * score_spr_layer_index[i];  // drawn against layer 1's or layer 2's camera
+      OamOwner_End((int16)(PAIR16(score_spr_xpos_hi[i], score_spr_xpos_lo[i]) - *(uint16 *)((char *)&mirror_current_layer1_xpos + l)),
+                   (int16)(PAIR16(score_spr_ypos_hi[i], score_spr_ypos_lo[i]) - *(uint16 *)((char *)&mirror_current_layer1_ypos + l)));
+    }
   }
 }
 
@@ -7747,8 +7776,11 @@ void ProcessClusterSprites() {  // 02f810
   for (uint8 i = 19; (i & 0x80) == 0; --i) {
     spr_current_slotid = i;
     uint8 v2 = cluster_spr_spriteid[i];
-    if (v2)
+    if (v2) {
+      OamOwner_Begin();
       ProcessClusterSprites_02F821(i, v2);
+      OamOwner_EndAt(PAIR16(cluster_spr_xpos_hi[i], cluster_spr_xpos_lo[i]), PAIR16(cluster_spr_ypos_hi[i], cluster_spr_ypos_lo[i]));
+    }
   }
 }
 

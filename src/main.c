@@ -207,6 +207,39 @@ static void UpdateScreenShape(void) {
   g_present_rect = (SDL_Rect){ g_shape.dst_x, g_shape.dst_y, g_shape.dst_w, g_shape.dst_h };
 }
 
+static Ppu *ppu_for_dump(void) {
+  return g_other_image ? g_my_ppu : g_snes->ppu;
+}
+
+static void DrawPpuFrameToCanvas(size_t cpitch, int ch) {
+  memset(g_canvas, 0, cpitch * ch);
+  Ppu *ppu = g_other_image ? g_my_ppu : g_snes->ppu;
+  ppu->extended = false;
+  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = 0;
+  ppu->marginRows = 0;
+  ppu->renderPitch = (uint32)cpitch;
+  ppu->renderBuffer = g_canvas + g_shape.extra_y * cpitch + g_shape.extra_x * 4;
+  g_screen_extra_x = g_shape.extra_x;
+  g_screen_extra_y = g_shape.extra_y;
+  g_rtl_game_info->draw_ppu_frame();
+}
+
+// The canvas as ghost-FRAME-TAG.ppm in SMW_PROBE_GHOST_DUMP's folder.
+static void WriteCanvasPpm(const char *tag, int cw, int ch) {
+  char path[512];
+  snprintf(path, sizeof(path), "%s/ghost-%d-%s.ppm", getenv("SMW_PROBE_GHOST_DUMP"), g_ghost_dump_frame, tag);
+  FILE *f = fopen(path, "wb");
+  if (!f)
+    return;
+  fprintf(f, "P6\n%d %d\n255\n", cw, ch);
+  for (int i = 0; i < cw * ch; i++) {
+    const uint8 *p = g_canvas + i * 4;  // BGRX
+    uint8 rgb[3] = { p[2], p[1], p[0] };
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   // The game draws into a picture-sized canvas. A native frame lands in its middle and
   // the rest stays black; an extended frame (SMW levels) fills the margins.
@@ -219,17 +252,33 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     if (!g_canvas)
       Die("out of memory for the canvas");
   }
-  memset(g_canvas, 0, cpitch * ch);
-  Ppu *ppu = g_other_image ? g_my_ppu : g_snes->ppu;
-  ppu->extended = false;
-  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = 0;
-  ppu->marginRows = 0;
-  ppu->renderPitch = (uint32)cpitch;
-  ppu->renderBuffer = g_canvas + g_shape.extra_y * cpitch + g_shape.extra_x * 4;
-  g_screen_extra_x = g_shape.extra_x;
-  g_screen_extra_y = g_shape.extra_y;
-
-  g_rtl_game_info->draw_ppu_frame();
+  // Test aid (SMW_PROBE_GHOST_DUMP): the game side may ask for this frame drawn both ways.
+  // A draw changes PPU, DMA, IRQ and RAM state (the status bar IRQ), so each draw starts
+  // from the state saved before the first.
+  static struct { Ppu ppu; Dma dma; bool irq_on; uint16 irq_line; uint8 ram[0x20000]; } *saved;
+  bool dump = getenv("SMW_PROBE_GHOST_DUMP") != NULL;
+  if (dump) {
+    if (!saved && !(saved = malloc(sizeof(*saved))))
+      Die("out of memory");
+    saved->ppu = *ppu_for_dump(); saved->dma = *g_dma;
+    saved->irq_on = g_snes->vIrqEnabled; saved->irq_line = g_snes->vTimer;
+    memcpy(saved->ram, g_ram, sizeof(saved->ram));
+  }
+  DrawPpuFrameToCanvas(cpitch, ch);
+  if (dump && g_ghost_dump_frame >= 0) {
+    WriteCanvasPpm("after", cw, ch);
+    for (int pass = 0; pass < 2; pass++) {
+      *ppu_for_dump() = saved->ppu; *g_dma = saved->dma;
+      g_snes->vIrqEnabled = saved->irq_on; g_snes->vTimer = saved->irq_line;
+      memcpy(g_ram, saved->ram, sizeof(saved->ram));
+      g_ghost_old_decode = pass == 0;
+      DrawPpuFrameToCanvas(cpitch, ch);
+      if (pass == 0)
+        WriteCanvasPpm("before", cw, ch);
+    }
+    g_ghost_old_decode = false;
+    g_ghost_dump_frame = -1;
+  }
 
   for (int y = 0; y < ch; y++)
     memcpy((uint8 *)pixel_buffer + y * pitch, g_canvas + y * cpitch, cpitch);
