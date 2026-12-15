@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 146" width="440" height="146">
+<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f6f8fa"/></linearGradient></defs>
+<rect width="440" height="146" rx="16" fill="url(#g)"/>
+<path d="M24 114H416" stroke="#d0d7de" stroke-width="3" stroke-linecap="round"/>
+<rect x="50" y="41" width="34" height="73" rx="5" fill="#a27634" fill-opacity=".85"/>
+<rect x="55" y="49" width="24" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<rect x="92" y="46" width="40" height="68" rx="5" fill="#a27634" fill-opacity=".85"/>
+<rect x="97" y="54" width="30" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<rect x="140" y="48" width="52" height="66" rx="5" fill="#746489" fill-opacity=".85"/>
+<rect x="145" y="56" width="42" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<rect x="200" y="52" width="52" height="62" rx="5" fill="#a65c69" fill-opacity=".85"/>
+<rect x="205" y="60" width="42" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<path d="M240 52h12v12Z" fill="#ffffff"/>
+<rect x="260" y="54" width="34" height="60" rx="5" fill="#a65c69" fill-opacity=".85"/>
+<rect x="265" y="62" width="24" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<path d="M282 54h12v12Z" fill="#ffffff"/>
+<rect x="302" y="53" width="34" height="61" rx="5" fill="#746489" fill-opacity=".85"/>
+<rect x="307" y="61" width="24" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<rect x="344" y="47" width="46" height="67" rx="5" fill="#a65c69" fill-opacity=".85"/>
+<rect x="349" y="55" width="36" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<path d="M378 47h12v12Z" fill="#ffffff"/>
+</svg>
