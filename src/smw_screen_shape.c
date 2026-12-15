@@ -10,6 +10,7 @@
 #include "smw_screen_shape.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,6 +209,8 @@ static bool LevelExtent(int *w, int *h) {
   }
   return *w > 0 && *h > 0;
 }
+
+static SmwPicture g_drawn_pic;  // the picture this frame draws (BeginFrame)
 
 static SmwPicture ComputePicture(int ex, int ey) {
   SmwPicture p = { ex, ex, ey, ey };
@@ -490,6 +493,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     return ey;
   }
   SmwPicture pic = ComputePicture(ex, ey);
+  g_drawn_pic = pic;
   ppu->extended = true;
   ppu->extraLeftCur = ppu->extraLeftRight = (uint16)pic.left;
   ppu->extraRightCur = (uint16)pic.right;
@@ -727,18 +731,29 @@ void SmwScreenShape_RecordIris(HdmaPtrs hptr, uint8 cx, uint8 cy) {
   }
 }
 
-void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
-  // The game ran this frame's logic just before this draw (snes_frame_counter moved on).
-  ppu->w1Wide = ppu->extended && !ppu->objViewOnly && g_iris.stamp + 1 == snes_frame_counter &&
-      (mirror_hdmaenable & 0x80);
-  if (!ppu->w1Wide)
-    return;
+// The title's circle opens to the native frame's far corner. On a wider canvas it opens
+// the same circle scaled about its centre, so it reaches the canvas's far corner as the
+// game's reaches the native one, and the demo starts with no black corners.
+static double TitleIrisScale(const Ppu *ppu) {
+  if (g_screen_kind != kScreen_TitleLevel)
+    return 1.0;
+  double cx = g_iris.cx, cy = g_iris.cy;
+  double l = ppu->extraLeftCur, r = ppu->extraRightCur, t = g_drawn_pic.top, b = g_drawn_pic.bottom;
+  double native = fmax(hypot(fmax(cx, 256 - cx), fmax(cy, 224 - cy)), 1);
+  double wide = hypot(fmax(cx + l, 256 + r - cx), fmax(cy + t, 224 + b - cy));
+  return fmax(1.0, wide / native);
+}
+
+static void IrisWindow(Ppu *ppu, int line) {
+  double s = TitleIrisScale(ppu);
   int row = line - 1;  // HDMA row of this line (row 0 is line 1)
-  int dy = row < g_iris.cy ? g_iris.cy - row : row - g_iris.cy + 1;
-  int w = dy < 256 ? (row < g_iris.cy ? g_iris.top[dy] : g_iris.bottom[dy]) : -1;
+  bool above = row < g_iris.cy;
+  int dy = (int)((above ? g_iris.cy - row : row - g_iris.cy + 1) / s + 0.5);
+  int w = dy < 256 ? (above ? g_iris.top[dy] : g_iris.bottom[dy]) : -1;
   if (w < 0) {
     ppu->w1WideL = 1, ppu->w1WideR = 0;  // empty, as the game's (255, 0)
   } else {
+    w = (int)(w * s + 0.5);
     ppu->w1WideL = (int16)(g_iris.cx - w);
     ppu->w1WideR = (int16)(g_iris.cx + w);
   }
@@ -746,7 +761,7 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
   static int probe = -1;
   if (probe < 0)
     probe = getenv("SMW_PROBE_IRIS") != NULL;
-  if (probe && line >= 1 && line <= 224) {
+  if (probe && s == 1.0 && line >= 1 && line <= 224) {
     int l = IntMax(ppu->w1WideL, 0), r = IntMin(ppu->w1WideR, 255);
     bool empty = l > r, hw_empty = ppu->window1left > ppu->window1right;
     if (empty != hw_empty || (!empty && (l != ppu->window1left || r != ppu->window1right)))
@@ -755,5 +770,23 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
     else if (line == 112)
       fprintf(stderr, "iris-ok f=%d scale=%d cx=%d cy=%d line112=%d..%d\n", snes_frame_counter,
               timer_hdmawindow_scaling_factor, g_iris.cx, g_iris.cy, ppu->w1WideL, ppu->w1WideR);
+  }
+}
+
+void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
+  ppu->w1Wide = false;
+  if (!ppu->extended || ppu->objViewOnly)
+    return;
+  // The game ran this frame's logic just before this draw (snes_frame_counter moved on).
+  if (g_iris.stamp + 1 == snes_frame_counter && (mirror_hdmaenable & 0x80)) {
+    ppu->w1Wide = true;
+    IrisWindow(ppu, line);
+  } else if (g_screen_kind == kScreen_TitleLevel && ppu->window1left <= ppu->window1right) {
+    // On the title a window 1 that reaches the native frame's edge (the opened circle, the
+    // file select's full-width window) goes on to the canvas's edge: the SNES has no
+    // pixels past its edge, so its window cannot say more.
+    ppu->w1Wide = true;
+    ppu->w1WideL = ppu->window1left == 0 ? -30000 : ppu->window1left;
+    ppu->w1WideR = ppu->window1right == 255 ? 30000 : ppu->window1right;
   }
 }
