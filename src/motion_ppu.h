@@ -88,4 +88,11 @@ const int *MotionPpu_Debug(void);
 // out for one refresh shows as a dip).
 int MotionPpu_ObjPixels(void);
 
+// Overlays a game draws into the canvas after the PPU (the collectibles' ghost coins): while
+// a picture is drawn at alpha, the whole pixels to add to a layer's scroll registers to sit
+// where the layer was drawn (0, 0 otherwise), and a canvas box whose pixels then move with
+// that layer's remaining screen-pixel shift (drawn on top of everything).
+void MotionPpu_LayerScrollShift(int layer, int *dx, int *dy);
+void MotionPpu_MarkLayerBox(int layer, int x0, int y0, int x1, int y1);
+
 #endif  // SMW_MOTION_PPU_H_

@@ -1,5 +1,6 @@
 #include "config.h"
 #include "screen_shape.h"
+#include "smw_collect.h"
 #include "types.h"
 #include <stdio.h>
 #include <string.h>
@@ -295,6 +296,8 @@ static int GetIniSection(const char *s) {
     return 4;
   if (StringEqualsNoCase(s, "[GamepadMap]"))
     return 5;
+  if (StringEqualsNoCase(s, "[Collectibles]"))
+    return 6;
   return -1;
 }
 
@@ -446,7 +449,26 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBool(value, &g_config.disable_frame_delay);
     }
   } else if (section == 4) {
+  } else if (section == 6) {
+    return ConfigSetCollectible(key, value);
   }
+  return false;
+}
+
+// [Collectibles] keys, also set by the one-launch flags --collect-<key> VALUE.
+bool ConfigSetCollectible(const char *key, char *value) {
+  if (StringEqualsNoCase(key, "Coins"))
+    return SmwCollect_ParseCoinsMode(value, &g_config.collect_coins);
+  if (StringEqualsNoCase(key, "Banner"))
+    return ParseBool(value, &g_config.collect_banner);
+  if (StringEqualsNoCase(key, "Hud"))
+    return ParseBool(value, &g_config.collect_hud);
+  if (StringEqualsNoCase(key, "Marks"))
+    return ParseBool(value, &g_config.collect_marks);
+  if (StringEqualsNoCase(key, "Checklist"))
+    return ParseBool(value, &g_config.collect_checklist);
+  if (StringEqualsNoCase(key, "Tracker"))
+    return ParseBool(value, &g_config.collect_tracker);
   return false;
 }
 

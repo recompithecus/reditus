@@ -79,6 +79,8 @@ static struct {
   int group_count;
   const char *snap_reason;
   int obj_pixels;                    // sprite pixels in the last shifted picture (blink check)
+  int16_t layer_ih[kLayers], layer_iv[kLayers];  // line 112's whole-pixel shift per layer
+  int8_t layer_sx[kLayers], layer_sy[kLayers];   // and its screen-pixel rest
   int debug[8];                      // line 120 BG1, line 100 BG2: current H, previous H, whole px, screen px
   // The state before the last step's render (an in-between render starts from it) and
   // the state after it (restored after an in-between render).
@@ -198,6 +200,11 @@ static void ShiftLine(Ppu *ppu, int line) {
       d[3] = s->sx[l];
     }
     s->sy[l] = (int8_t)Round(-(ov - iv) * g_mp.scale);
+    if (line == 112) {
+      // The middle line's shift stands for the layer (overlays drawn after the PPU).
+      g_mp.layer_ih[l] = ih, g_mp.layer_iv[l] = iv;
+      g_mp.layer_sx[l] = s->sx[l], g_mp.layer_sy[l] = s->sy[l];
+    }
     ppu->hScroll[l] = (uint16_t)((ppu->hScroll[l] + ih) & 0x3ff);
     ppu->vScroll[l] = (uint16_t)((ppu->vScroll[l] + iv) & 0x3ff);
   }
@@ -390,6 +397,10 @@ static void SetupShift(const MotionShift *shift) {
   memset(g_mp.group_of, 0, sizeof(g_mp.group_of));
   g_mp.group_count = 1;  // id 0: unshifted
   g_mp.obj_pixels = 0;
+  memset(g_mp.layer_ih, 0, sizeof(g_mp.layer_ih));
+  memset(g_mp.layer_iv, 0, sizeof(g_mp.layer_iv));
+  memset(g_mp.layer_sx, 0, sizeof(g_mp.layer_sx));
+  memset(g_mp.layer_sy, 0, sizeof(g_mp.layer_sy));
 }
 
 // ---- Interface ----
@@ -519,6 +530,22 @@ void MotionPpu_SetCanvas(uint8_t *const *canvas) {
 
 void MotionPpu_SetOwnerFunc(MotionOwnerFunc *func) {
   g_mp.owner_func = func;
+}
+
+void MotionPpu_LayerScrollShift(int layer, int *dx, int *dy) {
+  bool on = (g_mp.mode & kShift) && layer >= 0 && layer < kLayers;
+  *dx = on ? g_mp.layer_ih[layer] : 0;
+  *dy = on ? g_mp.layer_iv[layer] : 0;
+}
+
+void MotionPpu_MarkLayerBox(int layer, int x0, int y0, int x1, int y1) {
+  if (!(g_mp.mode & kShift) || layer < 0 || layer >= kLayers || !g_mp.map || !g_mp.canvas)
+    return;
+  int w = g_mp.rec[g_mp.cur].picture_w, h = g_mp.rec[g_mp.cur].picture_h;
+  int sx = g_mp.layer_sx[layer], sy = g_mp.layer_sy[layer];
+  for (int y = y0 < 0 ? 0 : y0; y < y1 && y < h; y++)
+    for (int x = x0 < 0 ? 0 : x0; x < x1 && x < w; x++)
+      g_mp.map[(size_t)y * w + x] = GroupFor(15, sx, sy, x, y);
 }
 
 int MotionPpu_ObjPixels(void) {

@@ -64,6 +64,9 @@ typedef struct Config {
   uint8 extended_aspect_ratio;
   uint8 screen_shape;  // ScreenShapeMode: 0 = Fill, 1 = Original
   bool motion_interpolation;  // present every refresh, blend motion between logic steps
+  // [Collectibles] (SMW): coins mode (smw_collect.h kCollectCoins_*) and feature switches.
+  uint8 collect_coins;
+  bool collect_banner, collect_hud, collect_marks, collect_checklist, collect_tracker;
   bool extend_y;
   bool no_sprite_limits;
   bool display_perf_title;
@@ -115,5 +118,6 @@ enum {
 extern Config g_config;
 
 void ParseConfigFile(const char *filename);
+bool ConfigSetCollectible(const char *key, char *value);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);

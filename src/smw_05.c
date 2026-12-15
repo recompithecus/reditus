@@ -4,6 +4,7 @@
 #include "variables.h"
 #include "assets/smw_assets.h"
 #include "snes/snes.h"
+#include "smw_collect.h"
 void (*kBufferScrollingTiles_Layer1_Main_PtrsLong058823[32])(void) = {
     &BufferScrollingTiles_Layer1,
     &BufferScrollingTiles_Layer1,
@@ -2399,6 +2400,7 @@ bool LoadLevel() {  // 05d796
     r14w = LmHook_LoadLevelInfo_C(r14w);
   }
   
+  SmwCollect_OnLoadLevel(r14w);
   ptr_layer1_data = kLevelData_Layer1(r14w).ptr;
   ptr_layer2_data = kLevelData_Layer2(r14w).ptr;
   ptr_layer2_is_bg = kLevelData_Layer2_IsBg[r14w];

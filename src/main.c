@@ -29,6 +29,7 @@
 #include "motion_interp.h"
 #include "motion_ppu.h"
 #include "smw_motion.h"
+#include "smw_collect.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -601,18 +602,24 @@ static const char *ParseCommandLine(int argc, char **argv) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
   }
-  // One-launch overrides of the ini: --screen-shape fill|original and
-  // --motion-interpolation on|off, in either order.
+  // One-launch overrides of the ini, in any order: --screen-shape fill|original,
+  // --motion-interpolation on|off, and --collect-<key> VALUE for each [Collectibles] key
+  // (--collect-coins ghost).
   const char *screen_shape_arg = NULL, *motion_arg = NULL;
-  for (bool more = true; more && argc >= 2;) {
-    if (strcmp(argv[0], "--screen-shape") == 0)
+  char *collect_args[16];
+  int collect_n = 0;
+  while (argc >= 2) {
+    if (strcmp(argv[0], "--screen-shape") == 0) {
       screen_shape_arg = argv[1];
-    else if (strcmp(argv[0], "--motion-interpolation") == 0)
+    } else if (strcmp(argv[0], "--motion-interpolation") == 0) {
       motion_arg = argv[1];
-    else
-      more = false;
-    if (more)
-      argc -= 2, argv += 2;
+    } else if (strncmp(argv[0], "--collect-", 10) == 0 && collect_n < 16) {
+      collect_args[collect_n++] = argv[0] + 10;
+      collect_args[collect_n++] = argv[1];
+    } else {
+      break;
+    }
+    argc -= 2, argv += 2;
   }
   ParseConfigFile(config_file);
   if (screen_shape_arg) {
@@ -620,6 +627,13 @@ static const char *ParseCommandLine(int argc, char **argv) {
     if (!ScreenShape_ParseMode(screen_shape_arg, &m))
       Die("--screen-shape takes Fill or Original");
     g_config.screen_shape = (uint8)m;
+  }
+  for (int i = 0; i < collect_n; i += 2) {
+    if (!ConfigSetCollectible(collect_args[i], collect_args[i + 1])) {
+      char msg[128];
+      snprintf(msg, sizeof(msg), "--collect-%s: bad key or value %s", collect_args[i], collect_args[i + 1]);
+      Die(msg);
+    }
   }
   if (motion_arg && !ParseBool(motion_arg, &g_config.motion_interpolation))
     Die("--motion-interpolation takes On or Off");
@@ -671,6 +685,7 @@ static bool StartSnes(const char *rom_path) {
   if (snes && g_rtl_game_info->game_id == kGameID_SMW) {
     g_rtl_want_mine_only = &SmwScreenShape_WantMineOnly;
     MotionPpu_SetOwnerFunc(&SmwMotion_Owners);
+    SmwCollect_Init(g_rtl_game_info->title);
   }
   if (snes == NULL) {
 error_reading:;
