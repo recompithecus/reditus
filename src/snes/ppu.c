@@ -1019,6 +1019,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       } else if (x >= ppu->objSplitX) {
         x -= 512;
       }
+      if (ppu->extended)
+        x += ppu->objOffsetX[index >> 1];
       // if in x-range
       if(x > -spriteSize - extra_left) {
         // break if we found 32 sprites already

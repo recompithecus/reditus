@@ -246,8 +246,10 @@ enum { kStatusBarInset = 16 };
 // tile's 9-bit X and 8-bit Y. A sprite's tiles start at OAM entry 64 + oamindex / 4 and
 // run up to the next sprite's first entry (at most 8).
 static void SetObjHints(Ppu *ppu) {
-  for (int i = 0; i < 128; i++)
+  for (int i = 0; i < 128; i++) {
     ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
+    ppu->objOffsetX[i] = 0;
+  }
   int starts[12], slots[12], n = 0;
   for (int k = 0; k < 12; k++) {
     if (spr_current_status[k] == 0)
@@ -304,6 +306,11 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   for (int i = 0; i < kHudGroup_Count; i++)
     ppu->hudGroups[i] = (PpuHudGroup){ hud[i].x0, hud[i].x1, hud[i].shift };
   ppu->hudGroupCount = kHudGroup_Count;
+  // The item box's item is OAM entry 56 at (120, 15) (UpdateStatusBarCounters_DrawItemBoxItem);
+  // it moves with the item box.
+  const OamEnt *item = get_OamEnt(oam_buf, 0xe0);
+  if (player_current_item_box && item->xpos == 120 && item->ypos == 15)
+    ppu->objOffsetX[56] = hud[kHudGroup_Centre].shift;
 
   const LayerSource *l1 = &g_layer[0];
   if (l1->kind == kLayer_Level) {

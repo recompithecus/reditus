@@ -77,6 +77,6 @@ void ScreenShape_PlanHud(const HudGroupSpec *spec, int n, int left_margin, int r
     else if (spec[i].anchor > 0)
       out[i].shift = kScreenShapeNativeWidth + right_margin - inset - spec[i].x1;
     else
-      out[i].shift = 0;
+      out[i].shift = (right_margin - left_margin) / 2;  // centred in the picture
   }
 }

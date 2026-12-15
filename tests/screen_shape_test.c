@@ -129,7 +129,13 @@ static void TestPlanHud(void) {
   // Level start: all margin on the right; the picture's left edge is the view's.
   ScreenShape_PlanHud(spec, 3, 0, 224, 16, p);
   EXPECT_EQ(p[0].shift, 0);
+  EXPECT_EQ(p[1].shift, 112);  // the item box stays in the middle of the picture
   EXPECT_EQ(p[2].shift, 224);
+  // Level end: mirror image.
+  ScreenShape_PlanHud(spec, 3, 224, 0, 16, p);
+  EXPECT_EQ(p[0].shift, -224);
+  EXPECT_EQ(p[1].shift, -112);
+  EXPECT_EQ(p[2].shift, 0);
 }
 
 static void TestParseMode(void) {

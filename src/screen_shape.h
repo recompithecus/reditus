@@ -47,7 +47,8 @@ int ScreenShape_PlaceMargin(int extra, int cam, int view, int lo, int hi);
 
 // Docked HUD. The status bar is split at named column runs of the native 256 px view;
 // the left group docks to the picture's left edge and the right group to its right edge,
-// both `inset` pixels in; the centre group stays put. Groups keep their pixel size.
+// both `inset` pixels in; the centre group stays centred in the picture. Groups keep their
+// pixel size.
 enum {
   kHudGroup_Left,
   kHudGroup_Centre,
@@ -60,7 +61,7 @@ typedef struct HudGroupPlace {
 } HudGroupPlace;
 typedef struct HudGroupSpec {
   int x0, x1;   // source columns in the native view
-  int anchor;   // -1 left edge, 0 stays, +1 right edge
+  int anchor;   // -1 left edge, 0 picture centre, +1 right edge
 } HudGroupSpec;
 // left_margin / right_margin: picture columns before and after the native view.
 void ScreenShape_PlanHud(const HudGroupSpec *spec, int n, int left_margin, int right_margin, int inset,

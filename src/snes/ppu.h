@@ -163,6 +163,7 @@ struct Ppu {
   // Per OAM entry, where the game drew its sprite relative to the view (kPpuNoObjHint
   // when unknown); picks the right wrap of the 9-bit X and the 8-bit Y.
   int16_t objHintX[128], objHintY[128];
+  int16_t objOffsetX[128];  // moves an OAM entry (the item box item with the docked HUD)
   PpuHudGroup hudGroups[4];
   uint8_t hudGroupCount;
   uint8_t lastMosaicModulo;
