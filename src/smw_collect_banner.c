@@ -84,9 +84,10 @@ void SmwCollect_DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   if ((!g_config.collect_banner && !g_config.collect_marks) || t < 0)
     return;
   CollectMarks m = SmwCollect_MarksFor(t);
-  int slots = g_config.collect_banner ? (m.coins_total < kCollectPips ? m.coins_total : kCollectPips) : 0;
+  // The marks: "[coin]have/total" (coins over all visits), then the perfect star.
+  int count_w = g_config.collect_banner && m.coins_total ? Collect_CountWidth(m.coins_have, m.coins_total) : 0;
   bool star = g_config.collect_marks && m.perfect;
-  int tiles = slots + (star ? (slots ? 2 : 1) : 0);
+  int marks_w = count_w + (star ? (count_w ? 2 : 1) * kCollectGlyph : 0);
   int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
 
   // Lift the block (rows 1-4, from the icon box to the name's end) out of the frame.
@@ -100,18 +101,19 @@ void SmwCollect_DrawBanner(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     memcpy(block[y], c->p + (ptrdiff_t)(sy + y) * c->pitch + (ptrdiff_t)(view_x + bx0) * 4, (size_t)bw * 4);
   EraseBanner(c, ppu, view_x, view_y, end_col, bright);
 
-  BannerPlan bp = Collect_PlanBanner(c->w, bw, tiles * kCollectGlyph);
+  BannerPlan bp = Collect_PlanBanner(c->w, bw, marks_w);
   int dx = bp.block_x < 0 ? 0 : bp.block_x;
   // Above the text row the block is only the icon box; the border's stars there stay put.
   for (int y = 0; y < bh; y++) {
     int w = y < bh - 8 ? 32 : bw;
     memcpy(c->p + (ptrdiff_t)(sy + y) * c->pitch + (ptrdiff_t)dx * 4, block[y], (size_t)w * 4);
   }
-  if (!tiles)
+  if (!marks_w)
     return;
   int my = view_y + bp.marks_row * kCollectGlyph - ppu->vScroll[2] - 1;
-  Collect_DrawPips(c, ppu, bp.marks_x, my, &m, slots, bright);
+  if (count_w)
+    Collect_DrawCount(c, ppu, bp.marks_x, my, m.coins_have, m.coins_total, bright);
   if (star)
-    Collect_DrawGlyph(c, ppu, bp.marks_x + (tiles - 1) * kCollectGlyph, my, kCollectTileStar, g_collect_pal_star,
+    Collect_DrawGlyph(c, ppu, bp.marks_x + marks_w - kCollectGlyph, my, kCollectTileStar, g_collect_pal_star,
                       kGlyph_Normal, bright);
 }

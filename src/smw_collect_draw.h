@@ -32,6 +32,8 @@ extern int g_collect_banner_level;  // the level the overworld banner names, or 
 void Collect_DrawGlyph(Canvas *c, struct Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright);
 void Collect_DimRect(Canvas *c, int x0, int y0, int x1, int y1, int mul);
 void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, int alpha);
+int Collect_CountWidth(int have, int total);
+int Collect_DrawCount(Canvas *c, struct Ppu *ppu, int x, int y, int have, int total, int bright);
 void Collect_DrawPips(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMarks *m, int slots, int bright);
 
 void SmwCollect_DrawChecklist(struct Ppu *ppu, Canvas *c);

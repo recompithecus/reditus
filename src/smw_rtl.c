@@ -101,6 +101,7 @@ void SmwDrawPpuFrame(void) {
   int first = 1 - rows, last = 224 + rows_after;
   int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
 
+  SmwCollect_BeforeDraw(g_ppu);
   ppu_runLine(g_ppu, 0);
   SmwHdmaLine(hdma_chans);
   for (int c = first - 1; c <= last; c++) {

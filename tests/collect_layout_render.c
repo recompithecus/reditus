@@ -4,7 +4,7 @@
 //   <name>-list.ppm: the checklist plan: title and label rows (grey bands), each row's
 //     name (white), coin pips (gold) and marks (blue), the cursor row outlined;
 //   <name>-hud.ppm: the status bar's coin slots where the docked HUD puts them (gold,
-//     left group red outline) and the overworld banner centred on the picture (the
+//     left group red outline; the compact count in the four coin slots) and the overworld banner centred on the picture (the
 //     game's block and the marks; split onto two rows where one does not fit).
 // Item count 57 (RTDL's overworld levels).
 //   cc -I. -o collect_layout_render tests/collect_layout_render.c src/collect_layout.c src/screen_shape.c
@@ -79,28 +79,28 @@ static void RenderList(const ScreenShape *s) {
 }
 
 static void RenderHud(const ScreenShape *s) {
-  // Docked status bar (screen shape's groups) and the coin slots at columns 8-12, row 2.
+  // Docked status bar (screen shape's groups) and the coin slots at columns 8-11, row 2.
   static const HudGroupSpec kGroups[3] = { {16, 112, -1}, {112, 144, 0}, {144, 240, +1} };
   HudGroupPlace hud[3];
   ScreenShape_PlanHud(kGroups, 3, s->extra_x, s->extra_x, 16, hud);
   int vx = s->extra_x;
   Outline(vx + 16 + hud[0].shift, 8, vx + 112 + hud[0].shift, 32, 255, 60, 60);
-  Box(vx + 64 + hud[0].shift, 16, vx + 64 + 5 * 8 + hud[0].shift, 24, 230, 180, 40);
+  Box(vx + 64 + hud[0].shift, 16, vx + 64 + 4 * 8 + hud[0].shift, 24, 230, 180, 40);  // "[coin]3/5"
   // Overworld banner, centred: the game's block (icon box and lives: dark red; name:
-  // white) and the marks (gold pips, red star), for the longest (19-tile) and a 16-tile
-  // name, one under the other.
+  // white) and the compact marks ("[coin]3/5": gold, the star: red), for the longest
+  // (19-tile) and a 16-tile name, one under the other.
   static const int kNames[2] = { 19, 16 };
   for (int n = 0; n < 2; n++) {
     int dy = s->extra_y + n * 48;
-    int block_w = (11 + kNames[n]) * 8 - 24, marks_w = (kCollectPips + 2) * 8;
+    int block_w = (11 + kNames[n]) * 8 - 24, marks_w = 6 * 8;
     BannerPlan b = Collect_PlanBanner(s->picture_width, block_w, marks_w);
     int bx = b.block_x;
     Box(bx, dy + 8, bx + 32, dy + 40, 150, 40, 40);
     Box(bx + 32, dy + 32, bx + 48, dy + 40, 150, 40, 40);
     Box(bx + 64, dy + 32, bx + block_w, dy + 40, 230, 230, 230);
     int my = dy + b.marks_row * 8;
-    Box(b.marks_x, my, b.marks_x + kCollectPips * 8, my + 8, 230, 180, 40);
-    Box(b.marks_x + (kCollectPips + 1) * 8, my, b.marks_x + marks_w, my + 8, 230, 60, 40);
+    Box(b.marks_x, my, b.marks_x + 4 * 8, my + 8, 230, 180, 40);
+    Box(b.marks_x + 5 * 8, my, b.marks_x + marks_w, my + 8, 230, 60, 40);
   }
 }
 

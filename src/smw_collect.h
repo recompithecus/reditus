@@ -39,6 +39,9 @@ void SmwCollect_AfterFrame(bool is_replay);
 // The checklist overlay: true when it owns this frame's input (the game does not run).
 bool SmwCollect_FilterFrame(uint32 inputs);
 
+// Before the PPU draws the frame: leaves the game's dragon coin icons out of the
+// status bar when the HUD count replaces them (put back by SmwCollect_Draw).
+void SmwCollect_BeforeDraw(struct Ppu *ppu);
 // Draws ghosts, the HUD row, the banner coins and the checklist over the finished frame.
 // canvas: the picture's top-left pixel; (view_x, view_y): the native view's corner in it.
 void SmwCollect_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);
@@ -86,7 +89,10 @@ bool SmwCollect_LevelName(int translevel, uint8 out[19]);
 // Marks for one level with the current file and RAM.
 CollectMarks SmwCollect_MarksFor(int translevel);
 
-// The checklist overlay (smw_collect_list.c).
+// The checklist overlay (smw_collect_list.c): its levels in order; returns the count.
 bool SmwCollect_ChecklistOpen(void);
+int SmwCollect_ChecklistItems(int *items);
+// The second-screen tracker (smw_collect_tracker.c, spike).
+void SmwCollect_TrackerTick(void);
 
 #endif  // SMW_SMW_COLLECT_H_

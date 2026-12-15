@@ -186,19 +186,29 @@ static void TestChecklistPaging(void) {
 }
 
 static void TestBannerPlan(void) {
-  // The game's block: icon box (32 px) to the end of a 16-tile name (col 27): 192 px.
-  // Five pips and a star: 56 px. Line = 192 + 8 + 56 = 256.
-  BannerPlan b = Collect_PlanBanner(480, 192, 56);  // 16:9, k = 4
-  EXPECT(!b.split && b.block_x == 112 && b.marks_x == 112 + 200 && b.marks_row == 4);
-  EXPECT(b.block_x + 256 / 2 == 480 / 2);           // centred on the picture
-  // A native 256 picture (Original, 640x480 at k = 2 is 320) cannot hold it with edges: split.
-  b = Collect_PlanBanner(256, 192, 56);
-  EXPECT(b.split && b.block_x == 32 && b.marks_x == 32 + 192 - 56 && b.marks_row == 3);
-  b = Collect_PlanBanner(320, 192, 56);              // 640x480
-  EXPECT(!b.split && b.block_x == 32);
-  // Portrait 1080x1920 (k = 4, 270 px) with the longest name (19 tiles: 216 px): split, all inside.
-  b = Collect_PlanBanner(270, 216, 56);
-  EXPECT(b.split && b.block_x >= 0 && b.block_x + 216 <= 270 && b.marks_x >= 0 && b.marks_x + 56 <= 270);
+  // The game's block: icon box (32 px) to the end of a 16-tile name (column 27): 192 px.
+  // The compact marks "[coin]3/5" (4 tiles) and the star after a blank: 48 px.
+  // Line = 192 + 8 + 48 = 248.
+  BannerPlan b = Collect_PlanBanner(480, 192, 48);  // 1920x1080, k = 4
+  EXPECT(!b.split && b.block_x == 116 && b.marks_x == 116 + 200 && b.marks_row == 4);
+  EXPECT(b.block_x + 248 / 2 == 480 / 2);           // centred on the picture
+  b = Collect_PlanBanner(256, 192, 48);              // a native picture: just fits
+  EXPECT(!b.split && b.block_x == 4 && b.marks_x + 48 == 252);
+  b = Collect_PlanBanner(320, 192, 48);              // 640x480, k = 2
+  EXPECT(!b.split && b.block_x == 36);
+  b = Collect_PlanBanner(270, 192, 48);              // portrait 1080x1920, k = 4
+  EXPECT(!b.split && b.block_x == 11);
+  // The longest name (19 tiles: 216 px): 216 + 8 + 48 = 272 does not fit 256 or 270:
+  // the marks go on the row above, ending where the name ends, all inside the picture.
+  b = Collect_PlanBanner(256, 216, 48);
+  EXPECT(b.split && b.block_x == 20 && b.marks_x == 20 + 216 - 48 && b.marks_row == 3);
+  b = Collect_PlanBanner(270, 216, 48);
+  EXPECT(b.split && b.block_x >= 0 && b.block_x + 216 <= 270 && b.marks_x >= 0 && b.marks_x + 48 <= 270);
+  b = Collect_PlanBanner(320, 216, 48);              // fits at 640x480
+  EXPECT(!b.split);
+  // A two-digit total ("[coin]10/12": 6 tiles) and the star: 72 px.
+  b = Collect_PlanBanner(480, 216, 72);
+  EXPECT(!b.split && b.block_x == (480 - 296) / 2);
   // No marks: the block alone, centred.
   b = Collect_PlanBanner(300, 216, 0);
   EXPECT(!b.split && b.block_x == 42);

@@ -39,23 +39,28 @@ static int SortKey(int t) {
 
 // Levels on the overworld, in the order their exits' events come (the game's progress
 // order); levels with no exit event last.
-static void BuildList(void) {
+int SmwCollect_ChecklistItems(int *items) {
   bool any_map = false;
   for (int t = 0; t < kCollectTranslevels; t++)
     any_map |= g_collect_on_map[t];
-  g_count = 0;
+  int count = 0;
   for (int t = 1; t < kCollectTranslevels; t++) {
     const CollectLevelInfo *info = &g_collect_info[t];
     bool listed = any_map ? g_collect_on_map[t] : (info->has_normal_exit || info->coin_count);
     if (listed)
-      g_items[g_count++] = t;
+      items[count++] = t;
   }
-  for (int i = 1; i < g_count; i++)
-    for (int j = i; j > 0 && SortKey(g_items[j]) < SortKey(g_items[j - 1]); j--) {
-      int k = g_items[j];
-      g_items[j] = g_items[j - 1];
-      g_items[j - 1] = k;
+  for (int i = 1; i < count; i++)
+    for (int j = i; j > 0 && SortKey(items[j]) < SortKey(items[j - 1]); j--) {
+      int k = items[j];
+      items[j] = items[j - 1];
+      items[j - 1] = k;
     }
+  return count;
+}
+
+static void BuildList(void) {
+  g_count = SmwCollect_ChecklistItems(g_items);
 }
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -174,7 +179,7 @@ static void DrawHeader(Canvas *c, Ppu *ppu) {
 void SmwCollect_DrawChecklist(Ppu *ppu, Canvas *c) {
   g_plan = Collect_PlanChecklist(c->w, c->h);
   // A dark veil over the frozen frame; the game's own text behind it must not read.
-  Collect_DimRect(c, 0, 0, c->w, c->h, 28);
+  Collect_DimRect(c, 0, 0, c->w, c->h, 12);
   DrawHeader(c, ppu);
   int first = Collect_ChecklistFirst(&g_plan, g_cursor, g_count);
   for (int i = first; i < g_count && i < first + g_plan.page; i++) {

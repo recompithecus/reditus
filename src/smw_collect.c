@@ -456,6 +456,7 @@ void SmwCollect_AfterFrame(bool is_replay) {
   }
   if (mode == 0x14 && g_collect_room.known)
     DetectTaken();
+  SmwCollect_TrackerTick();
   if (getenv("SMW_COLLECT_LOG") && g_collect_room.known) {
     static int logged = -1;
     int t = g_collect_room.translevel;

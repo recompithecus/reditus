@@ -149,27 +149,91 @@ void Collect_DrawPips(Canvas *c, Ppu *ppu, int x, int y, const CollectMarks *m, 
   }
 }
 
+// The game's fonts have no slash; this one is drawn in the status digits' own style
+// (white body, black outline, BG3 palette 6), the one glyph not taken from the game.
+static const char *const kSlash[8] = {
+  "      11", "     131", "    131 ", "   131  ", "  131   ", " 131    ", "131     ", "11      ",
+};
+
+static int DrawNumber(Canvas *c, Ppu *ppu, int x, int y, int v, int bright) {
+  char s[8];
+  int n = snprintf(s, sizeof(s), "%d", v);
+  for (int i = 0; i < n; i++, x += kCollectGlyph)
+    Collect_DrawGlyph(c, ppu, x, y, s[i] - '0', g_collect_pal_text, kGlyph_Normal, bright);  // status digits 0x00-0x09
+  return x;
+}
+
+int Collect_CountWidth(int have, int total) {
+  char s[24];
+  return (1 + snprintf(s, sizeof(s), "%d/%d", have, total)) * kCollectGlyph;
+}
+
+// The compact count: the coin icon, then "have/total" in the status bar's digits.
+int Collect_DrawCount(Canvas *c, Ppu *ppu, int x, int y, int have, int total, int bright) {
+  int x0 = x;
+  Collect_DrawGlyph(c, ppu, x, y, kCollectTileCoin, g_collect_pal_coin, kGlyph_Normal, bright);
+  x = DrawNumber(c, ppu, x + kCollectGlyph, y, have, bright);
+  for (int r = 0; r < 8; r++)
+    for (int i = 0; i < 8; i++)
+      if (kSlash[r][i] != ' ')
+        Collect_Put(c, x + i, y + r, Collect_ToRgb(g_collect_pal_text[kSlash[r][i] - '0'], bright), 256);
+  x = DrawNumber(c, ppu, x + kCollectGlyph, y, total, bright);
+  return x - x0;
+}
+
 static int LevelForHud(void) {
   if (g_collect_room.known)
     return g_collect_room.translevel;
   return ow_level_number_lo < kCollectTranslevels ? ow_level_number_lo : -1;
 }
 
-// The status bar's dragon coin slots show this level's coins by identity.
-static void DrawHud(Canvas *c, Ppu *ppu, int view_x, int view_y) {
-  if (!g_config.collect_hud || (misc_nmito_use_flag & 0x80))
-    return;
+// The status bar's dragon coin slots (row 2, columns 8-11) show the compact count of
+// this level's coins over all visits. The game's own coin icons there are left out of
+// the render: BeforeDraw blanks their four tilemap words in VRAM for the PPU's lines of
+// this frame and Draw puts them back, so VRAM after the frame is what the game wrote.
+enum { kStatusCoinSlots = 4 };
+static uint16 g_hud_saved[kStatusCoinSlots];
+static bool g_hud_blanked;
+
+static int HudLevel(Ppu *ppu) {
+  if (!g_config.collect_hud || g_collect_live_file < 0 || (misc_nmito_use_flag & 0x80) ||
+      misc_game_mode < 0x12 || misc_game_mode > 0x14 || SmwCollect_ChecklistOpen())
+    return -1;
   int t = LevelForHud();
-  if (t < 0 || !g_collect_info[t].coin_count)
+  return t >= 0 && g_collect_info[t].coin_count ? t : -1;
+}
+
+void SmwCollect_BeforeDraw(Ppu *ppu) {
+  if (!SmwCollect_Active() || HudLevel(ppu) < 0)
+    return;
+  uint16 *w = &ppu->vram[(PPU_bgTilemapAdr(ppu, 2) + kStatusCoinRow * 32 + kStatusCoinCol) & 0x7fff];
+  for (int i = 0; i < kStatusCoinSlots; i++) {
+    g_hud_saved[i] = w[i];
+    w[i] = (w[i] & ~0x3ff) | kCollectTileBlank;
+  }
+  g_hud_blanked = true;
+}
+
+static void RestoreHudTiles(Ppu *ppu) {
+  if (!g_hud_blanked)
+    return;
+  uint16 *w = &ppu->vram[(PPU_bgTilemapAdr(ppu, 2) + kStatusCoinRow * 32 + kStatusCoinCol) & 0x7fff];
+  for (int i = 0; i < kStatusCoinSlots; i++)
+    w[i] = g_hud_saved[i];
+  g_hud_blanked = false;
+}
+
+static void DrawHud(Canvas *c, Ppu *ppu, int view_x, int view_y) {
+  int t = HudLevel(ppu);
+  if (t < 0)
     return;
   CollectMarks m = SmwCollect_MarksFor(t);
-  int slots = m.coins_total < kCollectPips ? m.coins_total : kCollectPips;
   int nx = kStatusCoinCol * kCollectGlyph, ny = kStatusCoinRow * kCollectGlyph;
   int shift = ppu->hudGroupCount ? ppu->hudGroups[0].shift : 0;
   // With margins the status bar sits at the top of the canvas (screen shape moves it up).
   int x = view_x + nx + shift, y = ppu->extended ? ny : view_y + ny;
   int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
-  Collect_DrawPips(c, ppu, x, y, &m, slots, bright);
+  Collect_DrawCount(c, ppu, x, y, m.coins_have, m.coins_total, bright);
 }
 
 // A small star on each overworld level tile with everything done.
@@ -225,6 +289,7 @@ static void ProbeVram(Ppu *ppu) {
 }
 
 void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
+  RestoreHudTiles(ppu);
   if (!SmwCollect_Active())
     return;
   ProbeVram(ppu);
