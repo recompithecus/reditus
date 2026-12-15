@@ -99,8 +99,13 @@ static int LevelTile(int layer, int fx, int fy) {
 
 static int BackgroundTile(int fx, int fy) {
   // Two 16-column screens that repeat every 512 px (the layout the game streams from).
+  // A 32-row background repeats down the 512 px tilemap too. A 27-row one (stride 0x1b0,
+  // the game streams rows 0-26 only) has no rows past its edges: a tall picture repeats its
+  // top row above and its bottom row below, not the other screen's rows.
   int stride = g_lunar_magic ? lm_var18327 : 0x1b0;
-  int col = (fx >> 4) & 31, row = (fy >> 4) & 31;
+  int rows = stride >> 4;
+  int col = (fx >> 4) & 31, row = fy >> 4;
+  row = rows < 32 ? IntMin(IntMax(row, 0), rows - 1) : row & 31;
   int idx = ((col & 16) ? stride : 0) + row * 16 + (col & 15);
   if (idx >= 0x400)
     return kPpuMarginTile_Empty;
