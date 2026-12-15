@@ -72,7 +72,7 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {
 
 bool SmwQol_WantMineOnly(void) {
   bool shape = SmwScreenShape_WantMineOnly();  // latched every frame: always ask it
-  return shape;
+  return shape || (g_qol.save_every_exit && SmwQolSave_WantMineOnly());
 }
 
 void SmwQol_BeforeFrame(void) {
@@ -81,6 +81,8 @@ void SmwQol_BeforeFrame(void) {
     SmwQolContinue_BeforeFrame();
   if (g_qol.skip_intro || g_qol.skip_seen_messages)
     SmwQolMessages_BeforeFrame();
+  if (g_qol.save_every_exit)
+    SmwQolSave_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {
@@ -90,12 +92,14 @@ void SmwQol_AfterFrame(bool is_replay) {
     SmwQolMessages_AfterFrame();
   if (g_qol.play_time)
     SmwQolPlayTime_AfterFrame();
+  SmwQolToast_Tick();
 }
 
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
   Canvas c = { canvas, pitch, cw, ch };
   if (g_qol.play_time)
     SmwQolPlayTime_Draw(ppu, &c, view_x, view_y);
+  SmwQolToast_Draw(ppu, &c);
 }
 
 bool SmwQol_WantFastForward(void) {

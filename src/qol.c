@@ -38,12 +38,14 @@ static bool SetContinue(const char *v) { return SetBool(&g_qol.continue_latest, 
 static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); }
 static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
 static bool SetPlayTime(const char *v) { return SetBool(&g_qol.play_time, v); }
+static bool SetSaveEveryExit(const char *v) { return SetBool(&g_qol.save_every_exit, v); }
 
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
   { "SkipIntro", "skip-intro", true, SetSkipIntro },
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
   { "PlayTime", "play-time", true, SetPlayTime },
+  { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };
@@ -92,6 +94,16 @@ int Qol_TakeFlag(int argc, char **argv, char *msg, size_t msg_size) {
 void Qol_ApplyFlags(void) {
   for (int i = 0; i < g_flag_count; i++)
     g_flags[i].key->set(g_flags[i].value);
+}
+
+QolRect Qol_ToastPlan(int cw, int ch, int chars) {
+  QolRect r = { 0, 0, chars * 8 + 2 * kQolToastPad, 8 + 2 * kQolToastPad };
+  if (r.w > cw) r.w = cw;
+  if (r.h > ch) r.h = ch;
+  r.x = (cw - r.w) / 2;
+  r.y = ch - kQolToastInset - r.h;
+  if (r.y < 0) r.y = 0;
+  return r;
 }
 
 // --- sidecar ---
