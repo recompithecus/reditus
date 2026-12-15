@@ -400,6 +400,26 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
+// SMW_FRAME_RAM_HASH=FILE: one line per game frame, "frame hash replayed", the FNV-1a
+// hash of all 128 KB of RAM after the frame (identity checks between builds that replay
+// the same recorded input). Off unless set.
+static void RtlLogRamHash(bool is_replay) {
+  static FILE *f;
+  static bool inited;
+  if (!inited) {
+    inited = true;
+    const char *path = getenv("SMW_FRAME_RAM_HASH");
+    f = path ? fopen(path, "w") : NULL;
+  }
+  if (!f)
+    return;
+  uint64 h = 0xcbf29ce484222325ull;
+  for (size_t i = 0; i < 0x20000; i++)
+    h = (h ^ g_ram[i]) * 0x100000001b3ull;
+  fprintf(f, "%d %016llx %d\n", snes_frame_counter, (unsigned long long)h, is_replay);
+  fflush(f);
+}
+
 bool RtlRunFrame(uint32 inputs) {
 
   if (g_did_finish_level_hook) {
@@ -464,6 +484,7 @@ bool RtlRunFrame(uint32 inputs) {
   uint64 perf_t0 = SDL_GetPerformanceCounter();
   RtlRunFrameCompare();
   g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
+  RtlLogRamHash(is_replay);
 
   snes_frame_counter++;
 
