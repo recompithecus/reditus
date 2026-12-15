@@ -573,7 +573,10 @@ error_reading:;
   bool running = true;
   g_main_thread_id = SDL_ThreadID();
   FramePacer pacer;
-  FramePacer_Init(&pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() }, 60);
+  // SMW_PACE_FPS=N runs the game at N frames per second (test harness slow motion).
+  int pace_fps = getenv("SMW_PACE_FPS") ? atoi(getenv("SMW_PACE_FPS")) : 60;
+  FramePacer_Init(&pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() },
+                  pace_fps >= 1 && pace_fps <= 240 ? pace_fps : 60);
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
