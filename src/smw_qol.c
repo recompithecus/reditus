@@ -75,6 +75,8 @@ bool SmwQol_WantMineOnly(void) {
 }
 
 void SmwQol_BeforeFrame(void) {
+  if (g_qol.exit_anywhere)
+    SmwQolExit_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {

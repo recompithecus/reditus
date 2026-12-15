@@ -32,4 +32,7 @@ void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
+// Exit any level from pause (smw_qol_exit.c).
+void SmwQolExit_BeforeFrame(void);
+
 #endif  // SMW_SMW_QOL_H_

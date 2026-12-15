@@ -17,7 +17,7 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool exit_anywhere;  // ExitAnywhere: Start+Select leaves any level, not only beaten ones
 } QolConfig;
 
 extern QolConfig g_qol;

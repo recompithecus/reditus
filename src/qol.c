@@ -34,7 +34,10 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetExitAnywhere(const char *v) { return SetBool(&g_qol.exit_anywhere, v); }
+
 static const QolKey kQolKeys[] = {
+  { "ExitAnywhere", "exit-anywhere", true, SetExitAnywhere },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

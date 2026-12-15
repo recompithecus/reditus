@@ -46,6 +46,13 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("ExitAnywhere", "On") && g_qol.exit_anywhere);
+  char msg[128];
+  char *a[] = { "--exit-anywhere", "Off" };
+  CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+  Qol_ApplyFlags();
+  CHECK(!g_qol.exit_anywhere);
 }
 
 int main(void) {
