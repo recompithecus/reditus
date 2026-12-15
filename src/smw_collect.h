@@ -86,6 +86,8 @@ bool SmwCollect_AddrToPos(uint16 addr, int *x, int *y);
 // has none.
 bool SmwCollect_LevelName(int translevel, uint8 out[19]);
 
+// Exits found (the game's counter) and the total, for the checklist and the tracker.
+void SmwCollect_ExitTotals(int *found, int *total);
 // Marks for one level with the current file and RAM.
 CollectMarks SmwCollect_MarksFor(int translevel);
 

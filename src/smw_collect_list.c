@@ -166,14 +166,10 @@ static void DrawRow(Canvas *c, Ppu *ppu, int x, int y, int t, bool cursor) {
 
 static void DrawHeader(Canvas *c, Ppu *ppu) {
   const ChecklistPlan *p = &g_plan;
-  int exits = 0, exits_done = 0, perfect = 0;
-  for (int i = 0; i < g_count; i++) {
-    const CollectLevelInfo *info = &g_collect_info[g_items[i]];
-    CollectMarks m = SmwCollect_MarksFor(g_items[i]);
-    exits += info->has_normal_exit + info->has_secret_exit;
-    exits_done += (info->has_normal_exit && m.normal_done) + (info->has_secret_exit && m.secret_done);
-    perfect += m.perfect;
-  }
+  int exits, exits_done, perfect = 0;
+  SmwCollect_ExitTotals(&exits_done, &exits);
+  for (int i = 0; i < g_count; i++)
+    perfect += SmwCollect_MarksFor(g_items[i]).perfect;
   char line[64];
   snprintf(line, sizeof(line), "EXITS %d OF %d   PERFECT %d OF %d", exits_done, exits, perfect, g_count);
   DrawText(c, ppu, p->x0[0], p->header_y, line, kGlyph_Normal);

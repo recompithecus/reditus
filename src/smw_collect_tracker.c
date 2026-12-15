@@ -13,14 +13,18 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-// Level name bytes (Lunar Magic's name font) as text, for the companion's own font.
+// The level name as the game shows it: the same bytes LmHook_LevelNamesPatch copies to
+// BG3 (tile 0x100 + byte), as text for the companion's own font. The map follows the
+// glyphs of RTDL's name font: A-Z 0x00-0x19, a-z 0x40-0x59, # ( ) ' . 0x5A-0x5E,
+// 1-7 0x64-0x6A and 0 0x6B; any other glyph becomes '?'.
 static char NameChar(uint8 b) {
   if (b < 0x1a) return (char)('A' + b);
+  if (b == 0x1f) return ' ';
   if (b >= 0x40 && b < 0x5a) return (char)('a' + b - 0x40);
-  if (b >= 0x64 && b <= 0x6c) return (char)('1' + b - 0x64);
-  if (b == 0x63) return '0';
-  if (b == 0x5d) return '\'';
-  return ' ';
+  if (b >= 0x5a && b <= 0x5e) return "#()'."[b - 0x5a];
+  if (b >= 0x64 && b <= 0x6a) return (char)('1' + b - 0x64);
+  if (b == 0x6b) return '0';
+  return '?';
 }
 
 static size_t LevelJson(char *p, size_t cap, int t) {
@@ -67,8 +71,11 @@ void SmwCollect_TrackerTick(void) {
       return;
   }
   int items[kCollectTranslevels], count = SmwCollect_ChecklistItems(items);
-  size_t n = (size_t)snprintf(line, sizeof(line), "{\"file\":%d,\"here\":%d,\"levels\":[", g_collect_live_file,
-                              misc_game_mode == 0x0e ? g_collect_banner_level : ow_level_number_lo);
+  int found, total;
+  SmwCollect_ExitTotals(&found, &total);
+  size_t n = (size_t)snprintf(line, sizeof(line), "{\"file\":%d,\"here\":%d,\"exits_found\":%d,\"exits_total\":%d,\"levels\":[",
+                              g_collect_live_file, misc_game_mode == 0x0e ? g_collect_banner_level : ow_level_number_lo,
+                              found, total);
   for (int i = 0; i < count && n + 300 < sizeof(line); i++) {
     if (i)
       line[n++] = ',';
