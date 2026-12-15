@@ -172,6 +172,8 @@ struct Ppu {
   bool lineHasSprites;
   PpuPixelPrioBufs bgBuffers[2];
   PpuPixelPrioBufs objBuffer;
+  // OAM entry (0..127) of each objBuffer pixel this line (motion interpolation).
+  uint8_t objIndex[kPpuXPixels + 2 * kPpuExtraLeftRight];
   uint32_t renderPitch;
   uint8_t *renderBuffer;
   uint8_t brightnessMult[32 + 31];
@@ -266,6 +268,11 @@ uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadInfo *sli);
 void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_flags);
+
+// When set, runs before (after = false) and after (after = true) each drawn line,
+// margin lines included (motion interpolation: motion_ppu.h).
+typedef void PpuLineHook(Ppu *ppu, int line, bool after);
+extern PpuLineHook *g_ppu_line_hook;
 
 int PpuGetCurrentRenderScale(Ppu *ppu, uint32_t render_flags);
 

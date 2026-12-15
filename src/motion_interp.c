@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "frame_pacer.h"
+#include "motion_ppu.h"
 
 enum {
   kPaceWindow = 120,  // presents per check of whether vsync blocks
@@ -11,11 +12,23 @@ enum {
 
 static struct {
   SDL_Renderer *renderer;
-  SDL_Texture *step_tex;       // the last logic step's picture
   int max_w, max_h;
+  size_t pitch;                  // bytes per row of every picture buffer (max_w * 4)
+  // The last logic step's picture.
+  SDL_Texture *step_tex;
   uint8_t *step_buf;
-  size_t step_pitch;
-  bool step_dirty;             // step_buf changed since the last upload
+  bool step_dirty;               // step_buf changed since the last upload
+  // The in-between picture: a base drawn unshifted and one plane per motion group.
+  bool blend;                    // SMW_MOTION_BLEND=0 turns in-between pictures off
+  bool stamp;                    // SMW_MOTION_STAMP=1 draws the refresh number (capture checks)
+  SDL_Texture *base_tex;
+  uint8_t *base_buf;
+  uint8_t *map;                  // group id per canvas pixel (pitch = picture width)
+  SDL_Texture *plane_tex[kMotionMaxGroups];
+  uint32_t *plane_buf[kMotionMaxGroups];
+  int planes_drawn;              // last refresh: planes drawn, -1 = the step picture as is
+  const char *snap_reason;       // why the last refresh drew the step picture
+  // Clock and pacing.
   MotionClock clock;
   double nominal_hz;
   FramePacer pacer;
@@ -35,15 +48,35 @@ static double TicksToMs(uint64_t t) {
   return (double)t * 1000.0 / (double)SDL_GetPerformanceFrequency();
 }
 
+static SDL_Texture *MakeTexture(SDL_BlendMode blend) {
+  SDL_Texture *t = SDL_CreateTexture(g_mi.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                     g_mi.max_w, g_mi.max_h);
+  if (t)
+    SDL_SetTextureBlendMode(t, blend);
+  return t;
+}
+
 bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz, int max_w, int max_h) {
   g_mi.renderer = renderer;
   g_mi.max_w = max_w;
   g_mi.max_h = max_h;
-  g_mi.step_pitch = (size_t)max_w * 4;
-  g_mi.step_buf = calloc(g_mi.step_pitch, max_h);
-  g_mi.step_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, max_w, max_h);
-  if (!g_mi.step_buf || !g_mi.step_tex) {
-    fprintf(stderr, "Motion interpolation: no texture: %s\n", SDL_GetError());
+  g_mi.pitch = (size_t)max_w * 4;
+  const char *blend = getenv("SMW_MOTION_BLEND");
+  g_mi.blend = !blend || strcmp(blend, "0") != 0;
+  g_mi.stamp = getenv("SMW_MOTION_STAMP") != NULL;
+  g_mi.step_buf = calloc(g_mi.pitch, max_h);
+  g_mi.base_buf = calloc(g_mi.pitch, max_h);
+  g_mi.map = calloc((size_t)max_w, max_h);
+  g_mi.step_tex = MakeTexture(SDL_BLENDMODE_NONE);
+  g_mi.base_tex = MakeTexture(SDL_BLENDMODE_NONE);
+  bool ok = g_mi.step_buf && g_mi.base_buf && g_mi.map && g_mi.step_tex && g_mi.base_tex;
+  for (int i = 1; i < kMotionMaxGroups && ok; i++) {
+    g_mi.plane_buf[i] = calloc(g_mi.pitch, max_h);
+    g_mi.plane_tex[i] = MakeTexture(SDL_BLENDMODE_BLEND);
+    ok = g_mi.plane_buf[i] && g_mi.plane_tex[i];
+  }
+  if (!ok) {
+    fprintf(stderr, "Motion interpolation: no textures: %s\n", SDL_GetError());
     return false;
   }
   g_mi.nominal_hz = refresh_hz;
@@ -66,11 +99,13 @@ MotionTick MotionInterp_BeginRefresh(void) {
 }
 
 uint8_t *MotionInterp_StepBuffer(size_t *pitch) {
-  *pitch = g_mi.step_pitch;
+  *pitch = g_mi.pitch;
+  MotionPpu_BeginStep();
   return g_mi.step_buf;
 }
 
 void MotionInterp_StepRendered(const MotionPicture *pic) {
+  MotionPpu_EndStep(pic->width, pic->height);
   g_mi.step_dirty = true;
 }
 
@@ -98,16 +133,107 @@ static void CheckPacing(uint64_t now) {
   g_mi.paced = true;
 }
 
-void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render) {
-  uint64_t t0 = SDL_GetPerformanceCounter();
+static void DrawStep(const MotionPicture *pic) {
   SDL_Rect src = { 0, 0, pic->width, pic->height };
   if (g_mi.step_dirty) {
-    SDL_UpdateTexture(g_mi.step_tex, &src, g_mi.step_buf, (int)g_mi.step_pitch);
+    SDL_UpdateTexture(g_mi.step_tex, &src, g_mi.step_buf, (int)g_mi.pitch);
     g_mi.step_dirty = false;
   }
+  SDL_RenderCopy(g_mi.renderer, g_mi.step_tex, &src, &pic->dst);
+}
+
+// Copies each group's pixels into its plane (opaque) inside the group's box; the rest of
+// the box is transparent.
+static void BuildPlanes(const MotionPicture *pic, const MotionGroup *groups, int n) {
+  int w = pic->width;
+  int y0 = pic->height, y1 = 0;
+  for (int g = 1; g < n; g++) {
+    const MotionGroup *gr = &groups[g];
+    for (int y = gr->y0; y < gr->y1; y++)
+      memset(g_mi.plane_buf[g] + (size_t)y * g_mi.max_w + gr->x0, 0, (size_t)(gr->x1 - gr->x0) * 4);
+    if (gr->y0 < y0) y0 = gr->y0;
+    if (gr->y1 > y1) y1 = gr->y1;
+  }
+  for (int y = y0; y < y1; y++) {
+    const uint8_t *m = g_mi.map + (size_t)y * w;
+    const uint32_t *src = (const uint32_t *)(g_mi.base_buf + (size_t)y * g_mi.pitch);
+    for (int x = 0; x < w; x++) {
+      if (m[x])
+        g_mi.plane_buf[m[x]][(size_t)y * g_mi.max_w + x] = src[x] | 0xff000000;
+    }
+  }
+}
+
+// The in-between picture: the base unshifted (it fills the sub-pixel gaps), then each
+// group's plane at its screen shift, lowest priority first.
+static void DrawLayered(const MotionPicture *pic, const MotionGroup *groups, int n) {
+  SDL_Rect src = { 0, 0, pic->width, pic->height };
+  SDL_UpdateTexture(g_mi.base_tex, &src, g_mi.base_buf, (int)g_mi.pitch);
+  BuildPlanes(pic, groups, n);
+  SDL_RenderSetClipRect(g_mi.renderer, &pic->dst);
+  SDL_RenderCopy(g_mi.renderer, g_mi.base_tex, &src, &pic->dst);
+  int order[kMotionMaxGroups], count = 0;
+  for (int g = 1; g < n; g++) {
+    int i = count++;
+    while (i > 0 && groups[order[i - 1]].prio > groups[g].prio) {
+      order[i] = order[i - 1];
+      i--;
+    }
+    order[i] = g;
+  }
+  int k = pic->scale;
+  for (int i = 0; i < count; i++) {
+    int g = order[i];
+    const MotionGroup *gr = &groups[g];
+    SDL_Rect box = { gr->x0, gr->y0, gr->x1 - gr->x0, gr->y1 - gr->y0 };
+    SDL_UpdateTexture(g_mi.plane_tex[g], &box,
+                      g_mi.plane_buf[g] + (size_t)box.y * g_mi.max_w + box.x, (int)g_mi.pitch);
+    SDL_Rect dst = { pic->dst.x + box.x * k + gr->sx, pic->dst.y + box.y * k + gr->sy, box.w * k, box.h * k };
+    SDL_RenderCopy(g_mi.renderer, g_mi.plane_tex[g], &box, &dst);
+  }
+  SDL_RenderSetClipRect(g_mi.renderer, NULL);
+  g_mi.planes_drawn = count;
+}
+
+// Draws the picture at alpha between the last two steps; false when it must snap.
+static bool DrawInBetween(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render) {
+  g_mi.snap_reason = !g_mi.blend ? "blend-off" : tick.snap ? "clock" :
+      pic->width > g_mi.max_w || pic->height > g_mi.max_h ? "too-big" : NULL;
+  if (g_mi.snap_reason)
+    return false;
+  memset(g_mi.map, 0, (size_t)pic->width * pic->height);
+  if (!MotionPpu_BeginInBetween(tick.alpha, pic->scale, g_mi.map, pic->canvas)) {
+    g_mi.snap_reason = MotionPpu_SnapReason();
+    return false;
+  }
+  render(g_mi.base_buf, g_mi.pitch);
+  const MotionGroup *groups;
+  int n = MotionPpu_EndInBetween(&groups);
+  DrawLayered(pic, groups, n);
+  return true;
+}
+
+// The refresh number as 16 squares (bit 0 at the left, white = 1) along the top-left
+// edge of the picture, so a capture can be matched to the frame log.
+static void DrawStamp(const MotionPicture *pic) {
+  uint32_t n = (uint32_t)g_mi.clock.refreshes;
+  for (int b = 0; b < 16; b++) {
+    uint8_t v = (n >> b) & 1 ? 255 : 0;
+    SDL_SetRenderDrawColor(g_mi.renderer, v, v, v, 255);
+    SDL_Rect r = { pic->dst.x + b * 16, pic->dst.y, 16, 16 };
+    SDL_RenderFillRect(g_mi.renderer, &r);
+  }
+}
+
+void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRenderFunc *render) {
+  uint64_t t0 = SDL_GetPerformanceCounter();
   SDL_SetRenderDrawColor(g_mi.renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_mi.renderer);
-  SDL_RenderCopy(g_mi.renderer, g_mi.step_tex, &src, &pic->dst);
+  g_mi.planes_drawn = -1;
+  if (!DrawInBetween(pic, tick, render))
+    DrawStep(pic);
+  if (g_mi.stamp)
+    DrawStamp(pic);
   uint64_t t1 = SDL_GetPerformanceCounter();
   SDL_RenderPresent(g_mi.renderer);
   if (g_mi.paced)
@@ -122,6 +248,8 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
     .snaps = g_mi.snaps,
     .paced = g_mi.paced,
     .refresh_hz = MotionClock_RefreshHz(&g_mi.clock),
+    .planes = g_mi.planes_drawn,
+    .snap_reason = g_mi.planes_drawn < 0 ? g_mi.snap_reason : NULL,
   };
 }
 
