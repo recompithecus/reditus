@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "frame_pacer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -23,6 +24,9 @@
 #include "config.h"
 #include "util.h"
 #include "smw_spc_player.h"
+#include "screen_shape.h"
+#include "smw_screen_shape.h"
+#include "smw_collect.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -64,6 +68,16 @@ struct SpcPlayer *g_spc_player;
 static uint8_t g_pixels[256 * 4 * 240];
 static uint8_t g_my_pixels[256 * 4 * 240];
 
+// Screen shape: the canvas the game draws into this frame (sized from the window, grown
+// on demand), and where it goes in the window.
+static uint8_t *g_canvas;
+static size_t g_canvas_size;
+static ScreenShape g_shape = {
+  .scale = 1, .canvas_width = 256, .canvas_height = 224,
+  .picture_width = 256, .picture_height = 224, .dst_w = 256, .dst_h = 224,
+};
+SDL_Rect g_present_rect = { 0, 0, 256, 224 };
+
 int g_got_mismatch_count;
 
 enum {
@@ -77,6 +91,7 @@ enum {
 static const char kWindowTitle[] = "SMW";
 static uint32 g_win_flags = SDL_WINDOW_RESIZABLE;
 static SDL_Window *g_window;
+static SDL_Renderer *g_renderer;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
 static uint8 g_current_window_scale;
@@ -176,15 +191,120 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
   return SDL_HITTEST_NORMAL;
 }
 
-void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+// Solves the screen shape from the drawable size. A minimised window keeps the last one.
+static void UpdateScreenShape(void) {
+  int w = 0, h = 0;
+  if (g_config.output_method == kOutputMethod_OpenGL)
+    SDL_GL_GetDrawableSize(g_window, &w, &h);
+  else if (SDL_GetRendererOutputSize(g_renderer, &w, &h) != 0)
+    w = h = 0;
+  if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED)
+    w = h = 0;
+  bool smw = g_rtl_game_info->game_id == kGameID_SMW;
+  ScreenShape_Solve(w, h, smw ? kSmwScreenShapeNoCap : 0, smw ? kSmwScreenShapeNoCap : 0,
+                    (ScreenShapeMode)g_config.screen_shape, &g_shape);
+  g_snes_width = g_shape.picture_width;
+  g_snes_height = g_shape.picture_height;
+  g_present_rect = (SDL_Rect){ g_shape.dst_x, g_shape.dst_y, g_shape.dst_w, g_shape.dst_h };
+}
+
+static Ppu *ppu_for_dump(void) {
+  return g_other_image ? g_my_ppu : g_snes->ppu;
+}
+
+static void DrawPpuFrameToCanvas(size_t cpitch, int ch) {
+  memset(g_canvas, 0, cpitch * ch);
+  Ppu *ppu = g_other_image ? g_my_ppu : g_snes->ppu;
+  ppu->extended = false;
+  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = 0;
+  ppu->marginRows = 0;
+  ppu->renderPitch = (uint32)cpitch;
+  ppu->renderBuffer = g_canvas + g_shape.extra_y * cpitch + g_shape.extra_x * 4;
+  g_screen_extra_x = g_shape.extra_x;
+  g_screen_extra_y = g_shape.extra_y;
   g_rtl_game_info->draw_ppu_frame();
-  
-  uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  for (size_t y = 0, y_end = g_snes_height; y < y_end; y++)
-    memcpy((uint8 *)pixel_buffer + y * pitch, ppu_pixels + y * 256 * 4, 256 * 4);
+}
+
+// The canvas as ghost-FRAME-TAG.ppm in SMW_PROBE_GHOST_DUMP's folder.
+static void WriteCanvasPpm(const char *tag, int cw, int ch) {
+  char path[512];
+  snprintf(path, sizeof(path), "%s/ghost-%d-%s.ppm", getenv("SMW_PROBE_GHOST_DUMP"), g_ghost_dump_frame, tag);
+  FILE *f = fopen(path, "wb");
+  if (!f)
+    return;
+  fprintf(f, "P6\n%d %d\n255\n", cw, ch);
+  for (int i = 0; i < cw * ch; i++) {
+    const uint8 *p = g_canvas + i * 4;  // BGRX
+    uint8 rgb[3] = { p[2], p[1], p[0] };
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
+void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  // The game draws into a picture-sized canvas. A native frame lands in its middle and
+  // the rest stays black; an extended frame (SMW levels) fills the margins.
+  int cw = g_shape.picture_width, ch = g_shape.picture_height;
+  size_t cpitch = (size_t)cw * 4;
+  if (cpitch * ch > g_canvas_size) {
+    free(g_canvas);
+    g_canvas_size = cpitch * ch;
+    g_canvas = malloc(g_canvas_size);
+    if (!g_canvas)
+      Die("out of memory for the canvas");
+  }
+  // Test aid (SMW_PROBE_GHOST_DUMP): the game side may ask for this frame drawn both ways.
+  // A draw changes PPU, DMA, IRQ and RAM state (the status bar IRQ), so each draw starts
+  // from the state saved before the first.
+  static struct { Ppu ppu; Dma dma; bool irq_on; uint16 irq_line; uint8 ram[0x20000]; } *saved;
+  bool dump = getenv("SMW_PROBE_GHOST_DUMP") != NULL;
+  if (dump) {
+    if (!saved && !(saved = malloc(sizeof(*saved))))
+      Die("out of memory");
+    saved->ppu = *ppu_for_dump(); saved->dma = *g_dma;
+    saved->irq_on = g_snes->vIrqEnabled; saved->irq_line = g_snes->vTimer;
+    memcpy(saved->ram, g_ram, sizeof(saved->ram));
+  }
+  DrawPpuFrameToCanvas(cpitch, ch);
+  if (dump && g_ghost_dump_frame >= 0) {
+    WriteCanvasPpm("after", cw, ch);
+    for (int pass = 0; pass < 2; pass++) {
+      *ppu_for_dump() = saved->ppu; *g_dma = saved->dma;
+      g_snes->vIrqEnabled = saved->irq_on; g_snes->vTimer = saved->irq_line;
+      memcpy(g_ram, saved->ram, sizeof(saved->ram));
+      g_ghost_old_decode = pass == 0;
+      DrawPpuFrameToCanvas(cpitch, ch);
+      if (pass == 0)
+        WriteCanvasPpm("before", cw, ch);
+    }
+    g_ghost_old_decode = false;
+    g_ghost_dump_frame = -1;
+  }
+
+  for (int y = 0; y < ch; y++)
+    memcpy((uint8 *)pixel_buffer + y * pitch, g_canvas + y * cpitch, cpitch);
+}
+
+// SMW_FRAME_LOG=FILE: one line per frame with the time each step took, for pacing work.
+// Columns: frame, ms since start, frame interval, game update, PPU render + copy, present,
+// sleep (all ms).
+extern uint64 g_perf_game_ticks;
+static SDL_threadID g_main_thread_id;
+static uint64 PacerNow(void *ctx) { return SDL_GetPerformanceCounter(); }
+static void PacerSleepMs(void *ctx, uint32_t ms) { SDL_Delay(ms); }
+static void PacerYield(void *ctx) { SDL_Delay(0); }
+
+static FILE *g_frame_log;
+static uint64 g_frame_log_t0, g_frame_log_prev;
+static double g_frame_log_render_ms, g_frame_log_present_ms;
+
+static double FrameLogMs(uint64 a, uint64 b) {
+  return (double)(b - a) * 1000.0 / (double)SDL_GetPerformanceFrequency();
 }
 
 static void DrawPpuFrameWithPerf(void) {
+  uint64 frame_log_t = SDL_GetPerformanceCounter();
+  UpdateScreenShape();
   int render_scale = PpuGetCurrentRenderScale(g_ppu, g_ppu_render_flags);
   uint8 *pixel_buffer = 0;
   int pitch = 0;
@@ -212,7 +332,10 @@ static void DrawPpuFrameWithPerf(void) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
+  uint64 frame_log_present = SDL_GetPerformanceCounter();
   g_renderer_funcs.EndDraw();
+  g_frame_log_render_ms = FrameLogMs(frame_log_t, frame_log_present);
+  g_frame_log_present_ms = FrameLogMs(frame_log_present, SDL_GetPerformanceCounter());
 }
 
 static SDL_mutex *g_audio_mutex;
@@ -221,8 +344,16 @@ static int g_frames_per_block;
 static uint8 g_audio_channels;
 static SDL_AudioDeviceID g_audio_device;
 
+// Ticks the main thread waited for the audio thread's lock this frame (frame log).
+static uint64 g_apu_lock_wait_ticks;
+
 void RtlApuLock(void) {
+  if (SDL_TryLockMutex(g_audio_mutex) == 0)
+    return;
+  uint64 t = SDL_GetPerformanceCounter();
   SDL_LockMutex(g_audio_mutex);
+  if (SDL_ThreadID() == g_main_thread_id)
+    g_apu_lock_wait_ticks += SDL_GetPerformanceCounter() - t;
 }
 
 void RtlApuUnlock(void) {
@@ -253,7 +384,6 @@ static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
 
 
 // State for sdl renderer
-static SDL_Renderer *g_renderer;
 static SDL_Texture *g_texture;
 static SDL_Rect g_sdl_renderer_rect;
 
@@ -277,18 +407,12 @@ static bool SdlRenderer_Init(SDL_Window *window) {
     printf("\n");
   }
   g_renderer = renderer;
-  if (!g_config.ignore_aspect_ratio)
-    SDL_RenderSetLogicalSize(renderer, g_snes_width, g_snes_height);
+  // No logical size: the screen shape places the picture at integer scale itself.
   if (g_config.linear_filtering)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
 
-  int tex_mult = 1;
-  g_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                g_snes_width * tex_mult, g_snes_height * tex_mult);
-  if (g_texture == NULL) {
-    printf("Failed to create texture: %s\n", SDL_GetError());
-    return false;
-  }
+  // The streaming texture is created at the first frame's size and grows with the window
+  // (SdlRenderer_BeginDraw).
   return true;
 }
 
@@ -297,7 +421,19 @@ static void SdlRenderer_Destroy(void) {
   SDL_DestroyRenderer(g_renderer);
 }
 
+static int g_texture_w, g_texture_h;
+
 static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pitch) {
+  if (width > g_texture_w || height > g_texture_h) {
+    if (g_texture)
+      SDL_DestroyTexture(g_texture);
+    g_texture_w = IntMax(width, g_texture_w);
+    g_texture_h = IntMax(height, g_texture_h);
+    g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                  g_texture_w, g_texture_h);
+    if (g_texture == NULL)
+      Die("Failed to create texture");
+  }
   g_sdl_renderer_rect.w = width;
   g_sdl_renderer_rect.h = height;
   if (SDL_LockTexture(g_texture, &g_sdl_renderer_rect, (void **)pixels, pitch) != 0) {
@@ -312,8 +448,9 @@ static void SdlRenderer_EndDraw(void) {
   //  uint64 after = SDL_GetPerformanceCounter();
   //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
   //  printf("%f ms\n", v * 1000);
+  SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_renderer);
-  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, &g_present_rect);
   SDL_RenderPresent(g_renderer); // vsyncs to 60 FPS?
 }
 
@@ -350,7 +487,36 @@ int main(int argc, char** argv) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
   }
+  // One-launch overrides of the ini: --screen-shape fill|original, and
+  // --collect-<key> VALUE for each [Collectibles] key (--collect-coins ghost).
+  const char *screen_shape_arg = NULL;
+  char *collect_args[16];
+  int collect_n = 0;
+  while (argc >= 2) {
+    if (strcmp(argv[0], "--screen-shape") == 0) {
+      screen_shape_arg = argv[1];
+    } else if (strncmp(argv[0], "--collect-", 10) == 0 && collect_n < 16) {
+      collect_args[collect_n++] = argv[0] + 10;
+      collect_args[collect_n++] = argv[1];
+    } else {
+      break;
+    }
+    argc -= 2, argv += 2;
+  }
   ParseConfigFile(config_file);
+  if (screen_shape_arg) {
+    ScreenShapeMode m;
+    if (!ScreenShape_ParseMode(screen_shape_arg, &m))
+      Die("--screen-shape takes Fill or Original");
+    g_config.screen_shape = (uint8)m;
+  }
+  for (int i = 0; i < collect_n; i += 2) {
+    if (!ConfigSetCollectible(collect_args[i], collect_args[i + 1])) {
+      char msg[128];
+      snprintf(msg, sizeof(msg), "--collect-%s: bad key or value %s", collect_args[i], collect_args[i + 1]);
+      Die(msg);
+    }
+  }
 
   LoadAssets();
 
@@ -410,6 +576,10 @@ int main(int argc, char** argv) {
   }
 
   Snes *snes = SnesInit(kRom, kRom_SIZE);
+  if (snes && g_rtl_game_info->game_id == kGameID_SMW) {
+    g_rtl_want_mine_only = &SmwScreenShape_WantMineOnly;
+    SmwCollect_Init(g_rtl_game_info->title);
+  }
   if (snes == NULL) {
 error_reading:;
 #ifdef __SWITCH__
@@ -477,9 +647,17 @@ error_reading:;
   if (g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
+  if (getenv("SMW_FRAME_LOG")) {
+    g_frame_log = fopen(getenv("SMW_FRAME_LOG"), "w");
+    g_frame_log_t0 = g_frame_log_prev = SDL_GetPerformanceCounter();
+  }
   bool running = true;
-  uint32 lastTick = SDL_GetTicks();
-  uint32 curTick = 0;
+  g_main_thread_id = SDL_ThreadID();
+  FramePacer pacer;
+  // SMW_PACE_FPS=N runs the game at N frames per second (test harness slow motion).
+  int pace_fps = getenv("SMW_PACE_FPS") ? atoi(getenv("SMW_PACE_FPS")) : 60;
+  FramePacer_Init(&pacer, (FramePacerClock){ PacerNow, PacerSleepMs, PacerYield, NULL, SDL_GetPerformanceFrequency() },
+                  pace_fps >= 1 && pace_fps <= 240 ? pace_fps : 60);
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
@@ -547,6 +725,7 @@ error_reading:;
 
     if (g_paused) {
       SDL_Delay(16);
+      FramePacer_Reset(&pacer);
       continue;
     }
 
@@ -556,7 +735,12 @@ error_reading:;
     if (g_input_state & 0xf0000)
       g_gamepad[1].axis_buttons = 0;
     uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+    uint64 frame_log_start = SDL_GetPerformanceCounter();
+    g_frame_log_render_ms = g_frame_log_present_ms = 0;
+    g_apu_lock_wait_ticks = 0;
     uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
+    double frame_log_update_ms = FrameLogMs(frame_log_start, SDL_GetPerformanceCounter());
+    double frame_log_sleep_ms = 0;
 
     frameCtr++;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
@@ -577,23 +761,20 @@ error_reading:;
     }
 
     // if vsync isn't working, delay manually
-    curTick = SDL_GetTicks();
-
-    if (!g_snes->disableRender && !g_config.disable_frame_delay) {
-      static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
-      lastTick += delays[frameCtr % 3];
-
-      if (lastTick > curTick) {
-        uint32 delta = lastTick - curTick;
-        if (delta > 500) {
-          lastTick = curTick - 500;
-          delta = 500;
-        }
-        //        printf("Sleeping %d\n", delta);
-        SDL_Delay(delta);
-      } else if (curTick - lastTick > 500) {
-        lastTick = curTick;
-      }
+    // 60 fps on the high-resolution counter (upstream slept 17, 17, 16 whole ms on
+    // SDL_GetTicks, which gave +-1 ms of frame-to-frame jitter).
+    if (!g_snes->disableRender && !g_config.disable_frame_delay)
+      frame_log_sleep_ms = FrameLogMs(0, FramePacer_Wait(&pacer));
+    else
+      FramePacer_Reset(&pacer);
+    if (g_frame_log) {
+      uint64 now = SDL_GetPerformanceCounter();
+      // Extra columns: game part of the update, main-thread wait for the audio lock (ms),
+      // and the game mode byte (SMW: $0100).
+      fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x\n", frameCtr, FrameLogMs(g_frame_log_t0, frame_log_start),
+              FrameLogMs(g_frame_log_prev, now), frame_log_update_ms, g_frame_log_render_ms, g_frame_log_present_ms,
+              frame_log_sleep_ms, FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100]);
+      g_frame_log_prev = now;
     }
   }
 

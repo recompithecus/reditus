@@ -3,7 +3,12 @@
 #include "smw_spc_player.h"
 #include "util.h"
 #include "config.h"
+#include "smw_collect.h"
 #include "snes/snes.h"
+#include <SDL.h>
+
+// Ticks the last RtlRunFrame spent in the game itself (the rest is input and APU queue).
+uint64 g_perf_game_ticks;
 
 struct StateRecorder;
 
@@ -138,6 +143,11 @@ void StateRecorder_RecordPatchByte(StateRecorder *sr, const uint8 *value, int nu
   //    while (lb < sr->log.size)
   //      printf("%.2x ", sr->log.data[lb++]);
   //    printf("\n");
+}
+
+// Writes made by the frontend between frames go into the replay log as patch bytes.
+void RtlRecordPatchByte(const uint8 *value, int num) {
+  StateRecorder_RecordPatchByte(&state_recorder, value, num);
 }
 
 void ReadFromFile(FILE *f, void *data, size_t n) {
@@ -396,6 +406,26 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
+// SMW_FRAME_RAM_HASH=FILE: one line per game frame, "frame hash replayed", the FNV-1a
+// hash of all 128 KB of RAM after the frame (identity checks between builds that replay
+// the same recorded input). Off unless set.
+static void RtlLogRamHash(bool is_replay) {
+  static FILE *f;
+  static bool inited;
+  if (!inited) {
+    inited = true;
+    const char *path = getenv("SMW_FRAME_RAM_HASH");
+    f = path ? fopen(path, "w") : NULL;
+  }
+  if (!f)
+    return;
+  uint64 h = 0xcbf29ce484222325ull;
+  for (size_t i = 0; i < 0x20000; i++)
+    h = (h ^ g_ram[i]) * 0x100000001b3ull;
+  fprintf(f, "%d %016llx %d\n", snes_frame_counter, (unsigned long long)h, is_replay);
+  fflush(f);
+}
+
 bool RtlRunFrame(uint32 inputs) {
 
   if (g_did_finish_level_hook) {
@@ -416,6 +446,10 @@ bool RtlRunFrame(uint32 inputs) {
   if ((inputs & 0xc0000) == 0xc0000) inputs ^= 0xc0000;
 
   bool is_replay = state_recorder.replay_mode;
+
+  // The collectibles checklist is open: it takes the input and the game waits.
+  if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
+    return false;
 
   // Either copy state or apply state
   if (is_replay) {
@@ -442,12 +476,28 @@ bool RtlRunFrame(uint32 inputs) {
         g_ram[kSmwRam_my_flags] = new_my_flags;
         StateRecorder_RecordPatchByte(&state_recorder, &g_ram[kSmwRam_my_flags], 1);
       }
+      SmwCollect_BeforeFrame();
     }
   }
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 
+  // Test aid, off unless set: SMW_TEST_GOAL_AT=N ends the level at frame N as the goal
+  // sphere does (the end-of-level iris without walking to a goal).
+  static int goal_at = -2;
+  if (goal_at == -2)
+    goal_at = getenv("SMW_TEST_GOAL_AT") ? atoi(getenv("SMW_TEST_GOAL_AT")) : -1;
+  if (game_id == kGameID_SMW && snes_frame_counter == goal_at) {
+    g_ram[0x1493] = 0xff;  // timer_end_level
+    g_ram[0x0dda] = 0xff;  // misc_music_register_backup
+  }
+
+  uint64 perf_t0 = SDL_GetPerformanceCounter();
   RtlRunFrameCompare();
+  g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
+  RtlLogRamHash(is_replay);
+  if (game_id == kGameID_SMW)
+    SmwCollect_AfterFrame(is_replay);
 
   snes_frame_counter++;
 
@@ -782,10 +832,21 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels) {
   RtlApuUnlock();
 }
 
+// Test cheats (CheatLife / CheatJump keys), applied to RAM between frames so the ROM
+// cross-check sees them too. SMW: 'w' gives star power, fire Mario (unless caped) and
+// puts a mushroom in an empty item box; 'q' a jump in mid-air.
+// Off unless SMW_TEST_CHEATS is set, so a stray key never changes a player's game.
 void RtlCheat(char c) {
+  if (game_id != kGameID_SMW || !getenv("SMW_TEST_CHEATS"))
+    return;
   if (c == 'w') {
+    g_ram[0x1490] = 0xff;  // star power timer
+    if (g_ram[0x19] != 2)
+      g_ram[0x19] = 3;     // and fire Mario (big: spin jumps break turn blocks; fireballs)
+    if (g_ram[0x0dc2] == 0)
+      g_ram[0x0dc2] = 1;   // a mushroom in the item box
   } else if (c == 'q') {
-  } else if (c == 'q') {
+    g_ram[0x7d] = 0xb0;    // player Y speed: upward
   }
 }
 
