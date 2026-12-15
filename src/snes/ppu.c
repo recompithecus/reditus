@@ -20,31 +20,79 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line);
 static uint16_t ppu_getVramRemap(Ppu* ppu);
 
 
+// The fields a PPU keeps across ppu_copy and ppu_reset: its output and its line buffers.
+typedef struct PpuOwned {
+  uint32_t renderPitch;
+  uint8_t *renderBuffer;
+  PpuPixelPrioBufs bgBuffers[2], objBuffer;
+  int32_t bufOffset;
+} PpuOwned;
+
+static PpuOwned PpuTakeOwned(Ppu *ppu) {
+  PpuOwned o = { ppu->renderPitch, ppu->renderBuffer, { ppu->bgBuffers[0], ppu->bgBuffers[1] }, ppu->objBuffer, ppu->bufOffset };
+  return o;
+}
+
+static void PpuPutOwned(Ppu *ppu, const PpuOwned *o) {
+  ppu->renderPitch = o->renderPitch;
+  ppu->renderBuffer = o->renderBuffer;
+  ppu->bgBuffers[0] = o->bgBuffers[0];
+  ppu->bgBuffers[1] = o->bgBuffers[1];
+  ppu->objBuffer = o->objBuffer;
+  ppu->bufOffset = o->bufOffset;
+}
+
+void PpuEnsureMargin(Ppu *ppu, int margin) {
+  if (margin <= ppu->bufOffset && ppu->objBuffer.data)
+    return;
+  int32_t offset = (margin + 63) & ~63;
+  uint32_t size = kPpuXPixels + 2 * offset;
+  PpuPixelPrioBufs *bufs[3] = { &ppu->bgBuffers[0], &ppu->bgBuffers[1], &ppu->objBuffer };
+  for (int i = 0; i < 3; i++) {
+    free(bufs[i]->data);
+    bufs[i]->data = calloc(size, sizeof(PpuZbufType));
+    bufs[i]->size = size;
+  }
+  ppu->bufOffset = offset;
+}
+
 Ppu* ppu_init(void) {
-  Ppu* ppu = malloc(sizeof(Ppu));
+  Ppu* ppu = calloc(1, sizeof(Ppu));
+  PpuEnsureMargin(ppu, 64);
   return ppu;
 }
 
 void ppu_free(Ppu* ppu) {
+  free(ppu->bgBuffers[0].data);
+  free(ppu->bgBuffers[1].data);
+  free(ppu->objBuffer.data);
   free(ppu);
 }
 
 void ppu_copy(Ppu *ppu, Ppu *ppu_src) {
-  size_t pitch = ppu->renderPitch;
-  uint8_t *renderBuffer = ppu->renderBuffer;
+  PpuOwned owned = PpuTakeOwned(ppu);
   memcpy(ppu, ppu_src, sizeof(*ppu));
-  ppu->renderBuffer = renderBuffer;
-  ppu->renderPitch = (uint32_t)pitch;
+  PpuPutOwned(ppu, &owned);
+  // The extended-frame setup belongs to the frame that set it and to the source's own
+  // buffers; a copy starts native until its next SmwDrawPpuFrame sets it again. (The
+  // emulated side renders lines itself and must not see a margin it has no room for.)
+  ppu->extended = false;
+  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = 0;
+  ppu->marginRows = 0;
+  ppu->marginTile = NULL;
+  ppu->bg3LineOffset = 0;
+  ppu->bg3ClipToView = false;
+  ppu->hudGroupCount = 0;
+  ppu->objViewOnly = false;
+  ppu->layerAllMargin = 0;
+  for (int i = 0; i < 3; i++)
+    ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
 }
 
 void ppu_reset(Ppu* ppu) {
-  {
-    size_t pitch = ppu->renderPitch;
-    uint8_t *renderBuffer = ppu->renderBuffer;
-    memset(ppu, 0, sizeof(*ppu));
-    ppu->renderBuffer = renderBuffer;
-    ppu->renderPitch = (uint32_t)pitch;
-  }
+  PpuOwned owned = PpuTakeOwned(ppu);
+  memset(ppu, 0, sizeof(*ppu));
+  PpuPutOwned(ppu, &owned);
   ppu->vramIncrement = 1;
 }
 
@@ -79,7 +127,7 @@ void ppu_handleVblank(Ppu* ppu) {
 }
 
 static inline void ClearBackdrop(PpuPixelPrioBufs *buf) {
-  for (size_t i = 0; i != arraysize(buf->data); i += 4)
+  for (size_t i = 0; i + 4 <= buf->size; i += 4)
     *(uint64*)&buf->data[i] = 0x0500050005000500;
 }
 
@@ -245,7 +293,7 @@ static void PpuDrawBackground_4bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
       continue;  // layer is disabled for this window part
     uint x = win.edges[windex] + ppu->hScroll[layer];
     uint w = win.edges[windex + 1] - win.edges[windex];
-    PpuZbufType *dstz = ppu->bgBuffers[sub].data + win.edges[windex] + kPpuExtraLeftRight;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + win.edges[windex] + ppu->bufOffset;
     const uint16 *tp = tps[x >> 8 & 1] + ((x >> 3) & 0x1f);
     const uint16 *tp_last = tps[x >> 8 & 1] + 31;
     const uint16 *tp_next = tps[(x >> 8 & 1) ^ 1];
@@ -343,7 +391,7 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
       continue;  // layer is disabled for this window part
     uint x = win.edges[windex] + ppu->hScroll[layer];
     uint w = win.edges[windex + 1] - win.edges[windex];
-    PpuZbufType *dstz = ppu->bgBuffers[sub].data + win.edges[windex] + kPpuExtraLeftRight;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + win.edges[windex] + ppu->bufOffset;
     const uint16 *tp = tps[x >> 8 & 1] + ((x >> 3) & 0x1f);
     const uint16 *tp_last = tps[x >> 8 & 1] + 31;
     const uint16 *tp_next = tps[(x >> 8 & 1) ^ 1];
@@ -476,7 +524,7 @@ static void PpuDrawBackground_ExtendedMosaic(Ppu *ppu, int y, bool sub, uint lay
   for (size_t windex = 0; windex < win->nr; windex++) {
     if (win->bits & (1 << windex))
       continue;
-    PpuZbufType *dstz = ppu->bgBuffers[sub].data + kPpuExtraLeftRight;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + ppu->bufOffset;
     PpuZbufType v = 0;
     int last_q = INT_MIN;
     for (int cx = win->edges[windex]; cx < win->edges[windex + 1]; cx++) {
@@ -501,7 +549,7 @@ static void PpuDrawBgSpan(Ppu *ppu, bool sub, uint layer, int cx, int cx_end, in
                           PpuZbufType zhi, PpuZbufType zlo, bool bpp4) {
   int tileadr = PPU_bgTileAdr(ppu, layer);
   int palette_shift = bpp4 ? 6 : 8;
-  PpuZbufType *dstz = ppu->bgBuffers[sub].data + cx + kPpuExtraLeftRight;
+  PpuZbufType *dstz = ppu->bgBuffers[sub].data + cx + ppu->bufOffset;
   while (cx < cx_end) {
     int wx = cx + xoff + ppu->hScroll[layer] + ppu->layerShiftX[layer];
     int sx = wx & 7;
@@ -601,8 +649,8 @@ static void PpuDrawBackground_4bpp_mosaic(Ppu *ppu, uint y, bool sub, uint layer
     if (win.bits & (1 << windex))
       continue;  // layer is disabled for this window part
     int sx = win.edges[windex];
-    PpuZbufType *dstz = ppu->bgBuffers[sub].data + sx + kPpuExtraLeftRight;
-    PpuZbufType *dstz_end = ppu->bgBuffers[sub].data + win.edges[windex + 1] + kPpuExtraLeftRight;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + sx + ppu->bufOffset;
+    PpuZbufType *dstz_end = ppu->bgBuffers[sub].data + win.edges[windex + 1] + ppu->bufOffset;
     uint x = sx + ppu->hScroll[layer];
     const uint16 *tp = tps[x >> 8 & 1] + ((x >> 3) & 0x1f);
     const uint16 *tp_last = tps[x >> 8 & 1] + 31, *tp_next = tps[(x >> 8 & 1) ^ 1];
@@ -660,8 +708,8 @@ static void PpuDrawBackground_2bpp_mosaic(Ppu *ppu, int y, bool sub, uint layer,
     if (win.bits & (1 << windex))
       continue;  // layer is disabled for this window part
     int sx = win.edges[windex];
-    PpuZbufType *dstz = ppu->bgBuffers[sub].data + sx + kPpuExtraLeftRight;
-    PpuZbufType *dstz_end = ppu->bgBuffers[sub].data + win.edges[windex + 1] + kPpuExtraLeftRight;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + sx + ppu->bufOffset;
+    PpuZbufType *dstz_end = ppu->bgBuffers[sub].data + win.edges[windex + 1] + ppu->bufOffset;
     uint x = sx + ppu->hScroll[layer];
     const uint16 *tp = tps[x >> 8 & 1] + ((x >> 3) & 0x1f);
     const uint16 *tp_last = tps[x >> 8 & 1] + 31, *tp_next = tps[(x >> 8 & 1) ^ 1];
@@ -724,8 +772,8 @@ static void PpuDrawBackground_mode7(Ppu *ppu, uint y, bool sub, PpuZbufType z) {
     if (win.bits & (1 << windex))
       continue;  // layer is disabled for this window part
     int x = win.edges[windex], x2 = win.edges[windex + 1], tile;
-    PpuZbufType *dstz = ppu->bgBuffers[sub].data + x + kPpuExtraLeftRight;
-    PpuZbufType *dstz_end = ppu->bgBuffers[sub].data + x2 + kPpuExtraLeftRight;
+    PpuZbufType *dstz = ppu->bgBuffers[sub].data + x + ppu->bufOffset;
+    PpuZbufType *dstz_end = ppu->bgBuffers[sub].data + x2 + ppu->bufOffset;
     uint32 rx = PPU_m7xFlip(ppu) ? 255 - x : x;
     uint32 xpos = m7startX + ppu->m7matrix[0] * rx;
     uint32 ypos = m7startY + ppu->m7matrix[2] * rx;
@@ -778,8 +826,8 @@ static void PpuDrawSprites(Ppu *ppu, uint y, uint sub, bool clear_backdrop) {
       continue;  // layer is disabled for this window part
     int left = win.edges[windex];
     int width = win.edges[windex + 1] - left;
-    PpuZbufType *src = ppu->objBuffer.data + left + kPpuExtraLeftRight;
-    PpuZbufType *dst = ppu->bgBuffers[sub].data + left + kPpuExtraLeftRight;
+    PpuZbufType *src = ppu->objBuffer.data + left + ppu->bufOffset;
+    PpuZbufType *dst = ppu->bgBuffers[sub].data + left + ppu->bufOffset;
     if (clear_backdrop) {
       memcpy(dst, src, width * sizeof(uint16));
     } else {
@@ -854,7 +902,7 @@ static void PpuBlackOutsideLevel(Ppu *ppu, int y, uint32 *row) {
       continue;
     if (!margin_row && x >= 0 && x < 256)
       continue;  // the native view never changes
-    if (ppu->bg3ClipToView && ((ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >> 8) & 0xf) == 2)
+    if (ppu->bg3ClipToView && ((ppu->bgBuffers[0].data[x + ppu->bufOffset] >> 8) & 0xf) == 2)
       continue;
     row[x + ppu->extraLeftCur] = 0;
   }
@@ -900,7 +948,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
 
   uint32 windex = 0;
   do {
-    uint32 left = cwin.edges[windex] + kPpuExtraLeftRight, right = cwin.edges[windex + 1] + kPpuExtraLeftRight;
+    uint32 left = cwin.edges[windex] + ppu->bufOffset, right = cwin.edges[windex + 1] + ppu->bufOffset;
     // If clip is set, then zero out the rgb values from the main screen.
     uint32 clip_color_mask = (cw_clip_math & 1) ? 0x1f : 0;
     uint32 math_enabled_cur = PPU_mathEnabled(ppu) & ((cw_clip_math & 0x100) ? -1 : 0);
@@ -970,12 +1018,6 @@ static inline bool PpuSpriteMarginRow(int line, uint8 y, int height, int *row) {
   return true;
 }
 
-// The candidate of v - k * period (k = 0 or 1) nearest to hint.
-static inline int PpuNearestWrap(int v, int period, int hint) {
-  int a = v, b = v - period;
-  return abs(a - hint) <= abs(b - hint) ? a : b;
-}
-
 static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   static const uint8 spriteSizes[8][2] = {
     {8, 16}, {8, 32}, {8, 64}, {16, 32},
@@ -1004,7 +1046,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     int hint_y = ext ? ppu->objHintY[index >> 1] : kPpuNoObjHint;
     if (hint_y != kPpuNoObjHint) {
       // The game says where this tile's sprite is: pick that wrap of the 8-bit Y.
-      int r = line - PpuNearestWrap(y, 256, hint_y);
+      int r = line - hint_y;  // the tile's real top, decoded by the game side
       on_line = y != 0xf0 && r >= 0 && r < spriteHeight;
       row = (uint8_t)r;
     } else if (margin_line) {
@@ -1021,7 +1063,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
       if (!ext) {
         if (x > 255) x -= 512;
       } else if (ppu->objHintX[index >> 1] != kPpuNoObjHint) {
-        x = PpuNearestWrap(x, 512, ppu->objHintX[index >> 1]);
+        x = ppu->objHintX[index >> 1];  // the tile's real X, decoded by the game side
       } else if (x >= ppu->objSplitX) {
         x -= 512;
       }
@@ -1063,9 +1105,9 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
             uint16 *addr = &ppu->vram[(objAdr + usedTile * 16 + (row & 0x7)) & 0x7fff];
             uint32 plane = addr[0] | addr[8] << 16;
             // go over each pixel
-            int px_left = IntMax(-(col + x + kPpuExtraLeftRight), 0);
-            int px_right = IntMin(256 + kPpuExtraLeftRight - (col + x), 8);
-            PpuZbufType *dst = ppu->objBuffer.data + col + x + px_left + kPpuExtraLeftRight;
+            int px_left = IntMax(-(col + x + ppu->bufOffset), 0);
+            int px_right = IntMin(256 + ppu->bufOffset - (col + x), 8);
+            PpuZbufType *dst = ppu->objBuffer.data + col + x + px_left + ppu->bufOffset;
 
             for (int px = px_left; px < px_right; px++, dst++) {
               int shift = oam1 & 0x4000 ? px : 7 - px;

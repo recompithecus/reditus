@@ -3051,8 +3051,8 @@ GetDrawInfoRes GetDrawInfo_Bank01_ReturnsTwice(uint8 k) {  // 01a365
   } else {
     uint8 v2 = (spr_current_status[k] != 9 && (spr_property_bits190f[k] & 0x20) != 0) ? 1 : 0;
     do {
-      uint16 ty = GetSprYPos(k) + kGetDrawInfo_DATA_01A361[v2] - mirror_current_layer1_ypos;
-      if (ty >= 256)
+      uint16 ty = GetSprYPos(k) + kGetDrawInfo_DATA_01A361[v2] - mirror_current_layer1_ypos + SmwSpriteMarginTop();
+      if (ty >= 256 + SmwSpriteMarginTop() + SmwSpriteMarginBottom())
         spr_yoffscreen_flag[k] |= kGetDrawInfo_DATA_01A363[v2];
     } while ((--v2 & 0x80) == 0);
     return (GetDrawInfoRes) { .idx = spr_oamindex[k], .x = r0, .y = r1 };
@@ -5748,7 +5748,9 @@ void Spr05F_BrownChainedPlatform(uint8 k) {  // 01c773
 }
 
 uint8 Spr05F_BrownChainedPlatform_01C9BF(uint16 r9) {  // 01c9bf
-  return (uint16)(r9 + 16 - mirror_current_layer1_ypos) >= 0x100;
+  // Screen shape: a tile is vertically off the picture, not the native view (0 = upstream).
+  int t = SmwSpriteMarginTop(), b = SmwSpriteMarginBottom();
+  return (uint16)(r9 + 16 + t - mirror_current_layer1_ypos) >= 0x100 + t + b;
 }
 
 void sub_1C9DA(uint8 k) {  // 01c9da

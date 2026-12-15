@@ -7,13 +7,12 @@
 // Margin columns and rows per side that the frontend asks for this frame (0 = native).
 extern int g_screen_extra_x, g_screen_extra_y;
 
-// Margin caps per side for SMW. X: 128 columns a side; the picture is then at most 512
-// wide, the whole range of OAM's 9-bit X (the game's sprite hints pick each tile's wrap).
-// Y: background rows come from Map16; 64 bounds the line buffers.
-enum {
-  kSmwScreenShapeCapX = 128,
-  kSmwScreenShapeCapY = 64,
-};
+// SMW has no margin cap. The old 128-column cap came from OAM's 9-bit X; the game side
+// now decodes every sprite tile's real position (SetObjHints), background margins come
+// from Map16 at any width, and the line buffers, canvas and texture grow with the window.
+// What still grows with the margin is play, not the picture: more sprites stay alive in
+// the 12 slots (g_smw_slot_full_count counts spawn failures).
+enum { kSmwScreenShapeNoCap = 1 << 16 };
 
 bool SmwScreenShape_WantMargins(Ppu *ppu);
 

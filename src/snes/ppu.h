@@ -26,15 +26,15 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256,
-  // Widest margin per side the line buffers hold. The live margin is extraLeftCur.
-  kPpuExtraLeftRight = 256,
 };
 
 typedef uint16_t PpuZbufType;
 
 typedef struct PpuPixelPrioBufs {
   // This holds the prio in the upper 8 bits and the color in the lower 8 bits.
-  PpuZbufType data[kPpuXPixels + 2 * kPpuExtraLeftRight];
+  // Line x is data[x + bufOffset]; the buffers grow with the margins (PpuEnsureMargin).
+  PpuZbufType *data;
+  uint32_t size;
 } PpuPixelPrioBufs;
 
 // Supplies BG tile entries for margin pixels (outside the native 256x224 view).
@@ -160,8 +160,9 @@ struct Ppu {
   PpuMarginTileFunc *marginTile;
   // OAM X values at or above objSplitX are the left margin (x - 512).
   int16_t objSplitX;
-  // Per OAM entry, where the game drew its sprite relative to the view (kPpuNoObjHint
-  // when unknown); picks the right wrap of the 9-bit X and the 8-bit Y.
+  // Per OAM entry, the tile's real position relative to the view, decoded by the game
+  // from its sprite tables (kPpuNoObjHint when unknown: then the 9-bit X and the split
+  // rule decide). This lifts OAM's 512 px X range.
   int16_t objHintX[128], objHintY[128];
   int16_t objOffsetX[128];  // moves an OAM entry (the item box item with the docked HUD)
   PpuHudGroup hudGroups[4];
@@ -176,6 +177,7 @@ struct Ppu {
   bool lineHasSprites;
   PpuPixelPrioBufs bgBuffers[2];
   PpuPixelPrioBufs objBuffer;
+  int32_t bufOffset;  // line buffers hold x from -bufOffset to 256 + bufOffset
   uint32_t renderPitch;
   uint8_t *renderBuffer;
   uint8_t brightnessMult[32 + 31];
@@ -264,6 +266,8 @@ void ppu_handleVblank(Ppu* ppu);
 void ppu_runLine(Ppu* ppu, int line);
 // Draws a margin line (line < 1 or line > 224) of an extended frame.
 void ppu_runExtraLine(Ppu *ppu, int line);
+// Grows the line buffers to hold `margin` pixels on each side of the 256 px view.
+void PpuEnsureMargin(Ppu *ppu, int margin);
 // The BG tilemap entry VRAM holds at PPU-space pixel (wx, wy) of a layer.
 uint16 PpuVramTileEntry(Ppu *ppu, int layer, int wx, int wy);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);

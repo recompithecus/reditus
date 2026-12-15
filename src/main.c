@@ -67,12 +67,10 @@ struct SpcPlayer *g_spc_player;
 static uint8_t g_pixels[256 * 4 * 240];
 static uint8_t g_my_pixels[256 * 4 * 240];
 
-// Screen shape: the canvas the game draws into this frame, and where it goes in the window.
-enum {
-  kCanvasMaxWidth = 256 + 2 * kSmwScreenShapeCapX,
-  kCanvasMaxHeight = 224 + 2 * kSmwScreenShapeCapY,
-};
-static uint8_t g_canvas[kCanvasMaxWidth * 4 * kCanvasMaxHeight];
+// Screen shape: the canvas the game draws into this frame (sized from the window, grown
+// on demand), and where it goes in the window.
+static uint8_t *g_canvas;
+static size_t g_canvas_size;
 static ScreenShape g_shape = {
   .scale = 1, .canvas_width = 256, .canvas_height = 224,
   .picture_width = 256, .picture_height = 224, .dst_w = 256, .dst_h = 224,
@@ -202,7 +200,7 @@ static void UpdateScreenShape(void) {
   if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED)
     w = h = 0;
   bool smw = g_rtl_game_info->game_id == kGameID_SMW;
-  ScreenShape_Solve(w, h, smw ? kSmwScreenShapeCapX : 0, smw ? kSmwScreenShapeCapY : 0,
+  ScreenShape_Solve(w, h, smw ? kSmwScreenShapeNoCap : 0, smw ? kSmwScreenShapeNoCap : 0,
                     (ScreenShapeMode)g_config.screen_shape, &g_shape);
   g_snes_width = g_shape.picture_width;
   g_snes_height = g_shape.picture_height;
@@ -214,6 +212,13 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   // the rest stays black; an extended frame (SMW levels) fills the margins.
   int cw = g_shape.picture_width, ch = g_shape.picture_height;
   size_t cpitch = (size_t)cw * 4;
+  if (cpitch * ch > g_canvas_size) {
+    free(g_canvas);
+    g_canvas_size = cpitch * ch;
+    g_canvas = malloc(g_canvas_size);
+    if (!g_canvas)
+      Die("out of memory for the canvas");
+  }
   memset(g_canvas, 0, cpitch * ch);
   Ppu *ppu = g_other_image ? g_my_ppu : g_snes->ppu;
   ppu->extended = false;
@@ -356,13 +361,8 @@ static bool SdlRenderer_Init(SDL_Window *window) {
   if (g_config.linear_filtering)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
 
-  int tex_mult = 1;
-  g_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                kCanvasMaxWidth * tex_mult, kCanvasMaxHeight * tex_mult);
-  if (g_texture == NULL) {
-    printf("Failed to create texture: %s\n", SDL_GetError());
-    return false;
-  }
+  // The streaming texture is created at the first frame's size and grows with the window
+  // (SdlRenderer_BeginDraw).
   return true;
 }
 
@@ -371,7 +371,19 @@ static void SdlRenderer_Destroy(void) {
   SDL_DestroyRenderer(g_renderer);
 }
 
+static int g_texture_w, g_texture_h;
+
 static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pitch) {
+  if (width > g_texture_w || height > g_texture_h) {
+    if (g_texture)
+      SDL_DestroyTexture(g_texture);
+    g_texture_w = IntMax(width, g_texture_w);
+    g_texture_h = IntMax(height, g_texture_h);
+    g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                  g_texture_w, g_texture_h);
+    if (g_texture == NULL)
+      Die("Failed to create texture");
+  }
   g_sdl_renderer_rect.w = width;
   g_sdl_renderer_rect.h = height;
   if (SDL_LockTexture(g_texture, &g_sdl_renderer_rect, (void **)pixels, pitch) != 0) {

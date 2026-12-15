@@ -10,7 +10,7 @@
 #include "src/screen_shape.h"
 
 static const HudGroupSpec kGroups[3] = { {16, 112, -1}, {112, 144, 0}, {144, 240, +1} };
-enum { kCapX = 128, kCapY = 64, kInset = 16, kStatusTop = 8, kStatusBottom = 40 };
+enum { kCapX = 1 << 16, kCapY = 1 << 16, kInset = 16, kStatusTop = 8, kStatusBottom = 40 };
 
 static unsigned char *g_img;
 static int g_w, g_h;

@@ -275,12 +275,14 @@ static const HudGroupSpec kStatusBarGroups[kHudGroup_Count] = {
 };
 enum { kStatusBarInset = 16 };
 
-// Tells the PPU where the sprite behind each OAM tile is, so it picks the right wrap of
-// the tile's 9-bit X and 8-bit Y. Each visible OAM entry is matched to the live normal
-// sprite nearest to it (within 80 px, modulo the wrap); tiles with no sprite near them
-// (the player, extended sprites, the HUD's item) keep the split rule. Matching by position
-// instead of by OAM slot ranges also covers sprites that draw outside their slot's range;
-// a wrong slot range drew such tiles a second time at the far side of the picture.
+// Tells the PPU each OAM tile's real position. OAM holds only the low 8 bits of a tile's
+// X and Y relative to the camera (plus a "not in 0..255" bit for X), so the game side
+// matches each visible tile to the live normal sprite it belongs to and decodes the value
+// with those low bits nearest to that sprite (exact while a tile is within 128 px of its
+// sprite's position). Tiles with no sprite near them (the player, extended sprites, the
+// item box item) keep the PPU's split rule. Matching by position, not by OAM slot ranges,
+// also covers sprites that draw outside their slot's range; a wrong range drew such tiles
+// a second time at the far side of the picture.
 static int WrapDiff(int d, int period) {
   d %= period;
   if (d < -period / 2) d += period;
@@ -289,11 +291,10 @@ static int WrapDiff(int d, int period) {
 }
 
 static void SetObjHints(Ppu *ppu) {
-  int rx[12], ry[12], live[12], n = 0;
+  int rx[12], ry[12], n = 0;
   for (int k = 0; k < 12; k++) {
     if (spr_current_status[k] == 0)
       continue;
-    live[n] = k;
     rx[n] = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
     ry[n] = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
     n++;
@@ -301,22 +302,26 @@ static void SetObjHints(Ppu *ppu) {
   for (int i = 0; i < 128; i++) {
     ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
     ppu->objOffsetX[i] = 0;
-    int y = ppu->oam[i * 2] >> 8;
-    if (y == 0xf0 || n == 0)
+    int y8 = ppu->oam[i * 2] >> 8;
+    if (y8 == 0xf0 || n == 0)
       continue;
-    int x = (ppu->oam[i * 2] & 0xff) | ((ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1) << 8;
-    int best = -1, best_cost = 1 << 30;
+    int x8 = ppu->oam[i * 2] & 0xff;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    int best_cost = 1 << 30, bx = 0, by = 0;
     for (int j = 0; j < n; j++) {
-      int dx = WrapDiff(x - rx[j], 512), dy = WrapDiff(y - ry[j], 256);
-      if (abs(dx) >= 80 || abs(dy) >= 80)
+      int x = rx[j] + WrapDiff(x8 - rx[j], 256), y = ry[j] + WrapDiff(y8 - ry[j], 256);
+      int cost = abs(x - rx[j]) + abs(y - ry[j]);
+      if (abs(x - rx[j]) >= 112 || abs(y - ry[j]) >= 112)
         continue;
-      int cost = abs(dx) + abs(dy);
+      // Where both of the game's encodings agree (-256..511), the high bit must match.
+      if (x >= -256 && x < 512 && hi != (x < 0 || x >= 256))
+        cost += 256;
       if (cost < best_cost)
-        best_cost = cost, best = j;
+        best_cost = cost, bx = x, by = y;
     }
-    if (best >= 0) {
-      ppu->objHintX[i] = (int16)rx[best];
-      ppu->objHintY[i] = (int16)ry[best];
+    if (best_cost < (1 << 30)) {
+      ppu->objHintX[i] = (int16)bx;
+      ppu->objHintY[i] = (int16)by;
     }
   }
 }
@@ -381,6 +386,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
     ppu->marginRows = ey;
     ppu->renderBuffer -= ex * 4;
+    PpuEnsureMargin(ppu, ex + 64);
     ppu->marginTile = &OverworldMarginTile;
     ppu->objViewOnly = true;  // overworld sprites past the view stay hidden, as on the SNES
     ppu->boundLeft = ppu->boundTop = -30000;
@@ -397,7 +403,9 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   // to the left edge of the view's first row in this picture.
   ppu->renderBuffer += (ptrdiff_t)(pic.top - ey) * ppu->renderPitch - ex * 4;
   ppu->marginTile = &SmwMarginTile;
-  ppu->objSplitX = 256 + pic.right + (256 - pic.left - pic.right) / 2;
+  // Unmatched tiles (drawn near the native view) read OAM X >= the split as left margin.
+  ppu->objSplitX = pic.left + pic.right <= 256 ? 256 + pic.right + (256 - pic.left - pic.right) / 2 : 384;
+  PpuEnsureMargin(ppu, IntMax(pic.left, pic.right) + 64);
   SetupLayerSources(ppu);
   SetObjHints(ppu);
   SetParallaxShift(ppu, &pic, ex, ey);
