@@ -17,11 +17,15 @@ endif
 
 .PHONY: all clean clean_obj test
 
-test: tests/screen_shape_test
+test: tests/screen_shape_test tests/smw_screen_kind_test
 	./tests/screen_shape_test
+	./tests/smw_screen_kind_test
 
 tests/screen_shape_test: tests/screen_shape_test.c src/screen_shape.c src/screen_shape.h
 	$(CC) -O2 -I. -o $@ tests/screen_shape_test.c src/screen_shape.c
+
+tests/smw_screen_kind_test: tests/smw_screen_kind_test.c src/smw_screen_kind.c src/smw_screen_kind.h
+	$(CC) -O2 -I. -o $@ tests/smw_screen_kind_test.c src/smw_screen_kind.c
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)

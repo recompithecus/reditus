@@ -18,6 +18,7 @@
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
+#include "smw_screen_kind.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
 #include "snes/ppu.h"
@@ -41,14 +42,8 @@ typedef struct LayerSource {
 } LayerSource;
 
 static LayerSource g_layer[2];
-// What the screen shows, by game mode (UpdateScreenKind).
-enum {
-  kScreen_Native,     // keep the native frame (black around)
-  kScreen_Level,      // a level: Map16 margins, sprites, docked HUD
-  kScreen_TitleLevel, // title and file select: the demo level fills, BG3 (logo, menus) stays centred
-  kScreen_Overworld,  // the overworld: the border's star tiling fills the margins
-};
-static int g_screen_kind;
+// What the screen shows (smw_screen_kind.c), updated once per frame by UpdateScreenKind.
+static SmwScreenKind g_screen_kind;
 
 static int HighBits(int world, int ppu_scroll) {
   int d = world - ppu_scroll;
@@ -225,26 +220,13 @@ static SmwPicture ComputePicture(int ex, int ey) {
 }
 
 static void UpdateScreenKind(void) {
-  // Even game modes say what is on screen; odd ones fade it in or out (mosaic, brightness)
-  // and keep showing it. 0x12 prepares a level and 0x14 plays it; 0x07 is the title demo
-  // and 0x08-0x0A the file and player select over it; 0x0C loads and 0x0E shows the
-  // overworld (latched at the load, so its fade-in already fills).
-  // The title (0x04 prepares it, 0x06 opens the circle, 0x07 plays the demo) and the file
-  // and player select over it (0x08-0x0A) show the demo level: it fills like a level and
-  // BG3 (logo, menus) stays in the native view. 0x02 fades the demo out to reload the
-  // title, and 0x03 loads it with the screen off: both keep what was showing.
-  uint8 mode = misc_game_mode;
-  if ((mode & 1) || mode == 0x02)
-    return;
-  g_screen_kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
-                  (mode >= 0x04 && mode <= 0x0A) ? kScreen_TitleLevel :
-                  (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
+  g_screen_kind = SmwScreenKind_Next(misc_game_mode, g_screen_kind);
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
   if (g_screen_extra_x <= 0 && g_screen_extra_y <= 0)
     return false;
-  if (g_screen_kind == kScreen_Native)  // cutscenes, credits, Nintendo Presents
+  if (g_screen_kind == kSmwScreen_Native)  // cutscenes, credits, Nintendo Presents
     return false;
   if (PPU_mode(ppu) != 1 || (misc_nmito_use_flag & 0x80))  // Mode 7 bosses stay native
     return false;
@@ -252,12 +234,12 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
 }
 
 bool SmwScreenShape_Bg3AlwaysInView(void) {
-  return g_screen_kind == kScreen_TitleLevel;
+  return g_screen_kind == kSmwScreen_TitleLevel;
 }
 
 int SmwScreenShape_Bg3RowOffset(void) {
   // The title's BG3 moves down by half the difference of the margins, centred like across.
-  return g_screen_kind == kScreen_TitleLevel ? -((g_drawn_pic.bottom - g_drawn_pic.top) / 2) : 0;
+  return g_screen_kind == kSmwScreen_TitleLevel ? -ScreenShape_CentreOffset(g_drawn_pic.top, g_drawn_pic.bottom) : 0;
 }
 
 // The overworld border is BG3: plain tiles with stars scattered by hand. The margins tile
@@ -484,7 +466,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
-  if (g_screen_kind == kScreen_Overworld) {
+  if (g_screen_kind == kSmwScreen_Overworld) {
     ppu->extended = true;
     ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
     ppu->marginRows = ey;
@@ -534,11 +516,11 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ScreenShape_PlanHud(kStatusBarGroups, kHudGroup_Count, pic.left, pic.right, kStatusBarInset, hud);
   for (int i = 0; i < kHudGroup_Count; i++)
     ppu->hudGroups[i] = (PpuHudGroup){ hud[i].x0, hud[i].x1, hud[i].shift };
-  ppu->hudGroupCount = g_screen_kind == kScreen_Level ? kHudGroup_Count : 0;
-  if (g_screen_kind == kScreen_TitleLevel) {
+  ppu->hudGroupCount = g_screen_kind == kSmwScreen_Level ? kHudGroup_Count : 0;
+  if (g_screen_kind == kSmwScreen_TitleLevel) {
     // The logo, copyright lines and menus (BG3) keep the native frame, centred in the
     // picture: one group, moved by half the difference of the margins.
-    ppu->hudGroups[0] = (PpuHudGroup){ 0, kScreenShapeNativeWidth, (pic.right - pic.left) / 2 };
+    ppu->hudGroups[0] = (PpuHudGroup){ 0, kScreenShapeNativeWidth, ScreenShape_CentreOffset(pic.left, pic.right) };
     ppu->hudGroupCount = 1;
   }
   // The item box's item is OAM entry 56 at (120, 15) (UpdateStatusBarCounters_DrawItemBoxItem);
@@ -677,14 +659,8 @@ bool SmwScreenShape_WantMineOnly(void) {
   ProbeDemo();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
   bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
-  // SMW_TITLE_WIDE_SPRITES=1 (experiment): the title's demo level (prepare 0x04 to demo
-  // 0x07) also spawns and keeps sprites at the picture's edges, C code only.
-  static int title_wide = -1;
-  if (title_wide < 0)
-    title_wide = getenv("SMW_TITLE_WIDE_SPRITES") != NULL;
-  bool title = title_wide && misc_game_mode >= 0x04 && misc_game_mode <= 0x07;
   g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
-      (level || title) && !(misc_nmito_use_flag & 0x80);
+      level && !(misc_nmito_use_flag & 0x80);
   return g_sprite_margins_live;
 }
 
@@ -752,11 +728,11 @@ typedef struct IrisPlace {
 
 static IrisPlace PlaceIris(const Ppu *ppu) {
   IrisPlace p = { g_iris.cx, g_iris.cy, 1.0 };
-  if (g_screen_kind != kScreen_TitleLevel)
+  if (g_screen_kind != kSmwScreen_TitleLevel)
     return p;
   const SmwPicture *pic = &g_drawn_pic;
-  p.cx += (pic->right - pic->left) / 2;
-  p.cy += (pic->bottom - pic->top) / 2;
+  p.cx += ScreenShape_CentreOffset(pic->left, pic->right);
+  p.cy += ScreenShape_CentreOffset(pic->top, pic->bottom);
   double gx = g_iris.cx, gy = g_iris.cy;
   double native = fmax(hypot(fmax(gx, 256 - gx), fmax(gy, 224 - gy)), 1);
   double wide = hypot(fmax(p.cx + pic->left, 256 + pic->right - p.cx), fmax(p.cy + pic->top, 224 + pic->bottom - p.cy));
@@ -782,7 +758,7 @@ static void IrisWindow(Ppu *ppu, int line) {
   static int probe = -1;
   if (probe < 0)
     probe = getenv("SMW_PROBE_IRIS") != NULL;
-  if (probe && g_screen_kind != kScreen_TitleLevel && line >= 1 && line <= 224) {
+  if (probe && g_screen_kind != kSmwScreen_TitleLevel && line >= 1 && line <= 224) {
     int l = IntMax(ppu->w1WideL, 0), r = IntMin(ppu->w1WideR, 255);
     bool empty = l > r, hw_empty = ppu->window1left > ppu->window1right;
     if (empty != hw_empty || (!empty && (l != ppu->window1left || r != ppu->window1right)))
@@ -802,7 +778,7 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
   if (g_iris.stamp + 1 == snes_frame_counter && (mirror_hdmaenable & 0x80)) {
     ppu->w1Wide = true;
     IrisWindow(ppu, line);
-  } else if (g_screen_kind == kScreen_TitleLevel && ppu->window1left <= ppu->window1right) {
+  } else if (g_screen_kind == kSmwScreen_TitleLevel && ppu->window1left <= ppu->window1right) {
     // On the title a window 1 that reaches the native frame's edge (the opened circle, the
     // file select's full-width window) goes on to the canvas's edge: the SNES has no
     // pixels past its edge, so its window cannot say more.

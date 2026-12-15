@@ -67,6 +67,11 @@ typedef struct HudGroupSpec {
 void ScreenShape_PlanHud(const HudGroupSpec *spec, int n, int left_margin, int right_margin, int inset,
                          HudGroupPlace *out);
 
+// A native-frame piece (the title's logo and menus) centred in the picture: its offset
+// from the native view on one axis, given the picture's margins before and after the
+// view. The piece stays fully inside the picture for any margins >= 0.
+int ScreenShape_CentreOffset(int before, int after);
+
 // Parses "Fill" / "Original" (any case). Returns false when the text is neither.
 bool ScreenShape_ParseMode(const char *s, ScreenShapeMode *out);
 

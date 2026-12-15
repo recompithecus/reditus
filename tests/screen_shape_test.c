@@ -148,6 +148,32 @@ static void TestParseMode(void) {
   EXPECT_EQ(ScreenShape_ParseMode(NULL, &m), 0);
 }
 
+// The title's logo and menus (a native 256x224 frame) stay centred and fully inside the
+// picture at every ladder shape, with the picture slid to either bound or not at all.
+static void TestCentreOffset(void) {
+  static const int kSizes[][2] = { {1920, 1080}, {2688, 1216}, {1600, 1200}, {1240, 1080}, {2560, 1080},
+                                   {5120, 1440}, {640, 480}, {3840, 2160}, {1080, 1920}, {1337, 777} };
+  EXPECT_EQ(ScreenShape_CentreOffset(0, 0), 0);
+  EXPECT_EQ(ScreenShape_CentreOffset(0, 280), 140);
+  EXPECT_EQ(ScreenShape_CentreOffset(280, 0), -140);
+  EXPECT_EQ(ScreenShape_CentreOffset(140, 140), 0);
+  for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); i++) {
+    ScreenShape s = {0};
+    ScreenShape_Solve(kSizes[i][0], kSizes[i][1], 1 << 16, 1 << 16, kScreenShape_Fill, &s);
+    for (int axis = 0; axis < 2; axis++) {
+      int extra = axis ? s.extra_y : s.extra_x, view = axis ? 224 : 256;
+      for (int before = 0; before <= 2 * extra; before += extra ? extra : 1) {
+        int after = 2 * extra - before;
+        int off = ScreenShape_CentreOffset(before, after);
+        // Inside the picture [-before, view + after), and centred to within a pixel.
+        EXPECT_EQ(off >= -before && off + view <= view + after, 1);
+        int gap_before = off + before, gap_after = after - off;
+        EXPECT_EQ(abs(gap_before - gap_after) <= 1, 1);
+      }
+    }
+  }
+}
+
 int main(void) {
   Test16x9Fill();
   TestPhoneFillHitsCap();
@@ -157,6 +183,7 @@ int main(void) {
   TestParseMode();
   TestPlaceMargin();
   TestPlanHud();
+  TestCentreOffset();
   if (g_failures) {
     printf("FAIL: %d\n", g_failures);
     return 1;

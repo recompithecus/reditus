@@ -67,6 +67,10 @@ int ScreenShape_PlaceMargin(int extra, int cam, int view, int lo, int hi) {
   return MaxInt(0, MinInt(cam - start, 2 * extra));
 }
 
+int ScreenShape_CentreOffset(int before, int after) {
+  return (after - before) / 2;
+}
+
 void ScreenShape_PlanHud(const HudGroupSpec *spec, int n, int left_margin, int right_margin, int inset,
                          HudGroupPlace *out) {
   for (int i = 0; i < n; i++) {
