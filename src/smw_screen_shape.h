@@ -7,9 +7,9 @@
 // Margin columns and rows per side that the frontend asks for this frame (0 = native).
 extern int g_screen_extra_x, g_screen_extra_y;
 
-// Margin caps per side for SMW. X: OAM X is 9 bits, so 256..383 is the right margin and
-// 384..511 the left one (128 each). Y: background rows come from Map16; 64 bounds the
-// line buffers. Sprites only reach 16 rows into the vertical margins (OAM Y is 8 bits).
+// Margin caps per side for SMW. X: 128 columns a side; the picture is then at most 512
+// wide, the whole range of OAM's 9-bit X (the game's sprite hints pick each tile's wrap).
+// Y: background rows come from Map16; 64 bounds the line buffers.
 enum {
   kSmwScreenShapeCapX = 128,
   kSmwScreenShapeCapY = 64,
@@ -17,18 +17,24 @@ enum {
 
 bool SmwScreenShape_WantMargins(Ppu *ppu);
 
-// Sets up the PPU for this frame. Returns the margin rows per side to draw (0 = native).
-int SmwScreenShape_BeginFrame(Ppu *ppu);
+// Sets up the PPU for this frame. Returns the margin rows before the view and puts the
+// rows after it in *rows_after (both 0 = native).
+int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after);
 
 // SMW_PROBE_BG3=1: print the BG3 tilemap under the native view every 2 s (layout probe).
 void SmwScreenShape_ProbeBg3(Ppu *ppu);
 
-// Sprites in the margins (0 = upstream behaviour).
+// Sprites in the picture (all 0 / unchanged = upstream behaviour).
 extern int g_smw_slot_full_count;  // times a sprite found no free slot
-int SmwSpriteMarginX(void);
-int SmwSpriteMarginY(void);
-uint16 SmwWidenOffscreenBound(uint16 bound, bool lower_side, int m);
+int SmwSpriteMarginLeft(void);
+int SmwSpriteMarginRight(void);
+int SmwSpriteMarginTop(void);
+int SmwSpriteMarginBottom(void);
+uint16 SmwWidenOffscreenX(uint16 bound, bool left_side);
+uint16 SmwWidenOffscreenY(uint16 bound, bool top_side);
 uint16 SmwMarginSpawnX(uint16 rel);
-int SmwSpriteDrawWiden(void);
+// True while game logic must run only the C code (the ROM cross-check would undo the
+// sprite changes): levels with margins.
+bool SmwScreenShape_WantMineOnly(void);
 
 #endif  // SMW_SMW_SCREEN_SHAPE_H_

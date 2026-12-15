@@ -27,7 +27,7 @@ typedef struct BgLayer {
 enum {
   kPpuXPixels = 256,
   // Widest margin per side the line buffers hold. The live margin is extraLeftCur.
-  kPpuExtraLeftRight = 128,
+  kPpuExtraLeftRight = 256,
 };
 
 typedef uint16_t PpuZbufType;
@@ -46,6 +46,13 @@ enum {
   kPpuMarginTile_Empty = -2,
 };
 typedef int PpuMarginTileFunc(Ppu *ppu, int layer, int wx, int wy);
+
+enum { kPpuNoObjHint = -32768 };
+
+// A run of BG3 status bar columns [x0, x1) drawn `shift` pixels away (docked HUD).
+typedef struct PpuHudGroup {
+  int16_t x0, x1, shift;
+} PpuHudGroup;
 
 enum {
   kPpuRenderFlags_NewRenderer = 1,
@@ -141,7 +148,7 @@ struct Ppu {
   // pixel buffer (xbgr)
   // times 2 for even and odd frame
 
-  uint8_t extraLeftCur, extraRightCur, extraLeftRight;
+  uint16_t extraLeftCur, extraRightCur, extraLeftRight;
   // Screen shape (wide/tall canvas). extraLeftCur columns and marginRows rows per side.
   bool extended;             // margins are live this frame
   bool bg3ClipToView;        // BG3 stays inside 0..255 (status bar lines)
@@ -151,6 +158,13 @@ struct Ppu {
   // y 1-based line) are past the level and go black, except status bar BG3 pixels.
   int16_t boundLeft, boundRight, boundTop, boundBottom;
   PpuMarginTileFunc *marginTile;
+  // OAM X values at or above objSplitX are the left margin (x - 512).
+  int16_t objSplitX;
+  // Per OAM entry, where the game drew its sprite relative to the view (kPpuNoObjHint
+  // when unknown); picks the right wrap of the 9-bit X and the 8-bit Y.
+  int16_t objHintX[128], objHintY[128];
+  PpuHudGroup hudGroups[4];
+  uint8_t hudGroupCount;
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;

@@ -86,6 +86,52 @@ static void TestUnusableKeepsLast(void) {
   EXPECT_EQ(s.extra_x, before.extra_x);
 }
 
+static void TestPlaceMargin(void) {
+  // Mid-level: symmetric.
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 1000, 256, 0, 4096), 112);
+  // Level start: the picture slides right, all margin after the view.
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 0, 256, 0, 4096), 0);
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 40, 256, 0, 4096), 40);
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 112, 256, 0, 4096), 112);
+  // Level end: camera at the last position, all margin before the view.
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 4096 - 256, 256, 0, 4096), 224);
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 4096 - 256 - 50, 256, 0, 4096), 174);
+  // Rows: 432 px tall level, 23 rows each side, camera at the bottom (y = 208).
+  EXPECT_EQ(ScreenShape_PlaceMargin(23, 208, 224, 0, 432), 46);
+  EXPECT_EQ(ScreenShape_PlaceMargin(23, 0, 224, 0, 432), 0);
+  EXPECT_EQ(ScreenShape_PlaceMargin(23, 100, 224, 0, 432), 23);
+  // Level narrower than the picture (480): centred, (480 - 300) / 2 = 90 black before.
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 0, 256, 0, 300), 90);
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 44, 256, 0, 300), 134);
+  // Exactly as wide as the picture.
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 0, 256, 0, 480), 0);
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 224, 256, 0, 480), 224);
+  // No margin: always 0.
+  EXPECT_EQ(ScreenShape_PlaceMargin(0, 500, 256, 0, 4096), 0);
+  // Camera past the bound (shake): clamped into [0, 2 * extra].
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, -8, 256, 0, 4096), 0);
+  EXPECT_EQ(ScreenShape_PlaceMargin(112, 5000, 256, 0, 4096), 224);
+}
+
+static void TestPlanHud(void) {
+  const HudGroupSpec spec[3] = { {16, 112, -1}, {112, 144, 0}, {144, 240, +1} };
+  HudGroupPlace p[3];
+  // Native: groups stay where the game put them (inset 16 = the game's own).
+  ScreenShape_PlanHud(spec, 3, 0, 0, 16, p);
+  EXPECT_EQ(p[0].shift, 0);
+  EXPECT_EQ(p[1].shift, 0);
+  EXPECT_EQ(p[2].shift, 0);
+  // 1920x1080 mid-level: 112 each side.
+  ScreenShape_PlanHud(spec, 3, 112, 112, 16, p);
+  EXPECT_EQ(p[0].x0 + p[0].shift, -112 + 16);
+  EXPECT_EQ(p[2].x1 + p[2].shift, 256 + 112 - 16);
+  EXPECT_EQ(p[1].shift, 0);
+  // Level start: all margin on the right; the picture's left edge is the view's.
+  ScreenShape_PlanHud(spec, 3, 0, 224, 16, p);
+  EXPECT_EQ(p[0].shift, 0);
+  EXPECT_EQ(p[2].shift, 224);
+}
+
 static void TestParseMode(void) {
   ScreenShapeMode m = kScreenShape_Original;
   EXPECT_EQ(ScreenShape_ParseMode("fill", &m), 1);
@@ -103,6 +149,8 @@ int main(void) {
   TestPortraitAndTiny();
   TestUnusableKeepsLast();
   TestParseMode();
+  TestPlaceMargin();
+  TestPlanHud();
   if (g_failures) {
     printf("FAIL: %d\n", g_failures);
     return 1;

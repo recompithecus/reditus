@@ -89,11 +89,12 @@ void SmwDrawPpuFrame(void) {
   // IRQ split) moves up by `rows` so it stays at the top of the canvas; HDMA only runs
   // on the native lines.
   SmwScreenShape_ProbeBg3(g_ppu);
-  int rows = SmwScreenShape_BeginFrame(g_ppu);
+  int rows_after;
+  int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
   g_ppu->bg3LineOffset = shift;
   g_ppu->bg3ClipToView = g_ppu->extended && trigger >= 0;
-  int first = 1 - rows, last = 224 + rows;
+  int first = 1 - rows, last = 224 + rows_after;
   int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
 
   ppu_runLine(g_ppu, 0);

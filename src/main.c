@@ -467,6 +467,8 @@ int main(int argc, char** argv) {
   }
 
   Snes *snes = SnesInit(kRom, kRom_SIZE);
+  if (snes && g_rtl_game_info->game_id == kGameID_SMW)
+    g_rtl_want_mine_only = &SmwScreenShape_WantMineOnly;
   if (snes == NULL) {
 error_reading:;
 #ifdef __SWITCH__

@@ -36,6 +36,36 @@ typedef struct ScreenShape {
 // minimised window; the caller then keeps its last shape.
 bool ScreenShape_Solve(int w, int h, int cap_x, int cap_y, ScreenShapeMode mode, ScreenShape *out);
 
+// Places the native view inside a wider picture on one axis. The picture is
+// view + 2 * extra pixels; normally the view sits in the middle (returns extra). Near a
+// level bound the picture slides so it shows level instead of black: the margin before
+// the view is min(extra, distance from the camera to the bound), and the margin after it
+// takes the rest. A level smaller than the picture is centred in it (black around).
+// cam is the view's start, [lo, hi) the level's extent. Returns the margin before the
+// view, in [0, 2 * extra].
+int ScreenShape_PlaceMargin(int extra, int cam, int view, int lo, int hi);
+
+// Docked HUD. The status bar is split at named column runs of the native 256 px view;
+// the left group docks to the picture's left edge and the right group to its right edge,
+// both `inset` pixels in; the centre group stays put. Groups keep their pixel size.
+enum {
+  kHudGroup_Left,
+  kHudGroup_Centre,
+  kHudGroup_Right,
+  kHudGroup_Count,
+};
+typedef struct HudGroupPlace {
+  int x0, x1;   // source columns in the native view
+  int shift;    // canvas offset, relative to the view
+} HudGroupPlace;
+typedef struct HudGroupSpec {
+  int x0, x1;   // source columns in the native view
+  int anchor;   // -1 left edge, 0 stays, +1 right edge
+} HudGroupSpec;
+// left_margin / right_margin: picture columns before and after the native view.
+void ScreenShape_PlanHud(const HudGroupSpec *spec, int n, int left_margin, int right_margin, int inset,
+                         HudGroupPlace *out);
+
 // Parses "Fill" / "Original" (any case). Returns false when the text is neither.
 bool ScreenShape_ParseMode(const char *s, ScreenShapeMode *out);
 

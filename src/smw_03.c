@@ -3468,7 +3468,7 @@ void SubOffscreen_Bank03_03B85F(uint8 k, uint8 r3) {  // 03b85f
     if ((spr_property_bits167a[k] & 4) == 0 && !(counter_global_frames & 1)) {
       bool v1 = (counter_global_frames & 2) != 0;
       uint8 r1 = v1;
-      uint16 ypos = SmwWidenOffscreenBound(PAIR16(kSubOffscreen_Bank03_DATA_03B83D[v1], kSubOffscreen_Bank03[v1]), v1, SmwSpriteMarginY()) + mirror_current_layer1_ypos - GetSprYPos(k);
+      uint16 ypos = SmwWidenOffscreenY(PAIR16(kSubOffscreen_Bank03_DATA_03B83D[v1], kSubOffscreen_Bank03[v1]), v1) + mirror_current_layer1_ypos - GetSprYPos(k);
       uint8 r0 = ypos >> 8;
       if ((counter_global_frames & 2) != 0)
         r0 ^= 0x80;
@@ -3483,7 +3483,7 @@ void SubOffscreen_Bank03_03B85F(uint8 k, uint8 r3) {  // 03b85f
     if ((spr_property_bits167a[k] & 4) == 0) {
       uint8 r1 = r3 | counter_global_frames & 1;
       uint16 xpos =
-          SmwWidenOffscreenBound(PAIR16(kSubOffscreen_Bank03_DATA_03B847[r1], kSubOffscreen_Bank03_DATA_03B83F[r1]), r1 & 1, SmwSpriteMarginX()) + mirror_current_layer1_xpos - GetSprXPos(k);
+          SmwWidenOffscreenX(PAIR16(kSubOffscreen_Bank03_DATA_03B847[r1], kSubOffscreen_Bank03_DATA_03B83F[r1]), r1 & 1) + mirror_current_layer1_xpos - GetSprXPos(k);
       uint8 r0 = xpos >> 8;
       if (r1 & 1)
         r0 ^= 0x80;

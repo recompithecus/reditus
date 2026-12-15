@@ -19,6 +19,7 @@
 #include "variables.h"
 #include "assets/smw_assets.h"
 #include "snes/ppu.h"
+#include "screen_shape.h"
 
 int g_screen_extra_x, g_screen_extra_y;
 
@@ -176,6 +177,42 @@ static int16 ClampI16(int v) {
   return v < -30000 ? -30000 : v > 30000 ? 30000 : v;
 }
 
+// ---------------------------------------------------------------------------------------
+// The picture: the native view plus margins. Near a level bound the margins go
+// asymmetric so the picture slides against the bound and always shows level
+// (ScreenShape_PlaceMargin). Rendering and sprite activation use the same picture.
+
+typedef struct SmwPicture {
+  int left, right, top, bottom;  // margin columns / rows around the native view
+} SmwPicture;
+
+// Layer 1's extent in pixels, from the level header in RAM. False when the level mode
+// has no known layout.
+static bool LevelExtent(int *w, int *h) {
+  if (GetLayerLayoutPtr(0, misc_level_mode_setting) == NULL)
+    return false;
+  if (misc_level_layout_flags & 1) {
+    *w = 512;
+    *h = camera_last_screen_vert * 256;
+  } else {
+    *w = camera_last_screen_horiz * 256;
+    *h = (g_lunar_magic ? lm_level_height >> 4 : 27) * 16;
+  }
+  return *w > 0 && *h > 0;
+}
+
+static SmwPicture ComputePicture(int ex, int ey) {
+  SmwPicture p = { ex, ex, ey, ey };
+  int w, h;
+  if (LevelExtent(&w, &h)) {
+    p.left = ScreenShape_PlaceMargin(ex, (int16)mirror_current_layer1_xpos, kScreenShapeNativeWidth, 0, w);
+    p.right = 2 * ex - p.left;
+    p.top = ScreenShape_PlaceMargin(ey, (int16)mirror_current_layer1_ypos, kScreenShapeNativeHeight, 0, h);
+    p.bottom = 2 * ey - p.top;
+  }
+  return p;
+}
+
 static void UpdateLevelOnScreen(void) {
   // Even game modes say what is on screen; odd ones fade it in or out (mosaic, brightness)
   // and keep showing it. 0x12 prepares a level, 0x14 plays it.
@@ -194,23 +231,78 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
   return true;
 }
 
+// The docked HUD: status bar column runs measured with SMW_PROBE_BG3 in a level
+// (tilemap row 2-3: MARIO, lives, dragon coins, bonus stars in columns 2-13; item box in
+// 14-17; TIME, coins, score in 19-29). The inset is the game's own 16 px.
+static const HudGroupSpec kStatusBarGroups[kHudGroup_Count] = {
+  [kHudGroup_Left] = { 16, 112, -1 },
+  [kHudGroup_Centre] = { 112, 144, 0 },
+  [kHudGroup_Right] = { 144, 240, +1 },
+};
+enum { kStatusBarInset = 16 };
+
+// Tells the PPU where each normal sprite is, so it picks the right wrap of each OAM
+// tile's 9-bit X and 8-bit Y. A sprite's tiles start at OAM entry 64 + oamindex / 4 and
+// run up to the next sprite's first entry (at most 8).
+static void SetObjHints(Ppu *ppu) {
+  for (int i = 0; i < 128; i++)
+    ppu->objHintX[i] = ppu->objHintY[i] = kPpuNoObjHint;
+  int starts[12], slots[12], n = 0;
+  for (int k = 0; k < 12; k++) {
+    if (spr_current_status[k] == 0)
+      continue;
+    int s = 64 + (spr_oamindex[k] >> 2), j = n++;
+    while (j > 0 && starts[j - 1] > s) {
+      starts[j] = starts[j - 1];
+      slots[j] = slots[j - 1];
+      j--;
+    }
+    starts[j] = s;
+    slots[j] = k;
+  }
+  for (int i = 0; i < n; i++) {
+    int end = IntMin(i + 1 < n ? starts[i + 1] : 128, IntMin(starts[i] + 8, 128));
+    int k = slots[i];
+    int16 rx = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
+    int16 ry = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
+    for (int e = starts[i]; e < end; e++) {
+      ppu->objHintX[e] = rx;
+      ppu->objHintY[e] = ry;
+    }
+  }
+}
+
 static void MarginSelfCheck(Ppu *ppu);
 
-int SmwScreenShape_BeginFrame(Ppu *ppu) {
+int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ppu->extended = false;
   ppu->marginTile = NULL;
   ppu->bg3LineOffset = 0;
   ppu->bg3ClipToView = false;
+  ppu->hudGroupCount = 0;
+  *rows_after = 0;
   UpdateLevelOnScreen();
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
+  SmwPicture pic = ComputePicture(ex, ey);
   ppu->extended = true;
-  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint8)ex;
+  ppu->extraLeftCur = ppu->extraLeftRight = (uint16)pic.left;
+  ppu->extraRightCur = (uint16)pic.right;
   ppu->marginRows = ey;
-  ppu->renderBuffer -= ex * 4;  // the caller points it at the native view's left edge
+  // The caller points renderBuffer at the view's corner in a symmetric picture; move it
+  // to the left edge of the view's first row in this picture.
+  ppu->renderBuffer += (ptrdiff_t)(pic.top - ey) * ppu->renderPitch - ex * 4;
   ppu->marginTile = &SmwMarginTile;
+  ppu->objSplitX = 256 + pic.right + (256 - pic.left - pic.right) / 2;
   SetupLayerSources(ppu);
+  SetObjHints(ppu);
+
+  HudGroupPlace hud[kHudGroup_Count];
+  ScreenShape_PlanHud(kStatusBarGroups, kHudGroup_Count, pic.left, pic.right, kStatusBarInset, hud);
+  for (int i = 0; i < kHudGroup_Count; i++)
+    ppu->hudGroups[i] = (PpuHudGroup){ hud[i].x0, hud[i].x1, hud[i].shift };
+  ppu->hudGroupCount = kHudGroup_Count;
 
   const LayerSource *l1 = &g_layer[0];
   if (l1->kind == kLayer_Level) {
@@ -225,12 +317,13 @@ int SmwScreenShape_BeginFrame(Ppu *ppu) {
     ppu->boundRight = ppu->boundBottom = 30000;
   }
   MarginSelfCheck(ppu);
-  return ey;
+  *rows_after = pic.bottom;
+  return pic.top;
 }
 
 // SMW_MARGIN_CHECK=1: each frame, compare the Map16 source with VRAM for every tile of the
-// native view (where VRAM is fresh) and log the match rate per layer once a second. This
-// checks the margin source in every level mode the run visits.
+// native view (where VRAM is fresh) and log the mismatch count per layer once a second.
+// This checks the margin source in every level mode the run visits.
 static void MarginSelfCheck(Ppu *ppu) {
   static int enabled = -1;
   static long checked[2], mismatched[2];
@@ -240,7 +333,7 @@ static void MarginSelfCheck(Ppu *ppu) {
   if (!enabled)
     return;
   for (int layer = 0; layer < 2; layer++) {
-    if (g_layer[layer].kind == kLayer_Vram || !(ppu->screenEnabled[0] & (1 << layer)))
+    if (g_layer[layer].kind == kLayer_Vram || !((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & (1 << layer)))
       continue;
     // Skip the outer tile ring: the game streams those as the camera moves.
     for (int y = 1 + 16; y <= 224 - 16; y += 8) {
@@ -261,47 +354,55 @@ static void MarginSelfCheck(Ppu *ppu) {
             g_layer[1].kind, mismatched[1], checked[1]);
   }
 }
+
 // ---------------------------------------------------------------------------------------
-// Sprites in the margins. All of these return the upstream values when the margin is 0
-// (Original, native screens, Mode 7 levels), so those behave exactly as upstream.
+// Sprites in the picture. Spawn, erase and draw ranges move out with the picture's edges
+// (the same offsets the game uses from the native view's edges). With no margin these
+// return the upstream values, so Original, native screens and Mode 7 levels behave
+// exactly as upstream.
 
 int g_smw_slot_full_count;
 
+// Latched once per frame, before the game runs it (SmwScreenShape_WantMineOnly), so a
+// game mode change inside a frame cannot switch the sprite ranges halfway through.
+static bool g_sprite_margins_live;
+
 static bool SpriteMarginsLive(void) {
-  // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
-  return misc_game_mode >= 0x11 && misc_game_mode <= 0x14 && !(misc_nmito_use_flag & 0x80);
+  return g_sprite_margins_live;
 }
 
-int SmwSpriteMarginX(void) {
-  return SpriteMarginsLive() ? g_screen_extra_x : 0;
+static SmwPicture SpritePicture(void) {
+  SmwPicture none = { 0, 0, 0, 0 };
+  return SpriteMarginsLive() ? ComputePicture(g_screen_extra_x, g_screen_extra_y) : none;
 }
 
-int SmwSpriteMarginY(void) {
-  return SpriteMarginsLive() ? g_screen_extra_y : 0;
+int SmwSpriteMarginLeft(void) { return SpritePicture().left; }
+int SmwSpriteMarginRight(void) { return SpritePicture().right; }
+int SmwSpriteMarginTop(void) { return SpritePicture().top; }
+int SmwSpriteMarginBottom(void) { return SpritePicture().bottom; }
+
+uint16 SmwWidenOffscreenX(uint16 bound, bool left_side) {
+  return left_side ? (uint16)(bound - SmwSpriteMarginLeft()) : (uint16)(bound + SmwSpriteMarginRight());
 }
 
-uint16 SmwWidenOffscreenBound(uint16 bound, bool lower_side, int m) {
-  return lower_side ? (uint16)(bound - m) : (uint16)(bound + m);
+uint16 SmwWidenOffscreenY(uint16 bound, bool top_side) {
+  return top_side ? (uint16)(bound - SmwSpriteMarginTop()) : (uint16)(bound + SmwSpriteMarginBottom());
 }
 
 uint16 SmwMarginSpawnX(uint16 rel) {
-  int m = SmwSpriteMarginX();
   int r = (int16)rel;
-  if (m == 0)
-    return rel;
   if (r < 0)
-    return (uint16)(r - m);
+    return (uint16)(r - SmwSpriteMarginLeft());
   if (r >= 0xf0)
-    return (uint16)(r + m);
+    return (uint16)(r + SmwSpriteMarginRight());
   return rel;
 }
 
-int SmwSpriteDrawWiden(void) {
-  // OAM X is 9 bits and the PPU reads 256..383 as the right margin, 384..511 as the left.
-  // A sprite drawn with its base at most 0x140 + 31 right of the camera keeps its tiles
-  // (up to 32 px right of the base) below 384; on the left, tiles stay at or above 384.
-  // So sprites show up to 95 px into each margin.
-  return SmwSpriteMarginX() ? 31 : 0;
+bool SmwScreenShape_WantMineOnly(void) {
+  // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
+  g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
+      misc_game_mode >= 0x11 && misc_game_mode <= 0x14 && !(misc_nmito_use_flag & 0x80);
+  return g_sprite_margins_live;
 }
 
 void SmwScreenShape_ProbeBg3(Ppu *ppu) {
