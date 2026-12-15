@@ -192,7 +192,9 @@ static void AidMoveToCoin(int i) {
   int dx = tx - (int)player_xpos;
   if (!jump)
     dx = dx > 8 ? 8 : dx < -8 ? -8 : dx;
-  AidPlace(player_xpos + dx, ty);
+  // Far from the coin he travels along the top of the level, where no wall pushes him
+  // back, and comes down onto it.
+  AidPlace(player_xpos + dx, jump || abs(tx - (int)player_xpos) <= 8 ? ty : 16);
 }
 
 static void TestTouchCoins(void) {
@@ -242,7 +244,9 @@ static void TestTouchCoins(void) {
       int x, y;
       if (g_ram[a] == 0x37 && g_ram[0x10000 + a] == 1 && SmwCollect_AddrToPos((uint16)a, &x, &y)) {
         int dx = x + 8 - (int)player_xpos;
-        AidPlace(player_xpos + (dx > 8 ? 8 : dx < -8 ? -8 : dx), y - 32);
+        AidPlace(player_xpos + (dx > 8 ? 8 : dx < -8 ? -8 : dx), abs(dx) <= 8 ? y - 32 : 16);
+        if (getenv("SMW_COLLECT_LOG") && after % 60 == 30)
+          fprintf(stderr, "collect: aid pipe after=%d player %d,%d target %d,%d\n", after, player_xpos, player_ypos, x + 8, y - 32);
         if (dx == 0 && arrived < 0) {
           arrived = after;
           fprintf(stderr, "collect: test pipe %04X at %d,%d f=%d\n", a, x, y, snes_frame_counter);
