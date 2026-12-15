@@ -23,6 +23,25 @@ enum {
   kMotionMaxJump = 24,     // game pixels per step; a larger change snaps (room, pipe, wrap)
 };
 
+// Who drew each OAM entry (game-specific data, MotionPpu_SetOwnerFunc). An entry with an
+// owner moves with its owner's level position against the camera; the owner must be in
+// both steps with the same id, or the entry draws where it is now. Entries without an
+// owner are matched by OAM slot.
+enum { kMotionMaxOwners = 24 };
+typedef struct MotionOwner {
+  uint32_t id;       // unique per object (0 = none)
+  int16_t x, y;      // level position, game pixels
+} MotionOwner;
+typedef struct MotionOwners {
+  int count;
+  MotionOwner owner[kMotionMaxOwners];
+  int8_t of_entry[128];  // owner index per OAM entry, -1 = none
+  int16_t cam_x, cam_y;  // camera (the layer sprites are placed against)
+} MotionOwners;
+typedef void MotionOwnerFunc(MotionOwners *out);
+// Called at each logic step (after the game ran, before its render).
+void MotionPpu_SetOwnerFunc(MotionOwnerFunc *func);
+
 typedef struct MotionGroup {
   int8_t sx, sy;       // screen-pixel shift
   uint8_t prio;        // PPU priority level (draw order, low first)
