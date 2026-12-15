@@ -27,6 +27,7 @@
 #include "screen_shape.h"
 #include "smw_screen_shape.h"
 #include "motion_interp.h"
+#include "motion_ppu.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -436,7 +437,7 @@ static void RamHashLog_Step(void) {
 }
 
 static MotionPicture CurrentMotionPicture(void) {
-  return (MotionPicture){ g_present_rect, g_shape.scale, g_shape.picture_width, g_shape.picture_height };
+  return (MotionPicture){ g_present_rect, g_shape.scale, g_shape.picture_width, g_shape.picture_height, g_canvas };
 }
 
 // Draws the current PPU state again for an in-between picture.
@@ -478,13 +479,16 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
     // The plain path's ten columns (frame = refresh here; sleep = 0, vsync blocks in the
     // present), then: logic steps this refresh, alpha, present done (ms since start),
     // snaps (total), APU queue (logic frames), logic frames (total), in-between draw ms,
-    // measured refresh Hz, resyncs, dropped steps, paced.
-    fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x %d %.4f %.3f %u %d %u %.3f %.3f %u %u %d\n",
+    // measured refresh Hz, resyncs, dropped steps, paced, planes drawn (-1 = the step
+    // picture as is), and why it was not blended.
+    const int *dbg = MotionPpu_Debug();
+    fprintf(g_frame_log, "%u %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %02x %d %.4f %.3f %u %d %u %.3f %.3f %u %u %d %d %s %d %d %d %d %d %d %d %d\n",
             (unsigned)c->refreshes, FrameLogMs(g_frame_log_t0, t0), FrameLogMs(g_frame_log_prev, li.presented_at),
             FrameLogMs(0, update_ticks), FrameLogMs(0, render_ticks), li.present_ms, 0.0,
             FrameLogMs(0, g_perf_game_ticks), FrameLogMs(0, g_apu_lock_wait_ticks), g_ram[0x100],
             tick.steps, tick.snap ? 1.0 : tick.alpha, FrameLogMs(g_frame_log_t0, li.presented_at), li.snaps,
-            RtlApuQueueSize(), *frame_ctr, li.interp_ms, li.refresh_hz, c->resyncs, c->dropped_steps, li.paced);
+            RtlApuQueueSize(), *frame_ctr, li.interp_ms, li.refresh_hz, c->resyncs, c->dropped_steps, li.paced,
+            li.planes, li.snap_reason ? li.snap_reason : "-", dbg[0], dbg[1], dbg[2], dbg[3], dbg[4], dbg[5], dbg[6], dbg[7]);
     g_frame_log_prev = li.presented_at;
   }
   return is_replay;

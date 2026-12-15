@@ -1,0 +1,378 @@
+#include "motion_ppu.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common_rtl.h"
+#include "snes/dma.h"
+#include "snes/ppu.h"
+#include "snes/snes.h"
+
+extern bool g_new_ppu;
+extern Snes *g_snes;
+
+enum {
+  kLineBase = 64,                    // line index = PPU line + kLineBase (margins reach -63)
+  kLines = kLineBase + 225 + 64 + 1,
+  kLayers = 3,                       // BG1..BG3 (mode 1)
+};
+
+// What one logic step's render showed, per line and per OAM entry.
+typedef struct StepRecord {
+  bool valid;
+  uint8_t game_mode;
+  int picture_w, picture_h;
+  bool unsafe;                       // mode 7, mosaic or a fade on some line
+  bool have_origin;
+  intptr_t origin;                   // canvas address of view pixel (0, line 1): moves when
+  uint32_t pitch;                    //   the picture slides against a level bound
+  bool seen[kLines];
+  uint8_t bgmode[kLines];
+  bool bg3_docked[kLines];           // BG3 is the status bar on this line (fixed in the canvas)
+  uint16_t h[kLines][kLayers], v[kLines][kLayers];
+  int16_t obj_x[128], obj_y[128];    // 9-bit X (plus the docked HUD's move), 8-bit Y as in OAM
+  uint8_t obj_big[128];
+} StepRecord;
+
+// Everything a render reads or writes: the PPUs, DMA (HDMA tables), the SNES state (IRQ
+// line) and RAM (the IRQ handler writes flags).
+typedef struct RenderState {
+  Ppu a, b;
+  Dma dma;
+  Snes snes;
+  uint8_t ram[0x20000];
+} RenderState;
+
+typedef struct LineShift {
+  int16_t ih[kLayers], iv[kLayers];  // whole game pixels added to the registers
+  int8_t sx[kLayers], sy[kLayers];   // screen-pixel shift of the layer on this line
+  uint16_t saved_h[kLayers], saved_v[kLayers];
+} LineShift;
+
+static struct {
+  StepRecord rec[2];
+  int cur;                           // rec[cur] = last step, rec[cur ^ 1] = the one before
+  enum { kIdle, kRecording, kInBetween } mode;
+  // In-between render state.
+  double alpha;
+  int scale;
+  uint8_t *map;
+  const uint8_t *canvas;
+  LineShift line;
+  int slide_x;                       // canvas columns the picture slid since the previous step
+  int8_t obj_sx[128], obj_sy[128];
+  uint8_t group_of[16][16][16];      // [prio][sx + 8][sy + 8] -> group id (0 = none yet)
+  MotionGroup groups[kMotionMaxGroups];
+  int group_count;
+  const char *snap_reason;
+  int debug[8];                      // line 120 BG1, line 100 BG2: current H, previous H, whole px, screen px
+  // The state before the last step's render (an in-between render starts from it) and
+  // the state after it (restored after an in-between render).
+  Ppu *ppu_a, *ppu_b;
+  RenderState pre, post;
+} g_mp;
+
+static int Wrap(int d, int period) {
+  d &= period - 1;
+  return d >= period / 2 ? d - period : d;
+}
+
+static int Round(double v) {
+  return (int)floor(v + 0.5);
+}
+
+// ---- Recording (a logic step's render) ----
+
+static void RecordOam(StepRecord *r, const Ppu *ppu);
+
+static void RecordLine(Ppu *ppu, int line) {
+  int i = line + kLineBase;
+  if (i < 0 || i >= kLines)
+    return;
+  StepRecord *r = &g_mp.rec[g_mp.cur];
+  if (!r->have_origin) {
+    // First line: the screen shape has placed the picture and docked the HUD.
+    r->have_origin = true;
+    r->origin = (intptr_t)ppu->renderBuffer + (intptr_t)ppu->extraLeftRight * 4;
+    r->pitch = ppu->renderPitch;
+    RecordOam(r, ppu);
+  }
+  r->seen[i] = true;
+  r->bgmode[i] = ppu->bgmode & 7;
+  r->bg3_docked[i] = ppu->bg3ClipToView;
+  for (int l = 0; l < kLayers; l++) {
+    r->h[i][l] = ppu->hScroll[l];
+    r->v[i][l] = ppu->vScroll[l];
+  }
+  bool mosaic = PPU_mosaicSize(ppu) > 1 && (ppu->mosaic & 0xf);
+  bool fade = !PPU_forcedBlank(ppu) && PPU_brightness(ppu) != 15;
+  if (r->bgmode[i] == 7 || mosaic || fade)
+    r->unsafe = true;
+}
+
+static void RecordOam(StepRecord *r, const Ppu *ppu) {
+  bool ext = ppu->extended && !ppu->objViewOnly;
+  for (int e = 0; e < 128; e++) {
+    uint16_t w = ppu->oam[e * 2];
+    int hi = ppu->highOam[e >> 2] >> ((e & 3) * 2);
+    r->obj_x[e] = (int16_t)(((w & 0xff) | (hi & 1) << 8) + (ext ? ppu->objOffsetX[e] : 0));
+    r->obj_y[e] = (int16_t)(w >> 8);
+    r->obj_big[e] = (hi >> 1) & 1;
+  }
+}
+
+// ---- In-between render ----
+
+static uint8_t GroupFor(int prio, int sx, int sy, int x, int y) {
+  if (sx == 0 && sy == 0)
+    return 0;
+  uint8_t *slot = &g_mp.group_of[prio & 15][(sx + 8) & 15][(sy + 8) & 15];
+  if (*slot == 0) {
+    if (g_mp.group_count >= kMotionMaxGroups)
+      return 0;  // out of planes: draw it unshifted
+    *slot = (uint8_t)g_mp.group_count;
+    g_mp.groups[g_mp.group_count++] = (MotionGroup){ (int8_t)sx, (int8_t)sy, (uint8_t)prio, (int16_t)x, (int16_t)y, (int16_t)x, (int16_t)y };
+  }
+  MotionGroup *g = &g_mp.groups[*slot];
+  if (x < g->x0) g->x0 = (int16_t)x;
+  if (x >= g->x1) g->x1 = (int16_t)(x + 1);
+  if (y < g->y0) g->y0 = (int16_t)y;
+  if (y >= g->y1) g->y1 = (int16_t)(y + 1);
+  return *slot;
+}
+
+// Before a line: blend each layer's scroll between the two steps on this line.
+static void ShiftLine(Ppu *ppu, int line) {
+  LineShift *s = &g_mp.line;
+  memset(s, 0, sizeof(*s));
+  int i = line + kLineBase;
+  const StepRecord *prev = &g_mp.rec[g_mp.cur ^ 1];
+  bool have_prev = i >= 0 && i < kLines && prev->seen[i] && prev->bgmode[i] == (ppu->bgmode & 7);
+  double back = 1.0 - g_mp.alpha;
+  for (int l = 0; l < kLayers; l++) {
+    s->saved_h[l] = ppu->hScroll[l];
+    s->saved_v[l] = ppu->vScroll[l];
+    if (!have_prev)
+      continue;
+    // Content sits at origin - scroll in the canvas, so a picture that slid moves it too;
+    // the docked status bar does not move with the picture.
+    int slide = l == 2 && ppu->bg3ClipToView ? 0 : g_mp.slide_x;
+    int dh = Wrap(ppu->hScroll[l] - prev->h[i][l], 1024) - slide;
+    int dv = Wrap(ppu->vScroll[l] - prev->v[i][l], 1024);
+    if (abs(dh) > kMotionMaxJump || abs(dv) > kMotionMaxJump)
+      continue;
+    // Scroll at alpha: current - (1 - alpha) * delta. Content moves against the scroll.
+    double oh = -back * dh, ov = -back * dv;
+    int ih = Round(oh), iv = Round(ov);
+    s->ih[l] = (int16_t)ih;
+    s->iv[l] = (int16_t)iv;
+    s->sx[l] = (int8_t)Round(-(oh - ih) * g_mp.scale);
+    if ((line == 120 && l == 0) || (line == 100 && l == 1)) {
+      int *d = g_mp.debug + l * 4;
+      d[0] = ppu->hScroll[l];
+      d[1] = prev->h[i][l];
+      d[2] = ih;
+      d[3] = s->sx[l];
+    }
+    s->sy[l] = (int8_t)Round(-(ov - iv) * g_mp.scale);
+    ppu->hScroll[l] = (uint16_t)((ppu->hScroll[l] + ih) & 0x3ff);
+    ppu->vScroll[l] = (uint16_t)((ppu->vScroll[l] + iv) & 0x3ff);
+  }
+}
+
+// After a line: restore the registers and give each pixel the group of its winner.
+static void MapLine(Ppu *ppu, int line) {
+  LineShift *s = &g_mp.line;
+  for (int l = 0; l < kLayers; l++) {
+    ppu->hScroll[l] = s->saved_h[l];
+    ppu->vScroll[l] = s->saved_v[l];
+  }
+  int left = -(int)ppu->extraLeftCur, right = 256 + ppu->extraRightCur;
+  const uint8_t *row = ppu->renderBuffer + ((ptrdiff_t)line - 1) * (ptrdiff_t)ppu->renderPitch;
+  ptrdiff_t first = (row + ((ptrdiff_t)ppu->extraLeftRight + left) * 4 - g_mp.canvas) / 4;
+  int w = (int)(ppu->renderPitch / 4);
+  int cy = (int)(first / w), cx0 = (int)(first % w);
+  if (first < 0)
+    return;
+  uint8_t *map = g_mp.map + first;
+  int n = right - left;
+  if (PPU_forcedBlank(ppu) || !g_new_ppu) {
+    memset(map, 0, n);
+    return;
+  }
+  const PpuZbufType *z = ppu->bgBuffers[0].data + kPpuExtraLeftRight + left;
+  const PpuZbufType *zsub = ppu->bgBuffers[1].data + kPpuExtraLeftRight + left;
+  const uint8_t *oi = ppu->objIndex + kPpuExtraLeftRight + left;
+  // Where the main screen shows the backdrop and color math adds the sub screen (SMW puts
+  // some backgrounds there), the picture is the sub screen's pixel: move it with its layer.
+  // Same condition as PpuDrawWholeLine's sub screen render.
+  bool sub = PPU_preventMathMode(ppu) != 3 && PPU_addSubscreen(ppu) && (PPU_mathEnabled(ppu) & 0x20) &&
+      ppu->screenEnabled[1] != 0;
+  for (int x = 0; x < n; x++) {
+    PpuZbufType zz = z[x];
+    if (sub && ((zz >> 8) & 0xf) == 5 && (zsub[x] & 0xff) != 0)
+      zz = zsub[x];
+    int layer = (zz >> 8) & 0xf, prio = zz >> 12;
+    int sx = 0, sy = 0;
+    if (layer < kLayers) {
+      sx = s->sx[layer];
+      sy = s->sy[layer];
+    } else if (layer == 4 || layer == 6) {
+      sx = g_mp.obj_sx[oi[x] & 127];
+      sy = g_mp.obj_sy[oi[x] & 127];
+    }
+    map[x] = GroupFor(prio, sx, sy, cx0 + x, cy);
+  }
+}
+
+static void LineHook(Ppu *ppu, int line, bool after) {
+  if (g_mp.mode == kRecording) {
+    if (!after)
+      RecordLine(ppu, line);
+  } else if (g_mp.mode == kInBetween) {
+    if (!after)
+      ShiftLine(ppu, line);
+    else
+      MapLine(ppu, line);
+  }
+}
+
+// Sprites: blend each OAM entry's position between the two steps, by entry. An entry
+// that is hidden in either step, changed size, or jumped too far draws where it is now.
+static void ShiftSprites(Ppu *ppu) {
+  const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  double back = 1.0 - g_mp.alpha;
+  for (int e = 0; e < 128; e++) {
+    g_mp.obj_sx[e] = g_mp.obj_sy[e] = 0;
+    if (cur->obj_y[e] == 0xf0 || prev->obj_y[e] == 0xf0 || cur->obj_big[e] != prev->obj_big[e])
+      continue;
+    int dx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
+    int dy = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
+    if (abs(dx) > kMotionMaxJump || abs(dy) > kMotionMaxJump || (dx == 0 && dy == 0))
+      continue;
+    double ox = -back * dx, oy = -back * dy;
+    int ix = Round(ox), iy = Round(oy);
+    int y = (cur->obj_y[e] + iy) & 0xff;
+    if (y == 0xf0)
+      iy += iy < 0 ? 1 : -1, y = (cur->obj_y[e] + iy) & 0xff;  // 0xf0 would hide it
+    int x = (cur->obj_x[e] + ix) & 0x1ff;
+    ppu->oam[e * 2] = (uint16_t)((x & 0xff) | y << 8);
+    uint8_t *hi = &ppu->highOam[e >> 2];
+    int bit = (e & 3) * 2;
+    *hi = (uint8_t)((*hi & ~(1 << bit)) | ((x >> 8) & 1) << bit);
+    g_mp.obj_sx[e] = (int8_t)Round((ox - ix) * g_mp.scale);
+    g_mp.obj_sy[e] = (int8_t)Round((oy - iy) * g_mp.scale);
+  }
+}
+
+static void SaveState(RenderState *s) {
+  g_mp.ppu_a = g_ppu;
+  g_mp.ppu_b = g_snes->ppu != g_ppu ? g_snes->ppu : NULL;
+  memcpy(&s->a, g_mp.ppu_a, sizeof(Ppu));
+  if (g_mp.ppu_b)
+    memcpy(&s->b, g_mp.ppu_b, sizeof(Ppu));
+  memcpy(&s->dma, g_dma, sizeof(Dma));
+  memcpy(&s->snes, g_snes, sizeof(Snes));
+  memcpy(s->ram, g_ram, sizeof(s->ram));
+}
+
+// Copies a saved state back, keeping where each PPU draws (the frontend sets that).
+static void LoadState(const RenderState *s) {
+  Ppu *targets[2] = { g_mp.ppu_a, g_mp.ppu_b };
+  const Ppu *sources[2] = { &s->a, &s->b };
+  for (int i = 0; i < 2; i++) {
+    if (!targets[i])
+      continue;
+    uint8_t *buffer = targets[i]->renderBuffer;
+    uint32_t pitch = targets[i]->renderPitch;
+    memcpy(targets[i], sources[i], sizeof(Ppu));
+    targets[i]->renderBuffer = buffer;
+    targets[i]->renderPitch = pitch;
+  }
+  memcpy(g_dma, &s->dma, sizeof(Dma));
+  memcpy(g_snes, &s->snes, sizeof(Snes));
+  memcpy(g_ram, s->ram, sizeof(s->ram));
+}
+
+// ---- Interface ----
+
+void MotionPpu_BeginStep(void) {
+  g_mp.cur ^= 1;
+  StepRecord *r = &g_mp.rec[g_mp.cur];
+  r->valid = false;
+  r->unsafe = false;
+  memset(r->seen, 0, sizeof(r->seen));
+  r->game_mode = g_ram[0x100];
+  r->have_origin = false;
+  SaveState(&g_mp.pre);
+  g_mp.mode = kRecording;
+  g_ppu_line_hook = &LineHook;
+}
+
+void MotionPpu_EndStep(int picture_w, int picture_h) {
+  StepRecord *r = &g_mp.rec[g_mp.cur];
+  g_ppu_line_hook = NULL;
+  g_mp.mode = kIdle;
+  r->picture_w = picture_w;
+  r->picture_h = picture_h;
+  r->valid = true;
+}
+
+// How far the picture moved in the canvas between two steps (rows, columns).
+static void Slide(const StepRecord *cur, const StepRecord *prev, int *rows, int *cols) {
+  intptr_t d = cur->origin - prev->origin, pitch = (intptr_t)cur->pitch;
+  intptr_t r = d >= 0 ? (d + pitch / 2) / pitch : -((-d + pitch / 2) / pitch);
+  *rows = (int)r;
+  *cols = (int)((d - r * pitch) / 4);
+}
+
+static const char *SnapReason(void) {
+  const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  if (!g_new_ppu) return "old-renderer";
+  if (!cur->valid || !prev->valid) return "no-previous-step";
+  if (cur->game_mode != prev->game_mode) return "game-mode";
+  if (cur->picture_w != prev->picture_w || cur->picture_h != prev->picture_h) return "picture-size";
+  if (cur->unsafe || prev->unsafe) return "mode7-mosaic-fade";
+  if (!cur->have_origin || !prev->have_origin || cur->pitch != prev->pitch) return "no-origin";
+  int rows, cols;
+  Slide(cur, prev, &rows, &cols);
+  if (rows != 0) return "picture-slid-vertically";
+  return NULL;
+}
+
+bool MotionPpu_BeginInBetween(double alpha, int scale, uint8_t *map, const uint8_t *canvas) {
+  g_mp.snap_reason = SnapReason();
+  if (g_mp.snap_reason)
+    return false;
+  int rows;
+  Slide(&g_mp.rec[g_mp.cur], &g_mp.rec[g_mp.cur ^ 1], &rows, &g_mp.slide_x);
+  g_mp.alpha = alpha;
+  g_mp.scale = scale;
+  g_mp.map = map;
+  g_mp.canvas = canvas;
+  memset(g_mp.group_of, 0, sizeof(g_mp.group_of));
+  g_mp.group_count = 1;  // id 0: unshifted
+  SaveState(&g_mp.post);
+  LoadState(&g_mp.pre);
+  ShiftSprites(g_ppu);
+  g_mp.mode = kInBetween;
+  g_ppu_line_hook = &LineHook;
+  return true;
+}
+
+int MotionPpu_EndInBetween(const MotionGroup **groups) {
+  g_ppu_line_hook = NULL;
+  g_mp.mode = kIdle;
+  LoadState(&g_mp.post);
+  *groups = g_mp.groups;
+  return g_mp.group_count;
+}
+
+const int *MotionPpu_Debug(void) {
+  return g_mp.debug;
+}
+
+const char *MotionPpu_SnapReason(void) {
+  return g_mp.snap_reason;
+}

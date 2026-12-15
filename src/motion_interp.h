@@ -18,6 +18,7 @@ typedef struct MotionPicture {
   SDL_Rect dst;      // picture rect in window pixels
   int scale;         // window pixels per game pixel
   int width, height; // picture size in game pixels
+  const uint8_t *canvas;  // the buffer the PPU draws into (pitch width * 4)
 } MotionPicture;
 
 // Renders the current PPU state into buf (picture-sized, 32-bit pixels).
@@ -49,6 +50,8 @@ typedef struct MotionLogInfo {
   uint32_t snaps;         // refreshes drawn without blending, total
   bool paced;             // vsync did not block; the frame pacer times refreshes
   double refresh_hz;      // measured
+  int planes;             // planes drawn over the in-between base; -1 = the step picture
+  const char *snap_reason;  // when planes < 0
 } MotionLogInfo;
 MotionLogInfo MotionInterp_LogInfo(void);
 const MotionClock *MotionInterp_Clock(void);
