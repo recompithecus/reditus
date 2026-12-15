@@ -74,6 +74,8 @@ static struct {
   LineShift line;
   int slide_x;                       // canvas columns the picture slid since the previous step
   int8_t obj_sx[128], obj_sy[128];
+  int cobj_ix, cobj_sx, cobj_sy;      // the canvas object's shift (MotionPpu_CanvasObject)
+  int16_t obj_ix[128], obj_iy[128];  // whole game pixels each OAM entry was moved by
   uint8_t group_of[16][16][16];      // [prio][sx + 8][sy + 8] -> group id (0 = none yet)
   MotionGroup groups[kMotionMaxGroups];
   int group_count;
@@ -326,6 +328,7 @@ static void ShiftSprites(Ppu *ppu) {
   g_mp.oam_shifted = true;
   for (int e = 0; e < 128; e++) {
     g_mp.obj_sx[e] = g_mp.obj_sy[e] = 0;
+    g_mp.obj_ix[e] = g_mp.obj_iy[e] = 0;
     int dx, dy;
     if (!EntryMotion(cur, prev, e, &dx, &dy))
       continue;
@@ -341,6 +344,7 @@ static void ShiftSprites(Ppu *ppu) {
     uint8_t *hi = &ppu->highOam[e >> 2];
     int bit = (e & 3) * 2;
     *hi = (uint8_t)((*hi & ~(1 << bit)) | ((x >> 8) & 1) << bit);
+    g_mp.obj_ix[e] = (int16_t)ix, g_mp.obj_iy[e] = (int16_t)iy;
     g_mp.obj_sx[e] = (int8_t)Round((ox - ix) * g_mp.scale);
     g_mp.obj_sy[e] = (int8_t)Round((oy - iy) * g_mp.scale);
   }
@@ -434,9 +438,13 @@ void MotionPpu_BeginStep(int picture_w, int picture_h, const MotionShift *shift)
   g_ppu_line_hook = &LineHook;
 }
 
+static void ProbeDrawn(void);
+
 int MotionPpu_EndStep(const MotionGroup **groups, int *count) {
   StepRecord *r = &g_mp.rec[g_mp.cur];
   g_ppu_line_hook = NULL;
+  if (g_mp.mode & kShift)
+    ProbeDrawn();
   RestoreOam(g_ppu);
   r->valid = true;
   bool shifted = (g_mp.mode & kShift) != 0;
@@ -484,6 +492,17 @@ static void StartSprites(Ppu *ppu) {
     return;
   }
   ShiftSprites(ppu);
+  // The screen shape decoded each tile's real position (objHint) from OAM before this
+  // first line, i.e. unshifted, and an extended frame draws tiles there: move those too.
+  // (An in-between render shifts OAM before the decode, so it needs nothing here.)
+  if (ppu->extended) {
+    for (int e = 0; e < 128; e++) {
+      if (ppu->objHintX[e] != kPpuNoObjHint)
+        ppu->objHintX[e] = (int16_t)(ppu->objHintX[e] + g_mp.obj_ix[e]);
+      if (ppu->objHintY[e] != kPpuNoObjHint)
+        ppu->objHintY[e] = (int16_t)(ppu->objHintY[e] + g_mp.obj_iy[e]);
+    }
+  }
 }
 
 static const char *SnapReason(void) {
@@ -517,6 +536,7 @@ bool MotionPpu_BeginInBetween(const MotionShift *shift) {
 
 int MotionPpu_EndInBetween(const MotionGroup **groups) {
   g_ppu_line_hook = NULL;
+  ProbeDrawn();
   g_mp.mode = 0;
   g_mp.oam_shifted = false;  // the state load below restores OAM
   LoadState(&g_mp.post);
@@ -548,12 +568,88 @@ void MotionPpu_MarkLayerBox(int layer, int x0, int y0, int x1, int y1) {
       g_mp.map[(size_t)y * w + x] = GroupFor(15, sx, sy, x, y);
 }
 
+void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy) {
+  g_mp.cobj_ix = g_mp.cobj_sx = g_mp.cobj_sy = 0;
+  *ix = *iy = 0;
+  if (!(g_mp.mode & kShift))
+    return;
+  dx += g_mp.slide_x;  // as an OAM entry's motion (EntryMotion)
+  if (abs(dx) > kMotionMaxJump || abs(dy) > kMotionMaxJump)
+    return;
+  double back = 1.0 - g_mp.alpha, ox = -back * dx, oy = -back * dy;
+  *ix = Round(ox), *iy = Round(oy);
+  g_mp.cobj_ix = *ix;
+  g_mp.cobj_sx = Round((ox - *ix) * g_mp.scale);
+  g_mp.cobj_sy = Round((oy - *iy) * g_mp.scale);
+}
+
+void MotionPpu_MarkCanvasPixel(bool object, int x, int y) {
+  if (!(g_mp.mode & kShift) || !g_mp.map || !g_mp.canvas)
+    return;
+  int w = g_mp.rec[g_mp.cur].picture_w, h = g_mp.rec[g_mp.cur].picture_h;
+  if (x < 0 || y < 0 || x >= w || y >= h)
+    return;
+  g_mp.map[(size_t)y * w + x] = object ? GroupFor(15, g_mp.cobj_sx, g_mp.cobj_sy, x, y) : 0;
+}
+
 int MotionPpu_ObjPixels(void) {
   return g_mp.obj_pixels;
 }
 
 const int *MotionPpu_Debug(void) {
   return g_mp.debug;
+}
+
+// SMW_MOTION_PROBE_DRAWN=1: after each picture drawn at alpha, for each tile whose owner
+// (with an id) did not move in the level, where the tile was drawn (window pixels, X)
+// against where layer 1 put level X 0 on line 112. Constant for a level-fixed sprite.
+static void ProbeDrawn(void) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+  const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  int li = 112 + kLineBase;
+  if (!enabled || !g_ppu->extended || !cur->seen[li])
+    return;
+  int k = g_mp.scale;
+  int layer0 = -(cur->h[li][0] + g_mp.layer_ih[0]) * k + g_mp.layer_sx[0];
+  for (int e = 0; e < 128; e++) {
+    int o = cur->owners.of_entry[e];
+    if (e == 68 && cur->owners.has_pos[e] && g_ppu->objDrawnX[e] != kPpuNoObjHint) {
+      // The player's first OAM entry: its owner position (where the game drew from).
+      int wx = cur->owners.pos_x[e] + cur->owners.cam_x, drawn = g_ppu->objDrawnX[e] * k + g_mp.obj_sx[e];
+      fprintf(stderr, "drawn-probe f=%d step=%d e=%d id=player moved=1 wx=%d tile=%d layer0=%d rel=0\n", snes_frame_counter,
+              (g_mp.mode & kRecord) != 0, e, wx, drawn, layer0);
+    }
+    if (o < 0 || g_ppu->objDrawnX[e] == kPpuNoObjHint)
+      continue;
+    const MotionOwner *a = &cur->owners.owner[o];
+    for (int i = 0; i < prev->owners.count; i++) {
+      const MotionOwner *b = &prev->owners.owner[i];
+      if (b->id == a->id) {
+        int drawn = g_ppu->objDrawnX[e] * k + g_mp.obj_sx[e];
+        fprintf(stderr, "drawn-probe f=%d step=%d e=%d id=%x moved=%d wx=%d tile=%d layer0=%d rel=%d\n", snes_frame_counter,
+                (g_mp.mode & kRecord) != 0, e, (unsigned)a->id, b->x != a->x || b->y != a->y, a->x, drawn, layer0,
+                drawn - layer0 - a->x * k);
+        break;
+      }
+    }
+  }
+}
+
+void MotionPpu_ProbeCanvasObject(const char *name, int level_x, int view_x) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+  const StepRecord *cur = &g_mp.rec[g_mp.cur];
+  int li = 112 + kLineBase;
+  if (!enabled || !(g_mp.mode & kShift) || !g_ppu->extended || !cur->seen[li])
+    return;
+  int k = g_mp.scale;
+  int layer0 = -(cur->h[li][0] + g_mp.layer_ih[0]) * k + g_mp.layer_sx[0];
+  int drawn = (view_x + g_mp.cobj_ix) * k + g_mp.cobj_sx;
+  fprintf(stderr, "drawn-probe f=%d step=%d e=0 id=%s moved=1 wx=%d tile=%d layer0=%d rel=0\n", snes_frame_counter,
+          (g_mp.mode & kRecord) != 0, name, level_x, drawn, layer0);
 }
 
 const char *MotionPpu_SnapReason(void) {

@@ -95,4 +95,18 @@ int MotionPpu_ObjPixels(void);
 void MotionPpu_LayerScrollShift(int layer, int *dx, int *dy);
 void MotionPpu_MarkLayerBox(int layer, int x0, int y0, int x1, int y1);
 
+// An object the game side draws over the finished picture itself (not through OAM, e.g.
+// the co-op partner): dx, dy is its screen motion over the step (game pixels, as drawn).
+// Gives the whole pixels to add to where it is now so it sits where it was drawn on this
+// picture, and makes it the canvas object that MotionPpu_MarkCanvasPixel's object pixels
+// move with (by the remaining screen-pixel shift). 0, 0 when no picture is drawn at
+// alpha, or when the motion is a jump (it then draws where it is now).
+void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy);
+// Gives a canvas pixel drawn over the picture its motion: the canvas object's (object) or
+// none (a still overlay, such as a HUD glyph).
+void MotionPpu_MarkCanvasPixel(bool object, int x, int y);
+// SMW_MOTION_PROBE_DRAWN: logs where the canvas object was drawn (view x, game pixels,
+// before MotionPpu_CanvasObject's whole pixels) against layer 1, as for OAM tiles.
+void MotionPpu_ProbeCanvasObject(const char *name, int level_x, int view_x);
+
 #endif  // SMW_MOTION_PPU_H_
