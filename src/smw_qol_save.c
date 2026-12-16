@@ -14,9 +14,11 @@
 //    changes are recorded (SmwQol_ApplyRecorded); SaveGame writes saves/<title>.srm in the
 //    game's own format, so the file stays byte-compatible with the game.
 // 3. When no path event follows the exit (a level cleared again, an exit already found),
-//    the game never reaches UpdateSaveBuffer and asks nothing. So once the player stands
-//    still on the map with the save still pending (flag_show_save_prompt), the same two
-//    calls run between frames: UpdateSaveBuffer, then SaveGame (prompt left closed).
+//    OwEventProcess00_CheckIfEventShouldRun sends the game to the save tiles' way only on
+//    a save tile (exit action 0xE0, which saves at once in HandleLevelBeaten) and skips the
+//    rest. A hook there takes that way for every cleared exit (that frame runs as C only
+//    too). As a last resort, when Mario stands still with a save still pending
+//    (flag_show_save_prompt), UpdateSaveBuffer and SaveGame run between frames.
 // A death or a Start+Select exit (misc_exit_level_action not 1-127) saves nothing, as in
 // the game.
 #include <stdio.h>
@@ -33,8 +35,11 @@ enum {
   kOwProcessStandingStill = 3,
 };
 
+enum { kExitSaveTile = 0xe0, kOwProcessActivateEvents = 1 };
+
+// A cleared exit (1-127), or the save tiles' way it was sent (0xE0).
 static bool ClearedExit(void) {
-  return (int8)misc_exit_level_action > 0;
+  return (int8)misc_exit_level_action > 0 || misc_exit_level_action == kExitSaveTile;
 }
 
 bool SmwQol_SaveEveryExit(void) {
@@ -42,8 +47,9 @@ bool SmwQol_SaveEveryExit(void) {
 }
 
 bool SmwQolSave_WantMineOnly(void) {
-  return misc_game_mode == kModeShowOverworld && pointer_current_overworld_process == kOwProcessLevelBeaten &&
-         ClearedExit();
+  return misc_game_mode == kModeShowOverworld && ClearedExit() &&
+         (pointer_current_overworld_process == kOwProcessLevelBeaten ||
+          (pointer_current_overworld_process == kOwProcessActivateEvents && pointer_overworld_event_process == 0));
 }
 
 static void SaveInsteadOfPrompt(void *ctx) {
