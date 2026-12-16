@@ -35,21 +35,16 @@ typedef struct QolKey {
 } QolKey;
 
 static bool SetContinue(const char *v) { return SetBool(&g_qol.continue_latest, v); }
+
 static bool SetSaveEveryExit(const char *v) { return SetBool(&g_qol.save_every_exit, v); }
+
 static bool SetRetry(const char *v) { return SetBool(&g_qol.retry, v); }
 
 static bool SetSkipTally(const char *v) { return SetBool(&g_qol.skip_tally, v); }
 
 static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); }
+
 static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
-static bool SetPlayTime(const char *v) { return SetBool(&g_qol.play_time, v); }
-static bool SetAchievements(const char *v) { return SetBool(&g_qol.achievements, v); }
-static bool SetAchievementSet(const char *v) {
-  if (strlen(v) >= sizeof(g_qol.achievement_set))
-    return false;
-  strcpy(g_qol.achievement_set, v);
-  return true;
-}
 
 static bool SetMapSpeed(const char *v) {
   bool off;
@@ -68,39 +63,21 @@ static bool SetMapSpeed(const char *v) {
 static bool SetExitAnywhere(const char *v) { return SetBool(&g_qol.exit_anywhere, v); }
 
 static bool SetRewind(const char *v) { return SetBool(&g_qol.rewind, v); }
+
 static bool SetRewindSeconds(const char *v) {
   char *end;
   long n = strtol(v, &end, 10);
   if (end == v || *end || n < 1 || n > 60)
     return false;
   g_qol.rewind_seconds = (uint8_t)n;
+  return true;
+}
+
 static bool SetHud(const char *v) {
   static const char *const kNames[] = { "Normal", "Minimal", "Hidden" };
   for (int i = 0; i < 3; i++)
     if (EqNoCase(v, kNames[i])) {
       g_qol.hud = (uint8_t)i;
-static bool SetCrt(const char *v) {
-  static const char *const kNames[] = { "Off", "Scanlines", "Crt" };
-  for (int i = 0; i < 3; i++)
-    if (EqNoCase(v, kNames[i])) {
-      g_qol.crt = (uint8_t)i;
-
-static bool SetPercent(uint8_t *p, const char *v) {
-  char *end;
-  long n = strtol(v, &end, 10);
-  if (end == v || (*end && strcmp(end, "%") != 0) || n < 0 || n > 100)
-    return false;
-  *p = (uint8_t)n;
-  return true;
-}
-static bool SetMusicVolume(const char *v) { return SetPercent(&g_qol.music_volume, v); }
-static bool SetSfxVolume(const char *v) { return SetPercent(&g_qol.sfx_volume, v); }
-static bool SetMono(const char *v) { return SetBool(&g_qol.mono, v); }
-
-static bool SetCompanionPort(const char *v) { return SetBool(&g_qol.companion_port, v); }
-static bool SetCompanionWrites(const char *v) { return SetBool(&g_qol.companion_writes, v); }
-
-static const QolKey kQolKeys[] = {
       return true;
     }
   return false;
@@ -130,14 +107,50 @@ static bool SetHudHide(const char *v) {
       return false;
   }
   g_qol.hud_hide = bits;
-
-static bool SetNativeToggle(const char *v) { return SetBool(&g_qol.native_toggle, v); }
-
-static const QolKey kQolKeys[] = {
   return true;
 }
 
-static const QolKey kQolKeys[] = {
+static bool SetPlayTime(const char *v) { return SetBool(&g_qol.play_time, v); }
+
+static bool SetAchievements(const char *v) { return SetBool(&g_qol.achievements, v); }
+
+static bool SetAchievementSet(const char *v) {
+  if (strlen(v) >= sizeof(g_qol.achievement_set))
+    return false;
+  strcpy(g_qol.achievement_set, v);
+  return true;
+}
+
+static bool SetCrt(const char *v) {
+  static const char *const kNames[] = { "Off", "Scanlines", "Crt" };
+  for (int i = 0; i < 3; i++)
+    if (EqNoCase(v, kNames[i])) {
+      g_qol.crt = (uint8_t)i;
+      return true;
+    }
+  return false;
+}
+
+static bool SetNativeToggle(const char *v) { return SetBool(&g_qol.native_toggle, v); }
+
+static bool SetPercent(uint8_t *p, const char *v) {
+  char *end;
+  long n = strtol(v, &end, 10);
+  if (end == v || (*end && strcmp(end, "%") != 0) || n < 0 || n > 100)
+    return false;
+  *p = (uint8_t)n;
+  return true;
+}
+
+static bool SetMusicVolume(const char *v) { return SetPercent(&g_qol.music_volume, v); }
+
+static bool SetSfxVolume(const char *v) { return SetPercent(&g_qol.sfx_volume, v); }
+
+static bool SetMono(const char *v) { return SetBool(&g_qol.mono, v); }
+
+static bool SetCompanionPort(const char *v) { return SetBool(&g_qol.companion_port, v); }
+
+static bool SetCompanionWrites(const char *v) { return SetBool(&g_qol.companion_writes, v); }
 
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
@@ -146,8 +159,6 @@ static const QolKey kQolKeys[] = {
   { "SkipTally", "skip-tally", true, SetSkipTally },
   { "SkipIntro", "skip-intro", true, SetSkipIntro },
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
-
-static const QolKey kQolKeys[] = {
   { "MapSpeed", "map-speed", false, SetMapSpeed },
   { "ExitAnywhere", "exit-anywhere", true, SetExitAnywhere },
   { "Rewind", "rewind", true, SetRewind },
@@ -155,12 +166,10 @@ static const QolKey kQolKeys[] = {
   { "Hud", "hud", false, SetHud },
   { "HudHide", "hud-hide", false, SetHudHide },
   { "PlayTime", "play-time", true, SetPlayTime },
-
-static const QolKey kQolKeys[] = {
   { "Achievements", "achievements", true, SetAchievements },
   { "AchievementSet", "achievement-set", false, SetAchievementSet },
-  { "NativeToggle", "native-toggle", true, SetNativeToggle },
   { "Crt", "crt", false, SetCrt },
+  { "NativeToggle", "native-toggle", true, SetNativeToggle },
   { "MusicVolume", "music-volume", false, SetMusicVolume },
   { "SfxVolume", "sfx-volume", false, SetSfxVolume },
   { "Mono", "mono", true, SetMono },

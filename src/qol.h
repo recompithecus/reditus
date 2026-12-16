@@ -28,6 +28,7 @@ enum {
   kQolHud_All = (1 << 7) - 1,
 };
 enum { kQolHudNormal = 0, kQolHudMinimal = 1, kQolHudHidden = 2 };
+enum { kQolCrt_Off = 0, kQolCrt_Scanlines = 1, kQolCrt_Crt = 2 };
 
 typedef struct QolConfig {
   bool continue_latest;  // Continue: start in the newest save
@@ -43,12 +44,8 @@ typedef struct QolConfig {
   uint8_t hud;       // Hud: Normal, Minimal (lives, item box, time, coins) or Hidden
   uint8_t hud_hide;  // HudHide: groups hidden on top of Hud (kQolHud_* bits)
   bool play_time;        // PlayTime: count play time per save file, show it in the file select
-  bool save_every_exit;  // SaveAfterLevel: save after every cleared exit, no prompt
   bool achievements;     // Achievements: evaluate the local set (and AchievementSet) locally
   char achievement_set[256];  // AchievementSet: a RetroAchievements game data file, or empty
-enum { kQolCrt_Off = 0, kQolCrt_Scanlines = 1, kQolCrt_Crt = 2 };
-
-typedef struct QolConfig {
   uint8_t crt;  // Crt: Off, Scanlines or Crt (mask and curvature)
   bool native_toggle;  // NativeToggle: the NativeFrame button shows the 256x224 view alone
   uint8_t music_volume;  // MusicVolume: 0-100 (%)
