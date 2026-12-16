@@ -10,6 +10,8 @@ typedef enum SmwScreenKind {
   kSmwScreen_TitleLevel,     // the title's demo level fills; BG3 (logo, menus) stays centred
   kSmwScreen_Overworld,      // the overworld: the border's star tiling fills the margins
   kSmwScreen_Keep,           // a fade or load between two screens: keeps what was showing
+  kSmwScreen_Cutscene,       // a castle or fortress falls (boss-end cutscenes 1-7): the scene's
+                             // layers repeat across, its text and sprites keep the native frame
 } SmwScreenKind;
 
 enum { kSmwGameModeCount = 0x2a };  // game modes 0x00-0x29

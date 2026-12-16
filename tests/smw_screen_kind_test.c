@@ -45,9 +45,26 @@ static void TestTitleSequence(void) {
   }
 }
 
+// A boss beaten: the room fades out wide, then the castle cutscene.
+static void TestCutsceneSequence(void) {
+  static const struct { int mode; SmwScreenKind want; } kSteps[] = {
+    {0x14, kSmwScreen_Level}, {0x18, kSmwScreen_Level}, {0x19, kSmwScreen_Cutscene},
+    {0x1A, kSmwScreen_Cutscene}, {0x1B, kSmwScreen_Cutscene}, {0x0C, kSmwScreen_Overworld},
+  };
+  SmwScreenKind shown = kSmwScreen_Unclassed;
+  for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
+    shown = SmwScreenKind_Next(kSteps[i].mode, shown);
+    if (shown != kSteps[i].want) {
+      printf("cutscene step %d (mode 0x%02X): kind %d, want %d\n", (int)i, kSteps[i].mode, shown, kSteps[i].want);
+      g_failures++;
+    }
+  }
+}
+
 int main(void) {
   TestEveryModeClassed();
   TestTitleSequence();
+  TestCutsceneSequence();
   if (g_failures) {
     printf("FAIL: %d\n", g_failures);
     return 1;

@@ -181,6 +181,10 @@ static void SetupLayerSources(Ppu *ppu) {
       src->cols = IntMin(camera_last_screen_horiz, src->screen_count) * 16;
       src->rows = horiz_rows;
     }
+    // A boss room's tilemaps are not its level data: the game loads the room's own floor
+    // and walls into VRAM (and the Mode 7 plane). Its margins wrap VRAM.
+    if (misc_nmito_use_flag & 0x80)
+      src->kind = kLayer_Vram;
   }
 }
 
@@ -264,6 +268,8 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
     return false;
   if (g_screen_kind == kSmwScreen_Native)  // cutscenes, credits, Nintendo Presents
     return false;
+  if (g_screen_kind == kSmwScreen_Cutscene && misc_currently_active_boss_end_cutscene == 8)
+    return false;  // the ending cinema keeps the native frame
   // Boss rooms draw Mode 7 below the status bar (or from the top, Bowser): the plane is
   // drawn on into the margins. Other Mode 7 screens stay native.
   if (PPU_mode(ppu) != 1 && !IsScene())
@@ -272,7 +278,7 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
 }
 
 bool SmwScreenShape_Bg3AlwaysInView(void) {
-  return g_screen_kind == kSmwScreen_TitleLevel;
+  return g_screen_kind == kSmwScreen_TitleLevel || g_screen_kind == kSmwScreen_Cutscene;
 }
 
 int SmwScreenShape_Bg3RowOffset(void) {
@@ -594,6 +600,30 @@ static void ResetDrawnRecord(Ppu *ppu) {
   }
 }
 
+// A boss-end cutscene: a picture panel (sky, hills, the castle) over black, with text under
+// it. Its layers come from VRAM, where the cutscene's stripe images put them; the panel's
+// backdrop layers repeat across the canvas as the tilemaps wrap. The text (BG3) and the
+// sprites (Mario, the egg, the castle's pieces) keep the native frame, centred.
+static int CutsceneMarginTile(Ppu *ppu, int layer, int wx, int wy) {
+  (void)ppu, (void)wx, (void)wy;
+  return layer < 2 ? kPpuMarginTile_Vram : kPpuMarginTile_Empty;
+}
+
+static int BeginCutscene(Ppu *ppu, int ex, int ey, int *rows_after) {
+  ppu->extended = true;
+  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
+  ppu->marginRows = ey;
+  ppu->renderBuffer -= ex * 4;
+  PpuEnsureMargin(ppu, ex + 64);
+  ppu->marginTile = &CutsceneMarginTile;
+  ppu->objViewOnly = true;
+  ppu->boundLeft = ppu->boundTop = -30000;
+  ppu->boundRight = ppu->boundBottom = 30000;
+  g_drawn_pic = (SmwPicture){ ex, ex, ey, ey };
+  *rows_after = ey;
+  return ey;
+}
+
 // SMW_PROBE_KIND=1: the screen kind, game mode and PPU mode whenever one changes, and
 // every 60 frames (which screens keep the native frame, and why).
 static void ProbeKind(Ppu *ppu) {
@@ -629,6 +659,8 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
+  if (g_screen_kind == kSmwScreen_Cutscene)
+    return BeginCutscene(ppu, ex, ey, rows_after);
   if (g_screen_kind == kSmwScreen_Overworld) {
     ppu->extended = true;
     ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
@@ -960,13 +992,14 @@ void SmwMarginSetHi(uint8 *hi, uint8 lo, uint16 near) {
 
 void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
   ppu->w1Wide = false;
-  if (!ppu->extended || ppu->objViewOnly)
+  if (!ppu->extended || (ppu->objViewOnly && g_screen_kind != kSmwScreen_Cutscene))
     return;
   // The game ran this frame's logic just before this draw (snes_frame_counter moved on).
   if (g_iris.stamp + 1 == snes_frame_counter && (mirror_hdmaenable & 0x80)) {
     ppu->w1Wide = true;
     IrisWindow(ppu, line);
-  } else if ((g_screen_kind == kSmwScreen_TitleLevel || IsScene()) && ppu->window1left <= ppu->window1right) {
+  } else if ((g_screen_kind == kSmwScreen_TitleLevel || g_screen_kind == kSmwScreen_Cutscene || IsScene()) &&
+             ppu->window1left <= ppu->window1right) {
     // On the title and in scenes a window 1 that reaches the native frame's edge (the opened circle, the
     // file select's full-width window) goes on to the canvas's edge: the SNES has no
     // pixels past its edge, so its window cannot say more.
