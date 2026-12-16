@@ -335,6 +335,12 @@ static void SetObjHints(Ppu *ppu) {
     // tile outside 0..255 (a sprite 523 px right writes X 11 with the bit set). So the
     // tile is the wrap of its low byte within 128 px of its owner.
     int x8 = ppu->oam[i * 2] & 0xff;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    // GenericGFXRtMoveTileOffscreenVertically hides a tile by moving it to X 0x80 with the
+    // high bit (-128 on the SNES). Decoded against its owner it would land at the owner's
+    // +-128 wrap, inside the margins: leave it to the native reading, which hides it.
+    if (x8 == 0x80 && hi && abs(WrapDiff(x8 - o->x, 256)) >= 64)
+      continue;
     ppu->objHintX[i] = (int16)(o->x + WrapDiff(x8 - o->x, 256));
     ppu->objHintY[i] = (int16)(o->y + WrapDiff(y8 - o->y, 256));
   }
