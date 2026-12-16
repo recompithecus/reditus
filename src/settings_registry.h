@@ -41,7 +41,8 @@ typedef struct SettingDef {
   const char *const *ini_names; // the same choices as the ini writes them
   int min, max, step;           // numbers
   SettingApply apply;
-  const char *note;             // one line about it, shown when selected (<= 26 glyphs)
+  const char *note;             // what it does, shown when selected: up to 2 rows of 25 glyphs (wrapped at
+                                // spaces), 1 row when it does not apply at once (the second says when)
   const char *section, *key;    // where it lives in the ini (HudHide: one key for 7 rows)
 } SettingDef;
 
@@ -66,9 +67,11 @@ bool Settings_ParseValue(const SettingDef *it, const char *text, int *out);
 // "bool", "int" or "enum".
 const char *Settings_TypeName(const SettingDef *it);
 
-// Longest label and value on a page (page -1: on any page), in glyphs, and the most rows
-// any page has: the window keeps one size across pages, as the game's boxes do.
-void Settings_PageWidths(int page, int *label_chars, int *value_chars);
+// The label as shown: the full form, or the narrow form when short_form (and it has one).
+const char *Settings_Label(const SettingDef *it, bool short_form);
+// Longest full label, short label and value on a page (page -1: on any page), in glyphs, and
+// the most rows any page has: the window keeps one size across pages, as the game's boxes do.
+void Settings_PageWidths(int page, int *label_chars, int *short_chars, int *value_chars);
 int Settings_MaxRows(void);
 
 #endif  // SMW_SETTINGS_REGISTRY_H_

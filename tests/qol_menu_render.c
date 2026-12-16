@@ -43,30 +43,41 @@ static void Render(const char *dir, const char *name, int w, int h, int page) {
   g_img = calloc((size_t)w * h, 3);
   Box(0, 0, s.picture_width, s.picture_height, 70, 90, 110);
   const SettingDef *items[kSet_Count];
-  int n = Settings_PageDefs(page, items, kSet_Count), lc, vc;
-  Settings_PageWidths(-1, &lc, &vc);
+  int n = Settings_PageDefs(page, items, kSet_Count);
+  MenuContent mc = { Settings_MaxRows(), 0, 0, 0, kMenuTitleChars, kMenuNoteChars };
+  Settings_PageWidths(-1, &mc.label_chars, &mc.short_chars, &mc.value_chars);
+  int pl, ps, pv;
+  Settings_PageWidths(page, &pl, &ps, &pv);
   char title[40];
   snprintf(title, sizeof(title), "L  %s  R", Settings_PageName(page));
-  MenuPlan p = Menu_Plan(s.picture_width, s.picture_height, Settings_MaxRows(), lc, vc, 16, 27);
+  MenuPlan p = Menu_Plan(s.picture_width, s.picture_height, &mc);
+  int value_x = Menu_ValueX(&p, p.short_labels ? ps : pl);
   Box(p.x, p.y, p.x + p.w, p.y + p.h, 0, 0, 0);
   Text(p.x + (p.w - (int)strlen(title) * kMenuGlyph) / 2, p.title_y, title, 255, 255, 255);
   int cursor = 1, first = Menu_FirstRow(&p, cursor, n, 0);  // the page's rows in the window sized for the most
   for (int i = first; i < n && i < first + p.visible; i++) {
     int y = p.rows_y + (i - first) * p.row_step;
     char label[64], value[16];
-    snprintf(label, sizeof(label), "%.*s", p.label_chars, items[i]->label);
+    snprintf(label, sizeof(label), "%.*s", p.label_chars, Settings_Label(items[i], p.short_labels));
     Settings_FormatValue(items[i], items[i]->count ? items[i]->count - 1 : items[i]->max, value, sizeof(value));
     Text(p.label_x, y, label, 255, 255, 255);
-    int vy = p.two_line ? y + kMenuRowH : y;
-    Text(p.value_right - (int)strlen(value) * kMenuGlyph, vy, value, 248, 200, 40);
+    if (p.two_line)
+      Text(p.value_right - (int)strlen(value) * kMenuGlyph, y + kMenuRowH, value, 248, 200, 40);
+    else
+      Text(value_x, y, value, 248, 200, 40);
+    int cy = p.two_line ? y + kMenuRowH / 2 : y;
     if (i == cursor)
-      Box(p.label_x - kMenuCursorW, y, p.label_x - kMenuCursorW + 8, y + 8, 230, 40, 30);
+      Box(p.label_x - kMenuCursorW, cy, p.label_x - kMenuCursorW + 8, cy + 8, 230, 40, 30);
   }
   if (first > 0)
     Box(p.x + p.w / 2 - 4, p.rows_y - 3, p.x + p.w / 2 + 4, p.rows_y - 1, 255, 255, 255);
   if (first + p.visible < n)
     Box(p.x + p.w / 2 - 4, p.note_y - 3, p.x + p.w / 2 + 4, p.note_y - 1, 255, 255, 255);
-  Text(p.x + kMenuPad, p.note_y, items[cursor]->note, 160, 160, 160);
+  char rows[kMenuNoteRows][48];
+  bool whole;
+  int used = Menu_WrapNote(items[cursor]->note, p.note_chars, rows, &whole);
+  for (int r = 0; r < used; r++)
+    Text(p.x + kMenuPad, p.note_y + r * kMenuRowH, rows[r], 160, 160, 160);
   Text(p.x + kMenuPad, p.buttons_y, "A CHANGE  B BACK", 120, 160, 255);
   char path[512];
   snprintf(path, sizeof(path), "%s/%s-%d.ppm", dir, name, page);
@@ -74,9 +85,9 @@ static void Render(const char *dir, const char *name, int w, int h, int page) {
   fprintf(f, "P6\n%d %d\n255\n", w, h);
   fwrite(g_img, 1, (size_t)w * h * 3, f);
   fclose(f);
-  printf("%s %dx%d k=%d canvas %dx%d page %d: window %dx%d at %d,%d rows %d/%d %s labels %d/%d\n", name, w, h,
-         s.scale, s.picture_width, s.picture_height, page, p.w, p.h, p.x, p.y, p.visible, n,
-         p.two_line ? "two-line" : "one-line", p.label_chars, lc);
+  printf("%s %dx%d k=%d canvas %dx%d page %d: window %dx%d at %d,%d rows %d/%d %s %s labels, note %d/row\n",
+         name, w, h, s.scale, s.picture_width, s.picture_height, page, p.w, p.h, p.x, p.y, p.visible, n,
+         p.two_line ? "two-line" : "one-line", p.short_labels ? "short" : "full", p.note_chars);
   free(g_img);
 }
 

@@ -39,7 +39,6 @@ enum {
   kRepeatDelay = 18, kRepeatEvery = 4,  // game frames, as the checklist
   kSoundOpen = 0x22, kSoundMove = 0x06, kSoundChange = 0x01,  // port 3: window, cursor, coin
   kModeShowOverworld = 0x0e, kModeInLevel = 0x14, kOwProcessStandingStill = 3,
-  kNoteChars = 27, kTitleChars = 16,
 };
 
 static bool g_open, g_changed;
@@ -146,13 +145,34 @@ static void DrawCursor(Canvas *c, int x, int y) {
         Collect_Put(c, x + i, y + r, kShape[r][i] == '1' ? 0x400000 : 0xf83810, 256);
 }
 
+// The note rows: what the selected setting does, over both rows; when it does not apply at
+// once, one row of it and then when it applies.
+static void DrawNote(Canvas *c, Ppu *ppu, const MenuPlan *p, const SettingDef *sel) {
+  SettingApply apply = Settings_Applies(sel->id);
+  const char *when = apply == kApplyNextLevel ? "APPLIES AT THE NEXT LEVEL" :
+                     apply == kApplyNextLaunch ? "APPLIES AT THE NEXT START" : NULL;
+  char rows[kMenuNoteRows][48];
+  bool whole;
+  int n = Menu_WrapNote(sel->note, p->note_chars, rows, &whole);
+  if (when) {  // the registry keeps these notes to one row (tests check it)
+    snprintf(rows[1], sizeof(rows[1]), "%s", when);
+    n = 2;
+  }
+  for (int i = 0; i < n; i++)
+    DrawText(c, ppu, p->x + kMenuPad, p->note_y + i * kMenuRowH, rows[i], p->note_chars);
+}
+
 void SmwQolMenu_Draw(Ppu *ppu, Canvas *c) {
   if (!g_open)
     return;
   const SettingDef *items[kSet_Count];
-  int n = PageItems(g_page, items), lc, vc;
-  Settings_PageWidths(-1, &lc, &vc);
-  MenuPlan p = Menu_Plan(c->w, c->h, Settings_MaxRows(), lc, vc, kTitleChars, kNoteChars);
+  int n = PageItems(g_page, items);
+  MenuContent mc = { Settings_MaxRows(), 0, 0, 0, kMenuTitleChars, kMenuNoteChars };
+  Settings_PageWidths(-1, &mc.label_chars, &mc.short_chars, &mc.value_chars);
+  MenuPlan p = Menu_Plan(c->w, c->h, &mc);
+  int page_full, page_short, page_value;
+  Settings_PageWidths(g_page, &page_full, &page_short, &page_value);
+  int value_x = Menu_ValueX(&p, p.short_labels ? page_short : page_full);
   Collect_FillRect(c, p.x, p.y, p.x + p.w, p.y + p.h, 0x0000, 256);  // the message box
   char line[48];
   snprintf(line, sizeof(line), "L  %s  R", Settings_PageName(g_page));
@@ -161,23 +181,21 @@ void SmwQolMenu_Draw(Ppu *ppu, Canvas *c) {
   int first = g_first[g_page] = Menu_FirstRow(&p, cursor, n, g_first[g_page]);
   for (int i = first; i < n && i < first + p.visible; i++) {
     int y = p.rows_y + (i - first) * p.row_step;
-    DrawText(c, ppu, p.label_x, y, items[i]->label, p.label_chars);
+    DrawText(c, ppu, p.label_x, y, Settings_Label(items[i], p.short_labels), p.label_chars);
     char value[16];
     Settings_FormatValue(items[i], Settings_Get(items[i]->id), value, sizeof(value));
-    int vy = p.two_line ? y + kMenuRowH : y;
-    DrawText(c, ppu, p.value_right - (int)strlen(value) * kMenuGlyph, vy, value, 16);
-    if (i == cursor)
-      DrawCursor(c, p.label_x - kMenuCursorW, y);
+    if (p.two_line)  // under the label, set right: the pair reads as one item
+      DrawText(c, ppu, p.value_right - (int)strlen(value) * kMenuGlyph, y + kMenuRowH, value, 16);
+    else
+      DrawText(c, ppu, value_x, y, value, 16);
+    if (i == cursor)  // two-line: between the label and the value
+      DrawCursor(c, p.label_x - kMenuCursorW, p.two_line ? y + kMenuRowH / 2 : y);
   }
   // More rows above or below: a small bar in the gap, as the checklist's page marks.
   if (first > 0)
     Collect_FillRect(c, p.x + p.w / 2 - 4, p.rows_y - 3, p.x + p.w / 2 + 4, p.rows_y - 1, 0x7fff, 256);
   if (first + p.visible < n)
     Collect_FillRect(c, p.x + p.w / 2 - 4, p.note_y - 3, p.x + p.w / 2 + 4, p.note_y - 1, 0x7fff, 256);
-  const SettingDef *sel = items[cursor];
-  SettingApply apply = Settings_Applies(sel->id);
-  const char *note = apply == kApplyNextLevel ? "APPLIES AT THE NEXT LEVEL" :
-                     apply == kApplyNextLaunch ? "APPLIES AT THE NEXT START" : sel->note;
-  DrawText(c, ppu, p.x + kMenuPad, p.note_y, note, kNoteChars);
-  DrawText(c, ppu, p.x + kMenuPad, p.buttons_y, "A CHANGE  B BACK", kNoteChars);
+  DrawNote(c, ppu, &p, items[cursor]);
+  DrawText(c, ppu, p.x + kMenuPad, p.buttons_y, "A CHANGE  B BACK", p.note_chars);
 }

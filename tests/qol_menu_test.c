@@ -27,8 +27,18 @@ static void TestItems(void) {
     CHECK(n > 0);
     total += n;
     for (int i = 0; i < n; i++) {
-      CHECK(FontOk(items[i]->label) && FontOk(items[i]->note));
-      CHECK(strlen(items[i]->note) <= 27 && strlen(items[i]->label) <= 20);
+      CHECK(FontOk(items[i]->label) && FontOk(items[i]->note) && FontOk(Settings_Label(items[i], true)));
+      CHECK(strlen(items[i]->label) <= 20 && strlen(Settings_Label(items[i], true)) <= 14);
+      // Every note fits the narrowest note rows: two rows, or one when the second says when
+      // it applies (the collectibles may say so: they wait for the next start when all were
+      // off at start).
+      char rows[kMenuNoteRows][48];
+      bool whole;
+      int used = Menu_WrapNote(items[i]->note, kMenuNoteChars, rows, &whole);
+      bool waits = items[i]->apply != kApplyNow || !strcmp(items[i]->section, "Collectibles");
+      CHECK(whole && used <= (waits ? 1 : 2));
+      if (!whole || used > (waits ? 1 : 2))
+        printf("  note: %s\n", items[i]->note);
       for (int k = 0; k < items[i]->count; k++)
         CHECK(FontOk(items[i]->names[k]));
     }
@@ -46,21 +56,35 @@ static void TestItems(void) {
   CHECK(!strcmp(v, "Scanlines"));
 }
 
+static MenuContent Content(int page) {
+  MenuContent c = { 0, 0, 0, 0, kMenuTitleChars, kMenuNoteChars };
+  Settings_PageWidths(page, &c.label_chars, &c.short_chars, &c.value_chars);
+  const SettingDef *items[kSet_Count];
+  c.rows = page < 0 ? Settings_MaxRows() : Settings_PageDefs(page, items, kSet_Count);
+  return c;
+}
+
 // At every canvas the solver can give (256-1024 wide, 224-1024 tall), every page fits:
-// the window inside the canvas with its margin, every label whole, the cursor's row in view.
+// the window inside the canvas with its margin and at most 40 tiles wide, every label
+// whole, values clear of the labels and inside the window, the note rows as wide as the
+// notes need, the cursor's row in view.
 static void TestLayout(void) {
+  MenuContent all = Content(-1);
   for (int w = 256; w <= 1024; w += 7)
     for (int h = 224; h <= 1024; h += 11)
       for (int page = 0; page < kSettingsPages; page++) {
         const SettingDef *items[kSet_Count];
-        int n = Settings_PageDefs(page, items, kSet_Count), lc, vc;
-        Settings_PageWidths(page, &lc, &vc);
-        MenuPlan p = Menu_Plan(w, h, n, lc, vc, 16, 27);
+        int n = Settings_PageDefs(page, items, kSet_Count);
+        MenuContent pc = Content(page);
+        MenuPlan p = Menu_Plan(w, h, &all);
         CHECK(p.x >= kMenuMargin && p.y >= kMenuMargin && p.x + p.w <= w - kMenuMargin + 1 &&
-              p.y + p.h <= h - kMenuMargin + 1);
-        CHECK(p.label_chars >= lc);
-        CHECK(p.visible >= 1 && p.visible <= n);
-        CHECK(p.buttons_y + kMenuRowH <= p.y + p.h);
+              p.y + p.h <= h - kMenuMargin + 1 && p.w <= kMenuMaxW);
+        CHECK(p.label_chars >= (p.short_labels ? all.short_chars : all.label_chars));
+        CHECK(p.note_chars >= kMenuNoteChars);
+        int vx = Menu_ValueX(&p, p.short_labels ? pc.short_chars : pc.label_chars);
+        CHECK(p.two_line || vx + all.value_chars * kMenuGlyph <= p.x + p.w - kMenuPad);
+        CHECK(p.visible >= 1 && p.visible <= all.rows);
+        CHECK(p.buttons_y + kMenuRowH <= p.y + p.h - kMenuPad);
         for (int c = 0; c < n; c++) {
           int f = Menu_FirstRow(&p, c, n, 0);
           CHECK(c >= f && c < f + p.visible);
@@ -68,13 +92,20 @@ static void TestLayout(void) {
         if (g_fail > 20)
           return;
       }
-  // Wide enough: one row per setting; the native width with a long value (SCANLINES): two.
-  int lc, vc;
-  Settings_PageWidths(kSettingsPagePicture, &lc, &vc);
-  CHECK(!Menu_Plan(480, 270, 12, lc, vc, 16, 27).two_line);
-  CHECK(Menu_Plan(256, 224, 12, lc, vc, 16, 27).two_line);
-  Settings_PageWidths(kSettingsPagePlay, &lc, &vc);
-  CHECK(!Menu_Plan(256, 224, 10, lc, vc, 16, 27).two_line);
+  // Full labels when there is room; short labels on a narrow canvas (portrait 1080x1920 is
+  // 270 wide at k=4, native 256); two rows per setting only when even those do not fit.
+  MenuPlan wide = Menu_Plan(480, 270, &all), portrait = Menu_Plan(270, 480, &all);
+  MenuPlan native = Menu_Plan(256, 224, &all), narrow = Menu_Plan(200, 400, &all);
+  CHECK(!wide.short_labels && !wide.two_line);
+  CHECK(portrait.short_labels && !portrait.two_line && portrait.visible == all.rows);
+  CHECK(native.short_labels && !native.two_line && native.visible == all.rows);
+  CHECK(narrow.two_line && narrow.short_labels && narrow.row_step == 2 * kMenuRowH + kMenuPairGap);
+  CHECK(Menu_Plan(4096, 2048, &all).w <= kMenuMaxW);
+  char rows[kMenuNoteRows][48];
+  bool whole;
+  CHECK(Menu_WrapNote("SAVES WITH NO PROMPT. SHOWS SAVED.", 25, rows, &whole) == 2 && whole &&
+        !strcmp(rows[0], "SAVES WITH NO PROMPT.") && !strcmp(rows[1], "SHOWS SAVED."));
+  CHECK(Menu_WrapNote("ONE TWO THREE FOUR", 7, rows, &whole) == 2 && !whole && !strcmp(rows[1], "THREE"));
 }
 
 static void TestRegistry(void) {
