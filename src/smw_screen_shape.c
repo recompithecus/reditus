@@ -270,8 +270,6 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
     return false;
   if (g_screen_kind == kSmwScreen_Native)  // cutscenes, credits, Nintendo Presents
     return false;
-  if (g_screen_kind == kSmwScreen_Cutscene && misc_currently_active_boss_end_cutscene == 8)
-    return false;  // the ending cinema keeps the native frame
   // Boss rooms draw Mode 7 below the status bar (or from the top, Bowser): the plane is
   // drawn on into the margins. Other Mode 7 screens stay native.
   if (PPU_mode(ppu) != 1 && !IsScene())
@@ -280,7 +278,7 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
 }
 
 bool SmwScreenShape_Bg3AlwaysInView(void) {
-  return g_screen_kind == kSmwScreen_TitleLevel || g_screen_kind == kSmwScreen_Cutscene;
+  return g_screen_kind == kSmwScreen_TitleLevel;
 }
 
 int SmwScreenShape_Bg3RowOffset(void) {
@@ -602,32 +600,35 @@ static void ResetDrawnRecord(Ppu *ppu) {
   }
 }
 
-// A boss-end cutscene: a picture panel (sky, hills, the castle) over black, with text under
-// it. Its layers come from VRAM, where the cutscene's stripe images put them; the panel's
-// layers repeat across the canvas. The text (BG3) and the
-// sprites (Mario, the egg, the castle's pieces) keep the native frame, centred.
-static int CutsceneMarginTile(Ppu *ppu, int layer, int wx, int wy) {
-  if (layer >= 2)
-    return kPpuMarginTile_Empty;
-  // The panel is one screen of a two-screen tilemap (the other screen is empty): the
-  // margins repeat the screen the native view shows.
-  int d = (wx - ppu->hScroll[layer]) % 256;
-  return PpuVramTileEntry(ppu, layer, ppu->hScroll[layer] + (d < 0 ? d + 256 : d), wy);
-}
-
-static int BeginCutscene(Ppu *ppu, int ex, int ey, int *rows_after) {
-  ppu->extended = true;
-  ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
-  ppu->marginRows = ey;
-  ppu->renderBuffer -= ex * 4;
-  PpuEnsureMargin(ppu, ex + 64);
-  ppu->marginTile = &CutsceneMarginTile;
-  ppu->objViewOnly = true;
-  ppu->boundLeft = ppu->boundTop = -30000;
-  ppu->boundRight = ppu->boundBottom = 30000;
-  g_drawn_pic = (SmwPicture){ ex, ex, ey, ey };
-  *rows_after = ey;
-  return ey;
+// SMW_PROBE_M7=1: once, 120 frames into a Mode 7 room, which parts of the 1024x1024 Mode 7
+// plane hold visible pixels: one line per 64-pixel band of rows, one character per 64-pixel
+// band of columns ('#' some visible pixels, '.' none).
+static void ProbeMode7Plane(Ppu *ppu) {
+  static int enabled = -1, seen;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_M7") != NULL;
+  if (!enabled || !(misc_nmito_use_flag & 0x80) || ++seen != 120)
+    return;
+  bool tile_visible[256];
+  for (int t = 0; t < 256; t++) {
+    tile_visible[t] = false;
+    for (int i = 0; i < 64 && !tile_visible[t]; i++)
+      tile_visible[t] = (ppu->vram[t * 64 + i] >> 8) != 0;
+  }
+  fprintf(stderr, "m7 plane f=%d m7sel=%02x center=%d,%d scroll=%d,%d (rows of 64 px, columns of 64 px)\n",
+          snes_frame_counter, ppu->m7sel, ppu->m7matrix[4], ppu->m7matrix[5], ppu->m7matrix[6], ppu->m7matrix[7]);
+  for (int by = 0; by < 16; by++) {
+    char line[17];
+    for (int bx = 0; bx < 16; bx++) {
+      bool any = false;
+      for (int ty = by * 8; ty < by * 8 + 8 && !any; ty++)
+        for (int tx = bx * 8; tx < bx * 8 + 8 && !any; tx++)
+          any = tile_visible[ppu->vram[ty * 128 + tx] & 0xff];
+      line[bx] = any ? '#' : '.';
+    }
+    line[16] = 0;
+    fprintf(stderr, "m7 %4d %s\n", by * 64, line);
+  }
 }
 
 // SMW_PROBE_KIND=1: the screen kind, game mode and PPU mode whenever one changes, and
@@ -662,11 +663,10 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ppu->layerAllMargin = 0;
   UpdateScreenKind();  // also latched per logic step (SmwScreenShape_WantMineOnly)
   ProbeKind(ppu);
+  ProbeMode7Plane(ppu);
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
-  if (g_screen_kind == kSmwScreen_Cutscene)
-    return BeginCutscene(ppu, ex, ey, rows_after);
   if (g_screen_kind == kSmwScreen_Overworld) {
     ppu->extended = true;
     ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
@@ -1002,14 +1002,13 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
     fprintf(stderr, "win f=%d line=%d ext=%d w1=%d..%d w2=%d..%d wsel=%06x tmw=%02x/%02x cgw=%02x tm=%02x mode=%d\n", snes_frame_counter, line,
             ppu->extended, ppu->window1left, ppu->window1right, ppu->window2left, ppu->window2right, ppu->windowsel,
             ppu->screenWindowed[0], ppu->screenWindowed[1], ppu->cgwsel, ppu->screenEnabled[0], PPU_mode(ppu));
-  if (!ppu->extended || (ppu->objViewOnly && g_screen_kind != kSmwScreen_Cutscene))
+  if (!ppu->extended || ppu->objViewOnly)
     return;
   // The game ran this frame's logic just before this draw (snes_frame_counter moved on).
   if (g_iris.stamp + 1 == snes_frame_counter && (mirror_hdmaenable & 0x80)) {
     ppu->w1Wide = true;
     IrisWindow(ppu, line);
-  } else if ((g_screen_kind == kSmwScreen_TitleLevel || g_screen_kind == kSmwScreen_Cutscene || IsScene()) &&
-             ppu->window1left <= ppu->window1right) {
+  } else if ((g_screen_kind == kSmwScreen_TitleLevel || IsScene()) && ppu->window1left <= ppu->window1right) {
     // On the title and in scenes a window 1 that reaches the native frame's edge (the opened circle, the
     // file select's full-width window) goes on to the canvas's edge: the SNES has no
     // pixels past its edge, so its window cannot say more.

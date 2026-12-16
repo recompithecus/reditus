@@ -45,11 +45,11 @@ static void TestTitleSequence(void) {
   }
 }
 
-// A boss beaten: the room fades out wide, then the castle cutscene.
+// A boss beaten: the room fades out wide; the castle cutscene keeps the native frame.
 static void TestCutsceneSequence(void) {
   static const struct { int mode; SmwScreenKind want; } kSteps[] = {
-    {0x14, kSmwScreen_Level}, {0x18, kSmwScreen_Level}, {0x19, kSmwScreen_Cutscene},
-    {0x1A, kSmwScreen_Cutscene}, {0x1B, kSmwScreen_Cutscene}, {0x0C, kSmwScreen_Overworld},
+    {0x14, kSmwScreen_Level}, {0x18, kSmwScreen_Level}, {0x19, kSmwScreen_Level},
+    {0x1A, kSmwScreen_Native}, {0x1B, kSmwScreen_Native}, {0x0C, kSmwScreen_Overworld},
   };
   SmwScreenKind shown = kSmwScreen_Unclassed;
   for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
