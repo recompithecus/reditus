@@ -31,6 +31,7 @@
 #include "smw_motion.h"
 #include "smw_collect.h"
 #include "smw_qol.h"
+#include "qol_present.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -452,15 +453,20 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
   }
 }
 
+static MotionPicture CurrentMotionPicture(void);
+
 static void SdlRenderer_EndDraw(void) {
   //  uint64 before = SDL_GetPerformanceCounter();
   SDL_UnlockTexture(g_texture);
   //  uint64 after = SDL_GetPerformanceCounter();
   //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
   //  printf("%f ms\n", v * 1000);
+  MotionPicture pic = CurrentMotionPicture();
+  QolPresent_Before(g_renderer, &pic);  // enhancement picture options (CRT)
   SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_renderer);
   SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, &g_present_rect);
+  QolPresent_After(g_renderer, &pic);
   SDL_RenderPresent(g_renderer); // vsyncs to 60 FPS?
 }
 
@@ -582,6 +588,7 @@ static bool StartMotionInterp(SDL_Window *window) {
   double hz = SDL_GetCurrentDisplayMode(display < 0 ? 0 : display, &mode) == 0 ? mode.refresh_rate : 0;
   fprintf(stderr, "Motion interpolation on: display %d Hz, logic %.4f Hz\n", (int)hz, kMotionLogicHz);
   MotionPpu_SetCanvas(&g_canvas);
+  MotionInterp_SetPresentHooks(&QolPresent_Before, &QolPresent_After);
   return MotionInterp_Init(g_renderer, hz);
 }
 

@@ -79,6 +79,13 @@ static bool SetHud(const char *v) {
   for (int i = 0; i < 3; i++)
     if (EqNoCase(v, kNames[i])) {
       g_qol.hud = (uint8_t)i;
+static bool SetCrt(const char *v) {
+  static const char *const kNames[] = { "Off", "Scanlines", "Crt" };
+  for (int i = 0; i < 3; i++)
+    if (EqNoCase(v, kNames[i])) {
+      g_qol.crt = (uint8_t)i;
+
+static const QolKey kQolKeys[] = {
       return true;
     }
   return false;
@@ -135,6 +142,7 @@ static const QolKey kQolKeys[] = {
 static const QolKey kQolKeys[] = {
   { "Achievements", "achievements", true, SetAchievements },
   { "AchievementSet", "achievement-set", false, SetAchievementSet },
+  { "Crt", "crt", false, SetCrt },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

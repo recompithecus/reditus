@@ -46,6 +46,10 @@ typedef struct QolConfig {
   bool save_every_exit;  // SaveAfterLevel: save after every cleared exit, no prompt
   bool achievements;     // Achievements: evaluate the local set (and AchievementSet) locally
   char achievement_set[256];  // AchievementSet: a RetroAchievements game data file, or empty
+enum { kQolCrt_Off = 0, kQolCrt_Scanlines = 1, kQolCrt_Crt = 2 };
+
+typedef struct QolConfig {
+  uint8_t crt;  // Crt: Off, Scanlines or Crt (mask and curvature)
 } QolConfig;
 
 extern QolConfig g_qol;
