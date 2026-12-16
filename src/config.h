@@ -120,6 +120,7 @@ enum {
 extern Config g_config;
 
 void ParseConfigFile(const char *filename);
+extern const char *g_config_path;
 bool ConfigSetCollectible(const char *key, char *value);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);

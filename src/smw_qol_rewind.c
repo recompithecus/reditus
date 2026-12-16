@@ -86,6 +86,12 @@ bool SmwQolRewind_StepBack(void) {
   return true;
 }
 
+// A new length (the options menu): the buffer starts over at that length.
+void SmwQolRewind_Restart(void) {
+  Rewind_Free(&g_rewind);
+  g_frames = 0;
+}
+
 void SmwQolRewind_Resume(void) {
   if (!g_rewound)
     return;

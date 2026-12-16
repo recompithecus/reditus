@@ -86,6 +86,14 @@ void SmwQolExit_BeforeFrame(void);
 void SmwQolRewind_AfterFrame(void);
 bool SmwQolRewind_StepBack(void);
 void SmwQolRewind_Resume(void);
+void SmwQolRewind_Restart(void);
+
+// The options menu (smw_qol_menu.c). FilterFrame: true while it owns the input (the game
+// does not run).
+struct Canvas;
+bool SmwQolMenu_FilterFrame(uint32 inputs);
+bool SmwQolMenu_Open(void);
+void SmwQolMenu_Draw(struct Ppu *ppu, struct Canvas *c);
 // HUD options (smw_qol_hud.c): hidden status bar tiles around the PPU's draw.
 void SmwQolHud_BeforeDraw(struct Ppu *ppu);
 void SmwQolHud_AfterDraw(struct Ppu *ppu);

@@ -137,6 +137,7 @@ void SmwQol_AfterFrame(bool is_replay) {
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
   Canvas c = { canvas, pitch, cw, ch };
   SmwQolToast_Draw(ppu, &c);
+  SmwQolMenu_Draw(ppu, &c);  // on top: the game waits while it is open
   // Play time shows in the collectibles' checklist (its line provider), not over the file
   // select: title shape moves the file select's text away from the native view's grid.
 }

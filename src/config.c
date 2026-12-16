@@ -533,14 +533,19 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
   return true;
 }
 
+// The config file the settings came from (the options menu writes its changes there).
+const char *g_config_path;
+
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
   g_config.save_playthrough = true;
   g_config.motion_interpolation = true;
 
+  g_config_path = "smw.user.ini";
   if (filename != NULL || !ParseOneConfigFile("smw.user.ini", 0)) {
     if (filename == NULL)
       filename = "smw.ini";
+    g_config_path = filename;
     if (!ParseOneConfigFile(filename, 0))
       fprintf(stderr, "Warning: Unable to read config file %s\n", filename);
   }
