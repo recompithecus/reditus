@@ -57,6 +57,8 @@ static bool SetMapSpeed(const char *v) {
   return true;
 }
 
+static bool SetExitAnywhere(const char *v) { return SetBool(&g_qol.exit_anywhere, v); }
+
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
   { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
@@ -65,6 +67,7 @@ static const QolKey kQolKeys[] = {
   { "SkipIntro", "skip-intro", true, SetSkipIntro },
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
   { "MapSpeed", "map-speed", false, SetMapSpeed },
+  { "ExitAnywhere", "exit-anywhere", true, SetExitAnywhere },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

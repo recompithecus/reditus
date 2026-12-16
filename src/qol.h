@@ -24,6 +24,7 @@ typedef struct QolConfig {
   bool skip_intro;       // SkipIntro: no Nintendo Presents wait, no intro scene in a new game
   bool skip_seen_messages;  // SkipSeenMessages: a message read before closes on its own
   uint8_t map_speed;  // MapSpeed: 1 (the game's) to 4 times the overworld walking speed
+  bool exit_anywhere;  // ExitAnywhere: Start+Select leaves any level, not only beaten ones
 } QolConfig;
 
 extern QolConfig g_qol;

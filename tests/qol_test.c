@@ -111,6 +111,14 @@ static void TestFeatures(void) {
     Qol_ApplyFlags();
     CHECK(g_qol.map_speed == 4);
   }
+  {
+    CHECK(Qol_SetKey("ExitAnywhere", "On") && g_qol.exit_anywhere);
+    char msg[128];
+    char *a[] = { "--exit-anywhere", "Off" };
+    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+    Qol_ApplyFlags();
+    CHECK(!g_qol.exit_anywhere);
+  }
 }
 
 int main(void) {

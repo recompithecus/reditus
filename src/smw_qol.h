@@ -76,5 +76,7 @@ void SmwQolMessages_OnFileChosen(uint8 file, bool has_save);
 void SmwQolMessages_OnErase(uint8 file);
 // Faster map walking (smw_qol_mapspeed.c).
 int SmwQolMapSpeed_ExtraFrames(void);
+// Exit any level from pause (smw_qol_exit.c).
+void SmwQolExit_BeforeFrame(void);
 
 #endif  // SMW_SMW_QOL_H_

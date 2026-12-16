@@ -90,6 +90,8 @@ void SmwQol_BeforeFrame(void) {
   SmwQolMessages_TestAid();
   if (g_qol.skip_intro || g_qol.skip_seen_messages)
     SmwQolMessages_BeforeFrame();
+  if (g_qol.exit_anywhere)
+    SmwQolExit_BeforeFrame();
 }
 
 bool SmwQol_WantFastForward(void) {
