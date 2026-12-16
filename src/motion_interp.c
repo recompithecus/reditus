@@ -379,10 +379,10 @@ void MotionInterp_Present(const MotionPicture *pic, MotionTick tick, MotionRende
     EnsurePlainStep(render);
     DrawStep(pic);
   }
+  if (g_present_after)  // before the stamp (never warped) and before t1 (present time)
+    g_present_after(g_mi.renderer, pic);
   if (g_mi.stamp)
     DrawStamp(pic);
-  if (g_present_after)
-    g_present_after(g_mi.renderer, pic);
   uint64_t t1 = SDL_GetPerformanceCounter();
   SDL_RenderPresent(g_mi.renderer);
   if (g_mi.paced)
