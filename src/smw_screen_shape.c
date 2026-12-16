@@ -499,7 +499,33 @@ static int ProbeOldDecodeX(Ppu *ppu, int i, const int *rx, const int *ry, int n)
   return bx;
 }
 
+// SMW_PROBE_YOSHI=1: each drawn frame, Yoshi's position in RAM (relative to the camera)
+// and where each of his OAM tiles was drawn: the SNES's own reading and the decode.
+static void ProbeYoshi(Ppu *ppu) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_YOSHI") != NULL;
+  if (!enabled || !ppu->extended)
+    return;
+  for (int k = 0; k < 12; k++) {
+    if (spr_spriteid[k] != 0x35 || !spr_current_status[k])
+      continue;
+    int rx = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos), ry = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
+    fprintf(stderr, "yoshi f=%d slot=%d st=%d c2=%d ram=%d,%d ride=%d tiles:", snes_frame_counter, k, spr_current_status[k],
+            spr_table00c2[k], rx, ry, player_riding_yoshi_flag);
+    for (int i = 0; i < 128; i++) {
+      int y8 = ppu->oam[i * 2] >> 8, x8 = ppu->oam[i * 2] & 0xff;
+      if (y8 == 0xf0 || ppu->objHintX[i] == kPpuNoObjHint || abs(ppu->objHintX[i] - rx) > 40 || abs(ppu->objHintY[i] - ry) > 48)
+        continue;
+      int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+      fprintf(stderr, " %d:snes=%d,%d drawn=%d,%d", i, hi ? x8 - 256 : x8, y8, ppu->objDrawnX[i], ppu->objHintY[i]);
+    }
+    fprintf(stderr, "\n");
+  }
+}
+
 void SmwScreenShape_EndFrame(Ppu *ppu) {
+  ProbeYoshi(ppu);
   static int enabled = -1;
   if (enabled < 0)
     enabled = getenv("SMW_PROBE_GHOST") != NULL;
