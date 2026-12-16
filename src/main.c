@@ -62,13 +62,6 @@ static void HandleGamepadAxisInput(GamepadInfo *gi, int axis, Sint16 value);
 static int RemapSdlButton(int button);
 static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed);
 static void HandleInput(int keyCode, int keyMod, bool pressed);
-// A load or a replay restores the state: interpolated pictures must not show the one before.
-static void RestoreState(int cmd, int slot) {
-  RtlSaveLoad(cmd, slot);
-  if (g_motion_on)
-    MotionInterp_StateRestored();
-}
-
 static void HandleCommand(uint32 j, bool pressed);
 void OpenGLRenderer_Create(struct RendererFuncs *funcs);
 
@@ -1120,6 +1113,13 @@ static void RenderNumber(uint8 *dst, size_t pitch, int n, uint8 big) {
     RenderDigit(dst + ((pitch + i + 4) << big), pitch, *s - '0', 0x404040, big);
   for (s = buf, i = 2 * 4; *s; s++, i += 8 * 4)
     RenderDigit(dst + (i << big), pitch, *s - '0', 0xffffff, big);
+}
+
+// A load or a replay restores the state: interpolated pictures must not show the one before.
+static void RestoreState(int cmd, int slot) {
+  RtlSaveLoad(cmd, slot);
+  if (g_motion_on)
+    MotionInterp_StateRestored();
 }
 
 static void HandleCommand(uint32 j, bool pressed) {
