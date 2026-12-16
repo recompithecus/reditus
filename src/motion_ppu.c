@@ -458,6 +458,14 @@ int MotionPpu_EndStep(const MotionGroup **groups, int *count) {
   return shifted ? 1 : 0;
 }
 
+void MotionPpu_StateRestored(void) {
+  // The restored state is what the next pictures show until a step runs; the steps
+  // recorded before it belong to another timeline, so nothing blends against them.
+  SaveState(&g_mp.pre);
+  g_mp.rec[0].valid = g_mp.rec[1].valid = false;
+  g_mp.view_dx = 0;
+}
+
 void MotionPpu_BeginPlain(void) {
   g_mp.view_dx = 0;
   SaveState(&g_mp.post);

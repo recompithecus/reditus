@@ -108,6 +108,9 @@ void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy);
 // bound and that render was blended (the view then moves with layer 1's blend); a
 // vertical slide snaps, so Y is always 0.
 double MotionPpu_NativeViewShift(void);
+// After a state restore (snapshot load, replay start): later pictures render the restored
+// state, not the step before it, and the next step snaps.
+void MotionPpu_StateRestored(void);
 // Gives a canvas pixel drawn over the picture its motion: the canvas object's (object) or
 // none (a still overlay, such as a HUD glyph).
 void MotionPpu_MarkCanvasPixel(bool object, int x, int y);

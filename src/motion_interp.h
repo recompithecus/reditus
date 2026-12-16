@@ -31,6 +31,9 @@ typedef void MotionRenderFunc(uint8_t *buf, size_t pitch);
 bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz);
 // The next refresh starts a new beat and draws without blending (after pause or turbo).
 void MotionInterp_Reset(void);
+// After a state restore: until the next step, pictures show the restored state (a picture
+// rendered from the state before it would also relatch the screen shape's kind from it).
+void MotionInterp_StateRestored(void);
 // Starts a refresh: how many logic steps to run and at which alpha to draw.
 MotionTick MotionInterp_BeginRefresh(void);
 // The buffer the frontend renders a logic step into (for the picture pic), and its pitch.

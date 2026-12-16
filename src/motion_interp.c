@@ -111,6 +111,11 @@ bool MotionInterp_Init(SDL_Renderer *renderer, double refresh_hz) {
   return true;
 }
 
+void MotionInterp_StateRestored(void) {
+  MotionPpu_StateRestored();
+  g_mi.step_state = kStepSpoiled;  // the next picture renders the restored state, plain
+}
+
 void MotionInterp_Reset(void) {
   MotionClock_Reset(&g_mi.clock);
   g_mi.last_present = 0;

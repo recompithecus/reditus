@@ -60,6 +60,13 @@ static void HandleGamepadAxisInput(GamepadInfo *gi, int axis, Sint16 value);
 static int RemapSdlButton(int button);
 static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed);
 static void HandleInput(int keyCode, int keyMod, bool pressed);
+// A load or a replay restores the state: interpolated pictures must not show the one before.
+static void RestoreState(int cmd, int slot) {
+  RtlSaveLoad(cmd, slot);
+  if (g_motion_on)
+    MotionInterp_StateRestored();
+}
+
 static void HandleCommand(uint32 j, bool pressed);
 void OpenGLRenderer_Create(struct RendererFuncs *funcs);
 
@@ -1063,15 +1070,15 @@ static void HandleCommand(uint32 j, bool pressed) {
   if (!pressed)
     return;
   if (j <= kKeys_Load_Last) {
-    RtlSaveLoad(kSaveLoad_Load, j - kKeys_Load);
+    RestoreState(kSaveLoad_Load, j - kKeys_Load);
   } else if (j <= kKeys_Save_Last) {
     RtlSaveLoad(kSaveLoad_Save, j - kKeys_Save);
   } else if (j <= kKeys_Replay_Last) {
-    RtlSaveLoad(kSaveLoad_Replay, j - kKeys_Replay);
+    RestoreState(kSaveLoad_Replay, j - kKeys_Replay);
   } else if (j <= kKeys_LoadRef_Last) {
-    RtlSaveLoad(kSaveLoad_Load, 256 + j - kKeys_LoadRef);
+    RestoreState(kSaveLoad_Load, 256 + j - kKeys_LoadRef);
   } else if (j <= kKeys_ReplayRef_Last) {
-    RtlSaveLoad(kSaveLoad_Replay, 256 + j - kKeys_ReplayRef);
+    RestoreState(kSaveLoad_Replay, 256 + j - kKeys_ReplayRef);
   } else {
     switch (j) {
     case kKeys_CheatLife: RtlCheat('w'); break;
