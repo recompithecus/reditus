@@ -105,6 +105,8 @@ void SmwQol_AfterFrame(bool is_replay) {
   SmwQolTally_AfterFrame();
   if (g_qol.skip_seen_messages)
     SmwQolMessages_AfterFrame();
+  if (g_qol.rewind)
+    SmwQolRewind_AfterFrame();
 }
 
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {

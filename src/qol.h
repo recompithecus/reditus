@@ -25,6 +25,8 @@ typedef struct QolConfig {
   bool skip_seen_messages;  // SkipSeenMessages: a message read before closes on its own
   uint8_t map_speed;  // MapSpeed: 1 (the game's) to 4 times the overworld walking speed
   bool exit_anywhere;  // ExitAnywhere: Start+Select leaves any level, not only beaten ones
+  bool rewind;              // Rewind: hold the Rewind button to step the game back
+  uint8_t rewind_seconds;   // RewindSeconds: how far back (1-60, 10 when unset)
 } QolConfig;
 
 extern QolConfig g_qol;

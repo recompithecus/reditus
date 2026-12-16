@@ -537,6 +537,28 @@ static void RtlLoadFromFile(FILE *f, bool replay) {
   RtlApuUnlock();
 }
 
+// The whole game state (the snapshot format's state part, without the replay log) into
+// `out` (its buffer is reused), and back. The Rewind enhancement keeps these.
+void RtlSaveState(ByteArray *out) {
+  SaveFuncState st = { { &saveFunc } };
+  st.array = *out;
+  st.array.size = 0;
+  RtlApuLock();
+  RtlSaveMusicStateToRam_Locked();
+  SaveSnesState(&st.base);
+  RtlApuUnlock();
+  *out = st.array;
+}
+
+void RtlLoadState(const uint8 *data, size_t size) {
+  RtlApuLock();
+  LoadFuncState st = { { &loadFunc }, (uint8 *)data, (uint8 *)data, (uint8 *)data + size };
+  LoadSnesState(&st.base);
+  ppu_copy(g_my_ppu, g_snes->ppu);
+  RtlRestoreMusicAfterLoad_Locked(false);
+  RtlApuUnlock();
+}
+
 static const char *const kBugSaves[] = {
   "playthrough/1_1",
 };

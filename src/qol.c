@@ -59,6 +59,16 @@ static bool SetMapSpeed(const char *v) {
 
 static bool SetExitAnywhere(const char *v) { return SetBool(&g_qol.exit_anywhere, v); }
 
+static bool SetRewind(const char *v) { return SetBool(&g_qol.rewind, v); }
+static bool SetRewindSeconds(const char *v) {
+  char *end;
+  long n = strtol(v, &end, 10);
+  if (end == v || *end || n < 1 || n > 60)
+    return false;
+  g_qol.rewind_seconds = (uint8_t)n;
+  return true;
+}
+
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
   { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
@@ -68,6 +78,8 @@ static const QolKey kQolKeys[] = {
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
   { "MapSpeed", "map-speed", false, SetMapSpeed },
   { "ExitAnywhere", "exit-anywhere", true, SetExitAnywhere },
+  { "Rewind", "rewind", true, SetRewind },
+  { "RewindSeconds", "rewind-seconds", false, SetRewindSeconds },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

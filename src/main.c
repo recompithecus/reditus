@@ -98,6 +98,7 @@ static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
+static bool g_rewind_held;  // the Rewind button is down (Rewind enhancement)
 // MotionInterpolation = On and the renderer supports it (motion_interp.h).
 static bool g_motion_on;
 // Joypad buttons pressed since the last logic step (motion interpolation latches them, so
@@ -845,7 +846,28 @@ typedef struct PlainLoop {
   uint32 frame_ctr;
   bool has_bug_in_title;
   uint8 last_is_replay;
+  bool rewinding;
 } PlainLoop;
+
+// Rewind enhancement: while the button is held, each shown frame is the state before (the
+// game does not run); letting go resumes from it.
+static bool RunRewindFrame(PlainLoop *loop) {
+  bool want = g_qol.rewind && g_rewind_held && g_rtl_game_info->game_id == kGameID_SMW;
+  if (!want) {
+    if (loop->rewinding)
+      SmwQolRewind_Resume();
+    loop->rewinding = false;
+    return false;
+  }
+  loop->rewinding = true;
+  if (g_motion_on)
+    MotionInterp_Reset();  // snap to the loaded picture
+  SmwQolRewind_StepBack();
+  DrawPpuFrameWithPerf();
+  if (!g_config.disable_frame_delay)
+    FramePacer_Wait(&loop->pacer);
+  return true;
+}
 
 // One frame of the 60 fps loop: input, one logic step, the picture, then the pacer.
 static void RunPlainFrame(PlainLoop *loop) {
@@ -989,6 +1011,9 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    if (RunRewindFrame(&loop))
+      continue;
+
     if (g_rtl_game_info->game_id == kGameID_SMW && SmwQol_WantFastForward()) {
       RunFastForward(&loop.frame_ctr);
       FramePacer_Reset(&loop.pacer);
@@ -1093,6 +1118,10 @@ static void HandleCommand(uint32 j, bool pressed) {
 
   if (j == kKeys_Turbo) {
     g_turbo = pressed;
+    return;
+  }
+  if (j == kKeys_Rewind) {
+    g_rewind_held = pressed;
     return;
   }
 

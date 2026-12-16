@@ -17,8 +17,9 @@ endif
 
 .PHONY: all clean clean_obj test
 
-test: tests/screen_shape_test tests/smw_screen_kind_test tests/motion_clock_test tests/collect_test tests/qol_test
+test: tests/screen_shape_test tests/smw_screen_kind_test tests/motion_clock_test tests/collect_test tests/qol_test tests/rewind_test
 	./tests/qol_test
+	./tests/rewind_test
 	./tests/screen_shape_test
 	./tests/smw_screen_kind_test
 	./tests/motion_clock_test
@@ -26,6 +27,9 @@ test: tests/screen_shape_test tests/smw_screen_kind_test tests/motion_clock_test
 
 tests/collect_test: tests/collect_test.c src/collect.c src/collect.h src/collect_layout.c src/collect_layout.h
 	$(CC) -O2 -I. -o $@ tests/collect_test.c src/collect.c src/collect_layout.c
+
+tests/rewind_test: tests/rewind_test.c src/rewind.c src/rewind.h
+	$(CC) -O2 -I. -o $@ tests/rewind_test.c src/rewind.c
 
 tests/qol_test: tests/qol_test.c src/qol.c src/qol.h
 	$(CC) -O2 -I. -o $@ tests/qol_test.c src/qol.c
