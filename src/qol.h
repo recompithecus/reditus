@@ -53,6 +53,7 @@ typedef struct QolConfig {
   bool mono;             // Mono: left and right the same
   bool companion_port;    // CompanionPort: serve a second-screen companion on a local socket
   bool companion_writes;  // CompanionWrites: allow a companion to write after it asks
+  bool companion_settings;  // CompanionSettings: allow a companion to change settings
 } QolConfig;
 
 extern QolConfig g_qol;

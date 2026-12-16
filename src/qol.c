@@ -151,6 +151,7 @@ static bool SetMono(const char *v) { return SetBool(&g_qol.mono, v); }
 static bool SetCompanionPort(const char *v) { return SetBool(&g_qol.companion_port, v); }
 
 static bool SetCompanionWrites(const char *v) { return SetBool(&g_qol.companion_writes, v); }
+static bool SetCompanionSettings(const char *v) { return SetBool(&g_qol.companion_settings, v); }
 
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
@@ -175,6 +176,7 @@ static const QolKey kQolKeys[] = {
   { "Mono", "mono", true, SetMono },
   { "CompanionPort", "companion-port", true, SetCompanionPort },
   { "CompanionWrites", "companion-writes", true, SetCompanionWrites },
+  { "CompanionSettings", "companion-settings", true, SetCompanionSettings },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

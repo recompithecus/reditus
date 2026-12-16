@@ -451,6 +451,14 @@ bool RtlRunFrame(uint32 inputs) {
   bool is_replay = state_recorder.replay_mode;
 
   // The collectibles checklist is open: it takes the input and the game waits.
+  // The companion port's requests, also while the game waits for a menu (a settings change
+  // from a client then shows in the open menu at once).
+  if (game_id == kGameID_SMW && !is_replay)
+    SmwQol_ServicePort();
+  // The options menu first: while open it takes the buttons (L and R would open the
+  // checklist) and the game runs with none pressed (paused in a level, standing on the map).
+  if (game_id == kGameID_SMW && !is_replay && SmwQolMenu_FilterFrame(inputs))
+    inputs &= ~0xffffffu;
   if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
     return false;
 
@@ -769,6 +777,18 @@ static bool IsFrameEmpty(ApuWriteEnt *w) {
 
 int RtlApuQueueSize(void) {
   return g_apu_queue_size;
+}
+
+// A sound effect while the game does not run (the options menu): one queued APU write of
+// value to port (0-3), then an empty one so it plays once.
+void RtlApuPlaySound(int port, uint8 value) {
+  ApuWriteEnt saved = g_apu_write;
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  g_apu_write.ports[port & 3] = value;
+  RtlPushApuState();
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  RtlPushApuState();
+  g_apu_write = saved;
 }
 
 void RtlPushApuState(void) {

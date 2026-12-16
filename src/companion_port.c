@@ -24,7 +24,7 @@ typedef struct Client {
   uint8_t in[4 + kCompanionMaxMessage];
   size_t in_n;
   bool writes_unlocked;
-  bool subscribed;         // to "collectibles", the only topic so far
+  uint8_t topics;          // subscribed: 1 collectibles, 2 settings
   char *events[kMaxEvents];  // published messages waiting to be sent (oldest dropped)
   int event_n;
 } Client;
@@ -43,7 +43,9 @@ static int g_listen = -1;
 static char g_path[256];
 static Client g_clients[kMaxClients];
 static Job g_jobs[kMaxJobs];
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+// Recursive: a settings change answered in CompanionPort_Between publishes its event from
+// inside it.
+static pthread_mutex_t g_mu = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static pthread_t g_thread;
 static volatile bool g_stop;
 static volatile int g_pending;
@@ -65,11 +67,13 @@ static void SendHello(int fd) {
   char buf[1024];
   snprintf(buf, sizeof(buf),
            "{\"type\":\"hello\",\"proto\":%d,\"runtime\":{\"name\":\"reditus\"},\"game\":%s,"
-           "\"caps\":[\"read\",\"state\",\"subscribe\"%s],\"topics\":[\"collectibles\"],\"writes\":\"%s\","
+           "\"caps\":[\"read\",\"state\",\"subscribe\",\"settings\"%s%s],\"topics\":[\"collectibles\",\"settings\"],"
+           "\"writes\":\"%s\",\"settings\":\"%s\","
            "\"limits\":{\"max_message\":%d,\"max_ranges\":%d,\"max_read_bytes\":%d,\"max_write_bytes\":%d,"
            "\"max_clients\":%d}}",
-           kCompanionProto, g_game.game_json, g_game.writes_allowed ? ",\"write\"" : "",
-           g_game.writes_allowed ? "locked" : "off", kCompanionMaxMessage, kCompanionMaxRanges, kCompanionMaxRead,
+           kCompanionProto, g_game.game_json, g_game.settings_allowed ? ",\"settings.set\"" : "",
+           g_game.writes_allowed ? ",\"write\"" : "", g_game.writes_allowed ? "locked" : "off",
+           g_game.settings_allowed ? "on" : "read_only", kCompanionMaxMessage, kCompanionMaxRanges, kCompanionMaxRead,
            kCompanionMaxWrite, kMaxClients);
   SendMsg(fd, buf);
 }
@@ -79,21 +83,26 @@ static void CloseClient(int i) {
   pthread_mutex_lock(&g_mu);
   g_clients[i].fd = -1;
   g_clients[i].gen++;
-  g_clients[i].subscribed = false;
+  g_clients[i].topics = 0;
   for (int e = 0; e < g_clients[i].event_n; e++)
     free(g_clients[i].events[e]);
   g_clients[i].event_n = 0;
   pthread_mutex_unlock(&g_mu);
 }
 
+static uint8_t TopicBit(const char *topic) {
+  return !strcmp(topic, "collectibles") ? 1 : !strcmp(topic, "settings") ? 2 : 0;
+}
+
 void CompanionPort_Publish(const char *topic, const char *json) {
-  if (g_listen < 0 || strcmp(topic, "collectibles") != 0)
+  uint8_t bit = TopicBit(topic);
+  if (g_listen < 0 || !bit)
     return;
   size_t n = strlen(json) + strlen(topic) + 64;
   pthread_mutex_lock(&g_mu);
   for (int i = 0; i < kMaxClients; i++) {
     Client *c = &g_clients[i];
-    if (c->fd < 0 || !c->subscribed)
+    if (c->fd < 0 || !(c->topics & bit))
       continue;
     char *m = malloc(n);
     if (!m)
@@ -142,9 +151,13 @@ static void OnMessage(int ci, const char *json, size_t n) {
     snprintf(buf, sizeof(buf), "{\"type\":\"subscribe\",\"id\":%llu,\"ok\":true,\"topic\":\"%s\"}",
              (unsigned long long)req.id, req.topic);
     pthread_mutex_lock(&g_mu);
-    g_clients[ci].subscribed = true;
+    g_clients[ci].topics |= TopicBit(req.topic);
     pthread_mutex_unlock(&g_mu);
     SendMsg(g_clients[ci].fd, buf);
+    return;
+  }
+  if (req.type == kCompanionType_SettingsSet && !g_game.settings_allowed) {
+    SendError(g_clients[ci].fd, req.id, "settings_locked");
     return;
   }
   if (req.type == kCompanionType_Write && !g_clients[ci].writes_unlocked) {
@@ -294,8 +307,41 @@ static char *ReadReply(const Job *job) {
   return out;
 }
 
+static char *SettingsReply(const Job *job) {
+  const CompanionRequest *r = &job->req;
+  enum { kCap = 32768 };
+  char *out = malloc(kCap), *body = malloc(kCap);
+  if (!out || !body) {
+    free(out), free(body);
+    return NULL;
+  }
+  unsigned long long id = (unsigned long long)r->id;
+  if (r->type == kCompanionType_SettingsList) {
+    size_t n = g_game.settings_list(body, kCap - 128);
+    snprintf(out, kCap, "{\"type\":\"settings.list\",\"id\":%llu,\"settings\":%s}", id, n ? body : "[]");
+  } else if (r->type == kCompanionType_SettingsGet) {
+    size_t n = g_game.settings_get(r->key[0] ? r->key : NULL, body, kCap - 128);
+    if (n)
+      snprintf(out, kCap, "{\"type\":\"settings.get\",\"id\":%llu,\"values\":%s}", id, body);
+    else
+      snprintf(out, kCap, "{\"type\":\"error\",\"id\":%llu,\"error\":\"unknown_key\"}", id);
+  } else {
+    const char *why = "";
+    if (g_game.settings_set(r->key, r->value, &why) && g_game.settings_get(r->key, body, kCap - 256))
+      snprintf(out, kCap, "{\"type\":\"settings.set\",\"id\":%llu,\"ok\":true,\"frame\":%u,\"values\":%s}", id,
+               job->frame, body);
+    else
+      snprintf(out, kCap, "{\"type\":\"error\",\"id\":%llu,\"error\":\"%s\"}", id, why);
+  }
+  free(body);
+  return out;
+}
+
 static char *SimpleReply(const Job *job) {
   const CompanionRequest *r = &job->req;
+  if (r->type == kCompanionType_SettingsList || r->type == kCompanionType_SettingsGet ||
+      r->type == kCompanionType_SettingsSet)
+    return SettingsReply(job);
   char *out = malloc(2048);
   if (!out)
     return NULL;

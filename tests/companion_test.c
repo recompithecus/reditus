@@ -28,6 +28,18 @@ int main(void) {
   CHECK(r.type == kCompanionType_Subscribe && r.id == 9 && !strcmp(r.topic, "collectibles"));
   Parse("{\"type\":\"subscribe\",\"id\":9,\"topic\":\"weather\"}");
   CHECK(r.type == kCompanionType_Bad);
+  Parse("{\"type\":\"settings.set\",\"id\":10,\"key\":\"Enhancements.Crt\",\"value\":\"Scanlines\"}");
+  CHECK(r.type == kCompanionType_SettingsSet && !strcmp(r.key, "Enhancements.Crt") && !strcmp(r.value, "Scanlines"));
+  Parse("{\"type\":\"settings.set\",\"id\":11,\"key\":\"Enhancements.MusicVolume\",\"value\":70}");
+  CHECK(r.type == kCompanionType_SettingsSet && !strcmp(r.value, "70"));
+  Parse("{\"type\":\"settings.set\",\"id\":12,\"key\":\"Enhancements.Retry\",\"value\":true}");
+  CHECK(r.type == kCompanionType_SettingsSet && !strcmp(r.value, "true"));
+  Parse("{\"type\":\"settings.set\",\"id\":13,\"key\":\"Enhancements.Retry\"}");
+  CHECK(r.type == kCompanionType_Bad);
+  Parse("{\"type\":\"settings.get\",\"id\":14}");
+  CHECK(r.type == kCompanionType_SettingsGet && !r.key[0]);
+  Parse("{\"type\":\"subscribe\",\"id\":15,\"topic\":\"settings\"}");
+  CHECK(r.type == kCompanionType_Subscribe);
   // Errors.
   Parse("{\"type\":\"read\",\"id\":1}");
   CHECK(r.type == kCompanionType_Bad && !strcmp(r.error, "bad_range"));
