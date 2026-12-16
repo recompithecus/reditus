@@ -1824,8 +1824,10 @@ void OwEventProcess00_CheckIfEventShouldRun() {  // 04e5ee
     ++ow_current_event_number;
   if (!counter_enemy_rollcall_screen || ow_current_event_number == 0xFF ||
       ((kBitTable_DATA_04E44B[ow_current_event_number & 7] & ow_event_flags[ow_current_event_number >> 3]) != 0)) {
+    // Enhancement SaveAfterLevel: an exit with no new event takes the save tile's way too.
+    bool save_every_exit = SmwQol_SaveEveryExit();
     for (int8 i = 7; i >= 0; --i) {
-      if (kOwTriggerSaveTiles_048F7F[i] == (uint8)ow_tile_player_is_standing_on) {  // merged tables
+      if (save_every_exit || kOwTriggerSaveTiles_048F7F[i] == (uint8)ow_tile_player_is_standing_on) {  // merged tables
         ++pointer_current_overworld_process;
         misc_exit_level_action = -32;
         timer_keep_game_mode_active = 15;
