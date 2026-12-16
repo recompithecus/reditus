@@ -116,6 +116,8 @@ static bool SetHudHide(const char *v) {
   }
   g_qol.hud_hide = bits;
 
+static bool SetNativeToggle(const char *v) { return SetBool(&g_qol.native_toggle, v); }
+
 static const QolKey kQolKeys[] = {
   return true;
 }
@@ -142,6 +144,7 @@ static const QolKey kQolKeys[] = {
 static const QolKey kQolKeys[] = {
   { "Achievements", "achievements", true, SetAchievements },
   { "AchievementSet", "achievement-set", false, SetAchievementSet },
+  { "NativeToggle", "native-toggle", true, SetNativeToggle },
   { "Crt", "crt", false, SetCrt },
   { NULL },
 };

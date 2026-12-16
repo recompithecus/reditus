@@ -50,6 +50,7 @@ enum { kQolCrt_Off = 0, kQolCrt_Scanlines = 1, kQolCrt_Crt = 2 };
 
 typedef struct QolConfig {
   uint8_t crt;  // Crt: Off, Scanlines or Crt (mask and curvature)
+  bool native_toggle;  // NativeToggle: the NativeFrame button shows the 256x224 view alone
 } QolConfig;
 
 extern QolConfig g_qol;

@@ -38,6 +38,7 @@ enum {
   kKeys_VolumeUp,
   kKeys_VolumeDown,
   kKeys_Rewind,  // held: the Rewind enhancement steps back (keyboard e, pad L2 by default)
+  kKeys_NativeFrame,  // NativeToggle enhancement: wide picture / native view (keyboard n, pad R2)
   kKeys_Total,
 };
 

@@ -166,6 +166,12 @@ static void TestFeatures(void) {
     CHECK(Qol_SetKey("Crt", "CRT") && g_qol.crt == kQolCrt_Crt);
     CHECK(!Qol_SetKey("Crt", "On"));
   }
+  {
+    CHECK(Qol_SetKey("Crt", "scanlines") && g_qol.crt == kQolCrt_Scanlines);
+    CHECK(Qol_SetKey("Crt", "CRT") && g_qol.crt == kQolCrt_Crt);
+    CHECK(!Qol_SetKey("Crt", "On"));
+    CHECK(Qol_SetKey("NativeToggle", "On") && g_qol.native_toggle);
+  }
 }
 
 int main(void) {

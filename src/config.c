@@ -47,6 +47,9 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   0, 0,
   // Rewind
   _(SDLK_e),
+
+  // NativeFrame
+  _(SDLK_n),
 };
 #undef _
 #undef A
@@ -69,6 +72,7 @@ static const KeyNameId kKeyNameId[] = {
   S(ClearKeyLog), S(StopReplay), S(Fullscreen), S(Reset),
   S(Pause), S(PauseDimmed), S(Turbo), S(ReplayTurbo), S(WindowBigger), S(WindowSmaller), S(VolumeUp), S(VolumeDown), S(DisplayPerf), S(ToggleRenderer),
   S(Rewind),
+  S(NativeFrame),
 };
 #undef S
 #undef M
@@ -288,6 +292,10 @@ static void RegisterDefaultKeys(void) {
   // Rewind: the left trigger, which the SNES pad has no button for.
   if (!(has_assigned_joypad_controls & 4))
     GamepadMap_Add(kGamepadBtn_L2, 0, kKeys_Rewind);
+
+  // NativeFrame: the right trigger, which the SNES pad has no button for.
+  if (!(has_assigned_joypad_controls & 8))
+    GamepadMap_Add(kGamepadBtn_R2, 0, kKeys_NativeFrame);
 }
 
 static int GetIniSection(const char *s) {
@@ -358,7 +366,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       for (int i = 0; i < countof(kKeyNameId); i++) {
         if (StringEqualsNoCase(key, kKeyNameId[i].name)) {
           int id = kKeyNameId[i].id;
-          has_assigned_joypad_controls |= (id == kKeys_Controls) ? 1 : (id == kKeys_ControlsP2) ? 2 : (id == kKeys_Rewind) ? 4 : 0;
+          has_assigned_joypad_controls |= (id == kKeys_Controls) ? 1 : (id == kKeys_ControlsP2) ? 2 :
+              (id == kKeys_Rewind) ? 4 : (id == kKeys_NativeFrame) ? 8 : 0;
           ParseGamepadArray(id == kKeys_ControlsP2 ? 1 : 0, value, kKeyNameId[i].id, kKeyNameId[i].size);
           return true;
         }
