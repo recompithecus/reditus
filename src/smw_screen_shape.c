@@ -616,8 +616,8 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   SetObjHints(ppu);
   SetParallaxShift(ppu, &pic, ex, ey);
   if (getenv("SMW_PROBE_SCROLL"))
-    fprintf(stderr, "scroll f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
-            snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
+    fprintf(stderr, "scroll p=%d,%d f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
+            player_xpos, player_ypos, snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
             mirror_current_layer1_ypos, mirror_current_layer2_xpos, mirror_current_layer2_ypos,
             flag_layer2_horiz_scroll_level_setting, flag_layer2_vert_scroll_level_setting, pic.left, pic.top,
             ppu->layerShiftX[1], ppu->layerShiftY[1], ppu->hScroll[1], ppu->vScroll[1], mirror_layer3_xpos,
