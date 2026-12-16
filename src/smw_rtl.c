@@ -103,6 +103,7 @@ void SmwDrawPpuFrame(void) {
   int first = 1 - rows, last = 224 + rows_after;
   int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
 
+  SmwQolHud_BeforeDraw(g_ppu);  // before the collectibles' HUD, put back after it
   SmwCollect_BeforeDraw(g_ppu);
   ppu_runLine(g_ppu, 0);
   SmwHdmaLine(hdma_chans);
@@ -130,6 +131,7 @@ void SmwDrawPpuFrame(void) {
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
   SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
+  SmwQolHud_AfterDraw(g_ppu);
   SmwQol_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 

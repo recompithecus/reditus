@@ -82,5 +82,8 @@ void SmwQolExit_BeforeFrame(void);
 void SmwQolRewind_AfterFrame(void);
 bool SmwQolRewind_StepBack(void);
 void SmwQolRewind_Resume(void);
+// HUD options (smw_qol_hud.c): hidden status bar tiles around the PPU's draw.
+void SmwQolHud_BeforeDraw(struct Ppu *ppu);
+void SmwQolHud_AfterDraw(struct Ppu *ppu);
 
 #endif  // SMW_SMW_QOL_H_
