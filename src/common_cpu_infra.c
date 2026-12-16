@@ -359,19 +359,47 @@ getout:
     g_got_mismatch_count--;
 }
 
-void RtlRunFrameCompare() {
-  g_use_my_apu_code = (g_runmode != RM_THEIRS);
+// A game can ask to run only its C code for a frame (RM_BOTH would replace the state with
+// the ROM's). The PPU state moves across when it switches.
+bool (*g_rtl_want_mine_only)(void);
 
-  if (g_runmode == RM_THEIRS) {
+// A C-only run (no ROM) draws into g_my_ppu; snapshots save g_snes->ppu. Bring it up to
+// date before a save, or the snapshot holds the PPU as it was at power-on.
+void RtlSyncPpuForSave(void) {
+  if (g_runmode == RM_MINE)
+    ppu_copy(g_snes->ppu, g_my_ppu);
+}
+
+void RtlRunFrameCompare() {
+  static bool was_mine_only;
+  uint8 runmode = g_runmode;
+  // Called every frame: the game latches its per-frame choice here.
+  bool want = g_rtl_want_mine_only && g_rtl_want_mine_only();
+  bool mine_only = runmode == RM_BOTH && want;
+  if (mine_only && !was_mine_only)
+    ppu_copy(g_my_ppu, g_snes->ppu);
+  else if (!mine_only && was_mine_only)
+    ppu_copy(g_snes->ppu, g_my_ppu);
+  was_mine_only = mine_only;
+  if (mine_only)
+    runmode = RM_MINE;
+
+  g_use_my_apu_code = (runmode != RM_THEIRS);
+
+  if (runmode == RM_THEIRS) {
     g_ppu = g_snes->ppu;
     g_snes->runningWhichVersion = 1;
     g_rtl_game_info->run_frame_emulated();
     g_snes->runningWhichVersion = 0;
-  } else if (g_runmode == RM_MINE) {
+  } else if (runmode == RM_MINE) {
     g_ppu = g_my_ppu;
     g_snes->runningWhichVersion = 2;
     g_rtl_game_info->run_frame();
     g_snes->runningWhichVersion = 0;
+    // Keep the emulated side's PPU current, so snapshots (saved from g_snes->ppu) and a
+    // later switch back to RM_BOTH see this frame's VRAM, OAM and registers.
+    if (mine_only)
+      ppu_copy(g_snes->ppu, g_my_ppu);
   } else {
     RunOneFrameOfGame_Both();
   }

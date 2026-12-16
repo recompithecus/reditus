@@ -1,0 +1,1 @@
+if ((rc)); then echo "build $name failed rc=$rc"; grep -E "error

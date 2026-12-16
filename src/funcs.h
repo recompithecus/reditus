@@ -102,6 +102,7 @@ void GameMode07_TitleScreenDemo_InitializeSaveData(void);
 void GameMode07_TitleScreenDemo(void);
 void GameMode08_FileSelect(void);
 void GameMode08_FileSelect_SetStripeImage(uint8 j);
+bool GameMode08_FileSelect_LoadFile(uint8 v0);
 void GameMode09_EraseFile(void);
 void GameMode0A_PlayerSelect_009E62(void);
 void GameMode0A_PlayerSelect_Entry2(void);
