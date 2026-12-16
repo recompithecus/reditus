@@ -18,7 +18,7 @@ Each machine runs the game, including co-op, independently. Use local **Player 1
 
 | Feature | Rule |
 | --- | --- |
-| Build, assets, ROM, delay | Refuse mismatched executable, asset or ROM SHA-256, or delay before step zero. This includes cross-architecture builds even at the same commit. |
+| Build, assets, ROM, delay | Require the same protocol version, full source revision, simulation build flags, asset and ROM SHA-256 and delay before step zero. The pinned flake generates `src/netplay_build.h` from the source input and build flags. The local executable SHA-256 is logged, not compared. x86_64 and aarch64 peers can play together; checkpoint mismatches still stop play. |
 | Co-op, view | Force co-op. Host startup shape and logical picture dimensions replace guest preferences. Keep both margins fixed for simulation and sprite activation. Window changes recenter the same view at the largest fitting integer scale. At less than 1× the existing centered clipping rule applies. |
 | SaveAfterLevel, Retry, SkipTally, SkipIntro, ExitAnywhere | Sealed at launch; both values must match for each. SkipTally's extra logic steps also pass through the input barrier. |
 | Extend Y, no sprite limits, new renderer | Conservatively sealed. |

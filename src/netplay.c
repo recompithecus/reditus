@@ -2,6 +2,7 @@
 // Two seats. Adapted from the nonce echo, input window, memory sync and
 // checkpoint protocol in vegas-dream-recomp 370e9a3, port/recipe/netplay.c.
 #include "netplay.h"
+#include "netplay_build.h"
 #include "netplay_transport.h"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -13,7 +14,7 @@
 #include "smw_qol.h"
 #include "smw_screen_shape.h"
 
-// Identical ELF required; both supported targets are little endian. No
+// Both supported targets are little endian with the same wire layout. No
 // pointers, C bools, or variable-sized fields on the wire. End is exclusive.
 enum { Window = 64, Period = 120, Chunk = 640 };
 typedef struct {
@@ -24,14 +25,14 @@ typedef struct {
 typedef struct {
   uint64_t nonce, echo;
   uint32_t protocol, guest, delay, settings, width, height, shape;
-  uint8_t assets[32], executable[32], rom[32], save[32];
+  uint8_t assets[32], build[32], rom[32], save[32];
   uint32_t size, offset, ready, end, stop, mismatch;
   Check checks[2];
   uint32_t inputs[Window];
   uint8_t data[Chunk];
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
-static Packet out = {.protocol = 0x32504e52, .delay = 3};
+static Packet out = {.protocol = 0x33504e52, .delay = 3};
 static const NetplayTransport *link;
 static void *ctx;
 static const char *address;
@@ -136,7 +137,13 @@ static void Hash(const void *data, size_t size, uint8_t hash[32]) {
 void Net_Assets(const void *data, size_t size) {
   if (net_active) Hash(data, size, out.assets);
 }
-static void Executable(void) {
+// Hash a target-independent manifest. ELF bytes vary by architecture and
+// are useful for diagnostics only. Never substitute an unknown revision.
+_Static_assert(sizeof(NET_SOURCE) == 41, "need full source commit");
+static void BuildIdentity(void) {
+  const char manifest[] = NET_SOURCE "\n" NET_FLAGS;
+  Hash(manifest, sizeof manifest - 1, out.build);
+  fprintf(stderr, "netplay: protocol=%08x source=%s flags=%s\n", out.protocol, NET_SOURCE, NET_FLAGS);
   FILE *f = fopen("/proc/self/exe", "rb");
   if (!f) Fail("cannot open executable");
   uint8_t buf[16384];
@@ -145,7 +152,11 @@ static void Executable(void) {
   while ((n = fread(buf, 1, sizeof buf, f))) Add(buf, n);
   if (ferror(f)) Fail("cannot read executable");
   fclose(f);
-  Finish(out.executable);
+  uint8_t executable[32];
+  Finish(executable);
+  fprintf(stderr, "netplay: executable SHA-256 ");
+  for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", executable[i]);
+  fputc('\n', stderr);
 }
 
 // The view is immutable. Only the integer multiplier and black bars change.
@@ -161,7 +172,7 @@ void Net_Place(ScreenShape *s, int w, int h) {
 
 static void Identity(const Packet *p) {
   if (memcmp(out.assets, p->assets, 32)) Fail("asset SHA-256 mismatch");
-  if (memcmp(out.executable, p->executable, 32)) Fail("executable SHA-256 mismatch");
+  if (memcmp(out.build, p->build, 32)) Fail("source revision or build flags mismatch");
   if (memcmp(out.rom, p->rom, 32)) Fail("ROM SHA-256 mismatch");
   if (out.settings != p->settings) Fail("game settings mismatch");
   if (out.delay != p->delay) Fail("delay mismatch");
@@ -244,10 +255,11 @@ static _Noreturn void QuitSession(const char *why) {
 
 static bool connected;
 static void Receive(const Packet *p) {
-  if (p->protocol != out.protocol || p->guest != !out.guest || !p->nonce ||
+  if ((p->protocol & 0xffffff) != (out.protocol & 0xffffff) || p->guest != !out.guest || !p->nonce ||
       (out.echo && out.echo != p->nonce) || (p->echo && p->echo != out.nonce)) return;
   if (!out.echo) {
     out.echo = p->nonce;
+    if (p->protocol != out.protocol) Fail("protocol version mismatch");
     Identity(p);
     Send();
   }
@@ -343,7 +355,7 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size) {
       if (!stream) Fail("cannot open input log");
       setvbuf(stream, NULL, _IOLBF, 0);
     }
-    Executable();
+    BuildIdentity();
     Hash(rom, size, out.rom);
     if (RAND_bytes((uint8_t *)&out.nonce, sizeof out.nonce) != 1 || !out.nonce) Fail("nonce failed");
     link = tailcat ? netplay_tailcat(&ctx) : netplay_udp(&ctx);
