@@ -31,6 +31,9 @@ extern bool g_collect_on_map[kCollectTranslevels];
 extern int g_collect_banner_level;  // the level the overworld banner names, or -1
 
 void Collect_DrawGlyph(Canvas *c, struct Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright);
+// The same, blended at alpha/256 (a fade).
+void Collect_DrawGlyphAlpha(Canvas *c, struct Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style,
+                            int bright, int alpha);
 void Collect_DimRect(Canvas *c, int x0, int y0, int x1, int y1, int mul);
 void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, int alpha);
 int Collect_CountHave(const CollectMarks *m);
