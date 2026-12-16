@@ -43,6 +43,13 @@ static bool SetSkipTally(const char *v) { return SetBool(&g_qol.skip_tally, v); 
 static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); }
 static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
 static bool SetPlayTime(const char *v) { return SetBool(&g_qol.play_time, v); }
+static bool SetAchievements(const char *v) { return SetBool(&g_qol.achievements, v); }
+static bool SetAchievementSet(const char *v) {
+  if (strlen(v) >= sizeof(g_qol.achievement_set))
+    return false;
+  strcpy(g_qol.achievement_set, v);
+  return true;
+}
 
 static bool SetMapSpeed(const char *v) {
   bool off;
@@ -124,6 +131,10 @@ static const QolKey kQolKeys[] = {
   { "Hud", "hud", false, SetHud },
   { "HudHide", "hud-hide", false, SetHudHide },
   { "PlayTime", "play-time", true, SetPlayTime },
+
+static const QolKey kQolKeys[] = {
+  { "Achievements", "achievements", true, SetAchievements },
+  { "AchievementSet", "achievement-set", false, SetAchievementSet },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

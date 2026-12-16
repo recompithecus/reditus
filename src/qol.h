@@ -43,6 +43,9 @@ typedef struct QolConfig {
   uint8_t hud;       // Hud: Normal, Minimal (lives, item box, time, coins) or Hidden
   uint8_t hud_hide;  // HudHide: groups hidden on top of Hud (kQolHud_* bits)
   bool play_time;        // PlayTime: count play time per save file, show it in the file select
+  bool save_every_exit;  // SaveAfterLevel: save after every cleared exit, no prompt
+  bool achievements;     // Achievements: evaluate the local set (and AchievementSet) locally
+  char achievement_set[256];  // AchievementSet: a RetroAchievements game data file, or empty
 } QolConfig;
 
 extern QolConfig g_qol;

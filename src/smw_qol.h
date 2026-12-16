@@ -44,6 +44,7 @@ void SmwQol_OnFileChosen(uint8 file, bool has_save);  // file select
 void SmwQol_OnErase(uint8 file);  // the game erased this file
 // Game frames the frontend runs unseen before the next one (MapSpeed).
 int SmwQol_ExtraFrames(void);
+bool SmwQol_SaveEveryExit(void);  // OwProcess02_HandleLevelBeaten: treat this exit as a save tile
 
 // --- shared between the smw_qol*.c files ---
 
@@ -94,5 +95,20 @@ struct Canvas;
 void SmwQolPlayTime_OnFileChosen(uint8 file, bool has_save);
 void SmwQolPlayTime_AfterFrame(void);
 void SmwQolPlayTime_Draw(struct Ppu *ppu, struct Canvas *c, int view_x, int view_y);
+
+// Toast (smw_qol_toast.c).
+void SmwQolToast_Show(const char *text);
+void SmwQolToast_Tick(void);
+bool SmwQolToast_Visible(void);
+void SmwQolToast_Draw(struct Ppu *ppu, struct Canvas *c);
+
+// Achievements (smw_qol_achievements.c).
+void SmwQolAchievements_OnFileChosen(uint8 file, bool has_save);
+void SmwQolAchievements_AfterFrame(void);
+int SmwQolAchievements_List(int max, const char **titles, bool *unlocked);
+
+// Save after every exit (smw_qol_save.c).
+bool SmwQolSave_WantMineOnly(void);
+void SmwQolSave_BeforeFrame(void);
 
 #endif  // SMW_SMW_QOL_H_

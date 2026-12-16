@@ -65,6 +65,16 @@ static void TestFeatures(void) {
   char *a[] = { "--save-after-level", "off" };
   CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
   Qol_ApplyFlags();
+  {
+    CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
+    CHECK(Qol_SetKey("PlayTime", "On") && g_qol.play_time);
+    CHECK(Qol_SetKey("Achievements", "On") && g_qol.achievements);
+    CHECK(Qol_SetKey("AchievementSet", "saves/ra.json") && strcmp(g_qol.achievement_set, "saves/ra.json") == 0);
+    CHECK(Qol_SetKey("SaveAfterLevel", "On") && g_qol.save_every_exit);
+    char *a[] = { "--save-after-level", "off" };
+    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+    Qol_ApplyFlags();
+  }
   CHECK(!g_qol.save_every_exit);
   // Toast: bottom centre, 16 px up, inside the picture at every size.
   QolRect r = Qol_ToastPlan(256, 224, 5);
@@ -148,6 +158,8 @@ static void TestFeatures(void) {
   {
     CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
     CHECK(Qol_SetKey("PlayTime", "On") && g_qol.play_time);
+  }
+  {
   }
 }
 
