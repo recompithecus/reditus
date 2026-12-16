@@ -368,6 +368,10 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size) {
           solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.shape, out.width, out.height, out.size);
 }
 
+bool Net_CanCatchUp(void) {
+  return solo || received - frame >= 2;
+}
+
 uint32_t Net_Input(uint32_t input, uint8_t apu) {
   uint32_t pads, port;
   if (solo) {
