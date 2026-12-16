@@ -899,8 +899,8 @@ static bool SpriteMarginsLive(void) {
   return g_sprite_margins_live;
 }
 
-static int ActiveX(void) { return net_active ? net_extra_x : g_screen_extra_x; }
-static int ActiveY(void) { return net_active ? net_extra_y : g_screen_extra_y; }
+static int ActiveX(void) { return Net_Playing() ? net_extra_x : g_screen_extra_x; }
+static int ActiveY(void) { return Net_Playing() ? net_extra_y : g_screen_extra_y; }
 
 SmwPicture SmwSharedPicture(void) {
   SmwPicture none = { 0, 0, 0, 0 };
@@ -974,7 +974,7 @@ bool SmwScreenShape_WantMineOnly(void) {
   UpdateScreenKind();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
   bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
-  g_sprite_margins_live = (net_active || ActiveX() > 0 || ActiveY() > 0) &&
+  g_sprite_margins_live = (Net_Playing() || ActiveX() > 0 || ActiveY() > 0) &&
       level && !(misc_nmito_use_flag & 0x80);
   return Coop_Frame() || g_sprite_margins_live;
 }

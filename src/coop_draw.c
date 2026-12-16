@@ -169,9 +169,23 @@ static void Orb(Canvas *c, int x, int y, int bright) {
 }
 
 void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
-  if (!Coop_Active() || PPU_forcedBlank(ppu)) return;
+  if (PPU_forcedBlank(ppu)) return;
   Canvas c = {buf, pitch, w, h};
   int bright = PPU_brightness(ppu);
+#ifdef NETPLAY
+  if (!Coop_Active() && net_active && !net_guest && Net_Message()) {
+    int age = snes_frame_counter - place[0].frame;
+    if (age > 0 && age <= 12 && misc_game_mode == 0x14) {
+      int cx = x + place[0].x - (int16)mirror_current_layer1_xpos + 8;
+      int cy = y + place[0].y - (int16)mirror_current_layer1_ypos + 22;
+      for (int u = -1; u <= 1; ++u)
+        for (int v = -1; v <= 1; ++v)
+          if (u || v) Collect_FillRect(&c, cx + u*age*2 - 2, cy + v*age*2 - 2,
+                                      cx + u*age*2 + 2, cy + v*age*2 + 2, 0x7fff, 256);
+    }
+  }
+#endif
+  if (!Coop_Active()) return;
   for (int seat = 2; seat; --seat) {
     if (seat == 2 ? Coop_PartnerWaiting() : Coop_Waiting()) continue;
     // With motion interpolation, P2 sits where it was on this picture: its screen motion

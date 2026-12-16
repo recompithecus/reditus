@@ -254,6 +254,12 @@ void Coop_DropIn(bool join) {
   live = second = false;
   g_coop_enabled = join;
   memset(&partner, 0, sizeof partner);
+  memset(&recovery, 0, sizeof recovery);
+  memset(&outlet, 0, sizeof outlet);
+  memset(views, 0, sizeof views);
+  memset(wait, 0, sizeof wait);
+  memset(held_by, 0, sizeof held_by);
+  tick = 0;
   if (!join || misc_game_mode != 0x14) return;
   BeginPair();
   Exchange();
@@ -526,14 +532,16 @@ void Coop_Sprite(uint8 k) {
 }
 
 #ifdef NETPLAY
-void Coop_Digest(void (*add)(const void *, size_t)) {
-  add(&partner, sizeof partner);
-  add(&live, sizeof live);
-  add(wait, sizeof wait);
-  add(held_by, sizeof held_by);
-  add(&tick, sizeof tick);
-  add(&recovery, sizeof recovery);
-  add(&outlet, sizeof outlet);
-  add(views, sizeof views);
+// The checkpoint and the transfer walk exactly the same actor-owned bytes.
+void Coop_State(void (*visit)(void *, size_t)) {
+  visit(&partner, sizeof partner);
+  visit(&live, sizeof live);
+  visit(wait, sizeof wait);
+  visit(held_by, sizeof held_by);
+  visit(&tick, sizeof tick);
+  visit(&recovery, sizeof recovery);
+  visit(&outlet, sizeof outlet);
+  visit(views, sizeof views);
+  trace = getenv("SMW_COOP_TRACE") != NULL;
 }
 #endif

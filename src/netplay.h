@@ -22,7 +22,8 @@ bool Net_Command(unsigned cmd);
 uint32_t Net_Input(uint32_t inputs, uint8_t apu);
 void Net_AfterFrame(void);
 void Net_Close(void);
-void Coop_Digest(void (*add)(const void *, size_t));
+void Coop_State(void (*visit)(void *, size_t));
+bool Net_Playing(void);
 #else
 #define net_active false
 #define net_guest false
@@ -33,6 +34,7 @@ void Coop_Digest(void (*add)(const void *, size_t));
 #define Net_Start(s, rom, size, present) ((void)0)
 #define net_extra_x 0
 #define net_extra_y 0
+#define Net_Playing() false
 #define Net_CanCatchUp() true
 #define Net_Slow() false
 #define Net_Command(cmd) true
