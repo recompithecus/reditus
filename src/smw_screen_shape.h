@@ -15,6 +15,7 @@ extern int g_screen_extra_x, g_screen_extra_y;
 enum { kSmwScreenShapeNoCap = 1 << 16 };
 
 bool SmwScreenShape_WantMargins(Ppu *ppu);
+bool SmwScreenShape_IsOverworld(void);
 
 // Title and file select: BG3 (logo, menus) stays inside the native view on every line.
 bool SmwScreenShape_Bg3AlwaysInView(void);

@@ -273,6 +273,10 @@ void SmwScreenShape_Relatch(void) {
     fprintf(stderr, "screen-relatch f=%d mode=%02x kind=%d\n", snes_frame_counter, mode, g_screen_kind);
 }
 
+bool SmwScreenShape_IsOverworld(void) {
+  return g_screen_kind == kSmwScreen_Overworld;
+}
+
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
   if (g_screen_extra_x <= 0 && g_screen_extra_y <= 0)
     return false;
@@ -717,7 +721,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
-  if (g_screen_kind == kSmwScreen_Overworld) {
+  if (SmwScreenShape_IsOverworld()) {
     ppu->extended = true;
     ppu->extraLeftCur = ppu->extraRightCur = ppu->extraLeftRight = (uint16)ex;
     ppu->marginRows = ey;

@@ -215,7 +215,9 @@ static void UpdateScreenShape(void) {
     w = h = 0;
   bool smw = g_rtl_game_info->game_id == kGameID_SMW;
   int cap = smw ? kSmwScreenShapeNoCap : 0;
-  ScreenShape_Solve(w, h, net_active ? net_extra_x : cap, net_active ? net_extra_y : cap,
+  // The overworld extends only its tiled border, never the playable area.
+  bool sealed = net_active && !SmwScreenShape_IsOverworld();
+  ScreenShape_Solve(w, h, sealed ? net_extra_x : cap, sealed ? net_extra_y : cap,
                     (ScreenShapeMode)g_config.screen_shape, &g_shape);
   g_snes_width = g_shape.picture_width;
   g_snes_height = g_shape.picture_height;
