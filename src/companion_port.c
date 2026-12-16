@@ -43,7 +43,9 @@ static int g_listen = -1;
 static char g_path[256];
 static Client g_clients[kMaxClients];
 static Job g_jobs[kMaxJobs];
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+// Recursive: a settings change answered in CompanionPort_Between publishes its event from
+// inside it.
+static pthread_mutex_t g_mu = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static pthread_t g_thread;
 static volatile bool g_stop;
 static volatile int g_pending;
