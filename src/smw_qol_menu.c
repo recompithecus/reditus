@@ -151,13 +151,18 @@ void SmwQolMenu_DrawWait(uint8 *pixels, int pitch, int w, int h, bool guest, uns
   Canvas c = { pixels, pitch, w, h };
   char left[32];
   snprintf(left, sizeof(left), "%u SECONDS LEFT", seconds);
-  const char *lines[] = { guest ? "CONNECTING TO HOST" : "WAITING FOR PLAYER 2", left, "B TO CANCEL" };
+  char link[48];
+  unsigned ms = Net_Link();
+  snprintf(link, sizeof(link), "LINK %u MS  DELAY %u", ms, Net_Delay());
+  const char *lines[] = { guest ? "CONNECTING TO HOST" : "WAITING FOR PLAYER 2", left, link, "B TO CANCEL" };
   int row = kMenuGlyph + kMenuPad, half = 10 * kMenuGlyph + 2 * kMenuPad;
   Collect_FillRect(&c, 0, 0, w, h, g_collect_pal_text[2], 256);
-  Collect_FillRect(&c, w / 2 - half, h / 2 - 2 * row, w / 2 + half, h / 2 + 2 * row, 0, 256);
-  for (int i = 0; i < 3; i++) {
+  int count = ms ? 4 : 3, height = (count + 1) * row;
+  if (!ms) lines[2] = lines[3];
+  Collect_FillRect(&c, w / 2 - half, (h - height) / 2, w / 2 + half, (h + height) / 2, 0, 256);
+  for (int i = 0; i < count; i++) {
     int x = (w - (int)strlen(lines[i]) * kMenuGlyph) / 2;
-    DrawText(&c, &font, x, (h - kMenuGlyph) / 2 + (i - 1) * row, lines[i], kMenuMaxW / kMenuGlyph);
+    DrawText(&c, &font, x, (h - height - kMenuGlyph) / 2 + (i + 1) * row, lines[i], kMenuMaxW / kMenuGlyph);
   }
 }
 #endif
@@ -190,6 +195,8 @@ static void DrawNote(Canvas *c, Ppu *ppu, const MenuPlan *p, const SettingDef *s
 }
 
 void SmwQolMenu_Draw(Ppu *ppu, Canvas *c) {
+  if (Net_Slow() && !g_open)
+    DrawText(c, ppu, c->w - kMenuPad - 9 * kMenuGlyph, c->h - kMenuPad - kMenuGlyph, "SLOW LINK", 9);
   if (!g_open)
     return;
   const SettingDef *items[kSet_Count];
