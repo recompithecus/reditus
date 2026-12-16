@@ -744,6 +744,13 @@ error_reading:;
 
     frameCtr++;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
+    // Test aid, off unless set: SMW_TEST_NO_DRAW=A:B runs game frames A..B without drawing
+    // them, as Turbo and fast-forward do, at an exact frame.
+    static int no_draw_a = -2, no_draw_b;
+    if (no_draw_a == -2 && !(getenv("SMW_TEST_NO_DRAW") && sscanf(getenv("SMW_TEST_NO_DRAW"), "%d:%d", &no_draw_a, &no_draw_b) == 2))
+      no_draw_a = -1;
+    if (snes_frame_counter >= no_draw_a && snes_frame_counter <= no_draw_b)
+      g_snes->disableRender = true;
 
     if (!g_snes->disableRender)
       DrawPpuFrameWithPerf();
