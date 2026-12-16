@@ -31,10 +31,11 @@ static const unsigned char kKindByMode[kSmwGameModeCount] = {
   [0x15] = K,  // fade out of a level
   [0x16] = N,  // load the death or game over message
   [0x17] = K,  // the death or game over message
-  [0x18] = N,  // fade
-  [0x19] = K,  // cutscene
-  [0x1A] = N,  // fade
-  [0x1B] = K,  // ending cinema
+  [0x18] = K,  // fade out of the boss room (it stays wide)
+  [0x19] = K,  // load a boss-end cutscene (screen off): native from here (below)
+  [0x1A] = N,  // fade the cutscene in. The castle cutscene is a framed 192x112 picture over
+               // black: its layers hold nothing past the frame, so it keeps the native frame.
+  [0x1B] = K,  // the cutscene, or the ending cinema
   [0x1C] = N,  // fade
   [0x1D] = K,  // load Yoshi's house (credits)
   [0x1E] = N,  // fade

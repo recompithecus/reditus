@@ -363,6 +363,13 @@ getout:
 // the ROM's). The PPU state moves across when it switches.
 bool (*g_rtl_want_mine_only)(void);
 
+// A C-only run (no ROM) draws into g_my_ppu; snapshots save g_snes->ppu. Bring it up to
+// date before a save, or the snapshot holds the PPU as it was at power-on.
+void RtlSyncPpuForSave(void) {
+  if (g_runmode == RM_MINE)
+    ppu_copy(g_snes->ppu, g_my_ppu);
+}
+
 void RtlRunFrameCompare() {
   static bool was_mine_only;
   uint8 runmode = g_runmode;
