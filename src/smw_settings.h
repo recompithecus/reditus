@@ -24,8 +24,10 @@ typedef struct SettingEvent {
 typedef void SettingListener(const SettingEvent *e, void *ctx);
 
 int Settings_Get(SettingId id);
-// Sets a value (validated against the registry). The menu's changes are written when it
-// closes (Settings_Flush); the port's at once; the ini's never (they came from it). False
+// Sets a value (validated against the registry) and applies it, with its event, at once.
+// The menu's changes are written when it closes (Settings_Flush); the port's 1 s after the
+// last of a burst (Settings_Tick), at the menu's close or at exit, each key once with its
+// last value; the ini's never (they came from it). False
 // for a value out of range; true and no event when the value does not change.
 bool Settings_Set(SettingId id, int value, SettingSource source);
 // The same by key name and text ("Enhancements.Crt", "Scanlines"). why: the reason when false.
@@ -41,6 +43,8 @@ bool Settings_Pending(SettingId id);
 void Settings_Subscribe(SettingListener *listener, void *ctx);
 // Writes the changed keys to the config file. False when it could not.
 bool Settings_Flush(void);
+// Once per frame: writes the port's changes when none came for 1 s.
+void Settings_Tick(void);
 const char *Settings_SourceName(SettingSource s);
 const char *Settings_AppliesName(SettingApply a);
 // JSON for clients: the schema (an array of settings) and the current values (an object;

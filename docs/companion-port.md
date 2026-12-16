@@ -74,7 +74,7 @@ uses: one registry (`src/settings_registry.c`), one apply path, one change event
 | Keys | `Section.Key`, as the ini names them: `Graphics.ScreenShape`, `Enhancements.Crt`, `Collectibles.Coins`, `Coop.Enabled`; the HUD groups are `Enhancements.HudHide.Lives` … `.YoshiCoins` (one ini key, `HudHide`, holds the seven) |
 | Values | bool: `true`/`false` (also `"On"`/`"Off"`); enum: one of `values` (any case); int: a number from `min` to `max` |
 | Applies | `now`, `next_level` (the level in play keeps the old value) or `restart`. A change that waits is `"pending":true` until then |
-| Persistence | a port change is written to the config file the game read (`smw.user.ini`, `--config FILE` or `smw.ini`) at once, the same keys, with every other line kept; the menu writes when it closes |
+| Persistence | a port change applies and sends its event at once; it is written to the config file the game read (`smw.user.ini`, `--config FILE` or `smw.ini`) when no other change came for 1 s, when the menu closes or when the game exits: one write per burst (a dragged slider), each key once with its last value, every other line kept. The menu writes when it closes |
 | Timing | requests are answered between two frames on the game's thread; a change made while the game waits (the menu open, paused) is answered and applied at once all the same, as the menu's are |
 
 Messages (one JSON object per length-prefixed frame; shown here as JSON lines):

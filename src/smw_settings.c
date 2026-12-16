@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdarg.h>
+#include <time.h>
 
 #include "smw_settings.h"
 #include "smw_qol.h"
@@ -21,6 +22,10 @@
 bool Frontend_SetMotionInterpolation(bool on);
 
 enum { kModeInLevel = 0x14, kMaxListeners = 4 };
+// The port's changes are written this long after the last one (a client dragging a slider
+// sends many), and at the menu's close and at exit.
+static const double kPortWriteDelay = 1.0;
+static double g_port_write_at;  // seconds on the monotonic clock; 0: nothing waits
 
 static bool g_dirty[kSet_Count], g_pending[kSet_Count], g_collect_at_start, g_started;
 // A change that applies at the next start: the session keeps the value it started with,
@@ -189,11 +194,28 @@ bool Settings_Flush(void) {
   }
   if (ok)
     memset(g_dirty, 0, sizeof(g_dirty));
+  g_port_write_at = 0;  // written, or failed: the next change, close or exit tries again
   free(text);
   free(real);
   return ok;
 }
 
+
+static double Now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static void FlushAtExit(void) {
+  if (g_port_write_at)
+    Settings_Flush();
+}
+
+void Settings_Tick(void) {
+  if (g_port_write_at && Now() >= g_port_write_at)
+    Settings_Flush();
+}
 
 // The first change during play fixes what the collectibles had at start.
 static void Started(void) {
@@ -225,8 +247,12 @@ bool Settings_Set(SettingId id, int value, SettingSource source) {
   g_dirty[id] = true;
   for (int i = 0; i < g_nlisteners; i++)
     g_listeners[i].fn(&e, g_listeners[i].ctx);
-  if (source == kSettingSource_Port)
-    Settings_Flush();
+  if (source == kSettingSource_Port) {  // one write for a burst; the event went out above
+    static bool at_exit;
+    if (!at_exit)
+      at_exit = true, atexit(&FlushAtExit);
+    g_port_write_at = Now() + kPortWriteDelay;
+  }
   return true;
 }
 
