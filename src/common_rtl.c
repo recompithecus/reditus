@@ -513,6 +513,13 @@ bool RtlRunFrame(uint32 inputs) {
   snes_frame_counter++;
 
   RtlPushApuState();
+  // Test aid, off unless set: SMW_TEST_SAVE_AT=F saves snapshot slot 9 (saves/save9.sav)
+  // right after logic frame F, between frames as the save key does: an exact mid-fade state.
+  static int save_at = -2;
+  if (save_at == -2)
+    save_at = getenv("SMW_TEST_SAVE_AT") ? atoi(getenv("SMW_TEST_SAVE_AT")) : -1;
+  if (snes_frame_counter - 1 == save_at)
+    RtlSaveLoad(kSaveLoad_Save, 9);
   return is_replay;
 }
 
