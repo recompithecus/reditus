@@ -995,9 +995,9 @@ void SmwMarginSetHi(uint8 *hi, uint8 lo, uint16 near) {
 void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
   ppu->w1Wide = false;
   if (getenv("SMW_PROBE_WIN") && snes_frame_counter % 60 == 0 && (line % 16) == 0)
-    fprintf(stderr, "win f=%d line=%d ext=%d w1=%d..%d w2=%d..%d wsel=%06x tmw=%02x/%02x cgw=%02x tm=%02x mode=%d bright=%d\n", snes_frame_counter, line,
+    fprintf(stderr, "win f=%d line=%d ext=%d w1=%d..%d w2=%d..%d wsel=%06x tmw=%02x/%02x cgw=%02x tm=%02x mode=%d\n", snes_frame_counter, line,
             ppu->extended, ppu->window1left, ppu->window1right, ppu->window2left, ppu->window2right, ppu->windowsel,
-            ppu->screenWindowed[0], ppu->screenWindowed[1], ppu->cgwsel, ppu->screenEnabled[0], PPU_mode(ppu), ppu->brightness);
+            ppu->screenWindowed[0], ppu->screenWindowed[1], ppu->cgwsel, ppu->screenEnabled[0], PPU_mode(ppu));
   if (!ppu->extended || (ppu->objViewOnly && g_screen_kind != kSmwScreen_Cutscene))
     return;
   // The game ran this frame's logic just before this draw (snes_frame_counter moved on).
