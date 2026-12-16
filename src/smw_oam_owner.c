@@ -1,4 +1,5 @@
 #include "smw_oam_owner.h"
+#include <stdio.h>
 #include "smw_screen_shape.h"
 
 #include <stdlib.h>
@@ -51,6 +52,14 @@ static void EndWith(OamOwner owner) {
       continue;
     if (g_claimed_by[i] > s->id)
       continue;  // an inner bracket (begun after this one) owns it
+    // SMW_PROBE_CLOBBER: an object overwrote a visible tile another object drew this frame
+    // (OAM slots shared between sprite slots).
+    static int probe = -1;
+    if (probe < 0)
+      probe = getenv("SMW_PROBE_CLOBBER") != NULL;
+    if (probe && g_claimed_by[i] && s->oam[i * 4 + 1] != 0xf0)
+      fprintf(stderr, "oam-clobber f=%d oam=%d was %d,%d now %d,%d slot=%d id=%02x\n", snes_frame_counter, i,
+              g_owner[i].x, g_owner[i].y, owner.x, owner.y, spr_current_slotid, spr_spriteid[spr_current_slotid % 12]);
     g_owner[i] = owner;
     g_claimed_by[i] = s->id;
   }
