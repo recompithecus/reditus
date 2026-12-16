@@ -1,3 +1,4 @@
+#include "netplay.h"
 // The settings service: see smw_settings.h. The registry (settings_registry.c) says what
 // each setting is; this file binds each to the variable it sets and is the only code that
 // changes one during play.
@@ -224,6 +225,8 @@ static void Started(void) {
 }
 
 bool Settings_Set(SettingId id, int value, SettingSource source) {
+  if (net_active && source != kSettingSource_Ini && id != kSet_Crt &&
+      !(id >= kSet_Hud && id <= kSet_Mono)) return false;
   const SettingDef *it = Settings_Def(id);
   if (!it || (it->count ? value < 0 || value >= it->count : value < it->min || value > it->max))
     return false;

@@ -1,3 +1,4 @@
+#include "netplay.h"
 // The options menu: every [Enhancements], [Collectibles] and [Coop] setting, ScreenShape
 // and MotionInterpolation, changed live in the game's own UI language.
 //
@@ -92,7 +93,7 @@ bool SmwQolMenu_FilterFrame(uint32 inputs) {
   if (pressed & (kBtnB | kBtnX | kBtnStart | kBtnSelect)) {
     g_open = false;
     g_swallow = inputs;
-    if (g_changed && Settings_Flush())
+    if (!net_active && g_changed && Settings_Flush())
       SmwQolToast_Show("SETTINGS SAVED");
     g_changed = false;
     return true;

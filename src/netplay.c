@@ -1,0 +1,327 @@
+#ifdef NETPLAY
+// Two seats. Adapted from the nonce echo, input window, memory sync and
+// checkpoint protocol in vegas-dream-recomp 370e9a3, port/recipe/netplay.c.
+#include "netplay.h"
+#include "netplay_transport.h"
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+#include <SDL.h>
+#include "common_rtl.h"
+#include "config.h"
+#include "coop.h"
+#include "screen_shape.h"
+#include "smw_qol.h"
+#include "smw_screen_shape.h"
+
+// Identical ELF required; both supported targets are little endian. No
+// pointers, C bools, or variable-sized fields on the wire. End is exclusive.
+enum { Window = 64, Period = 120, Chunk = 640 };
+typedef struct {
+  uint64_t nonce, echo;
+  uint32_t protocol, guest, delay, settings, width, height, shape;
+  uint8_t assets[32], executable[32], rom[32], save[32];
+  uint32_t size, offset, ready, end, check, stop;
+  uint8_t digest[32];
+  uint32_t inputs[Window];
+  uint8_t data[Chunk];
+} Packet;
+_Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
+static Packet out = {.protocol = 0x31504e52, .delay = 3};
+static const NetplayTransport *link;
+static void *ctx;
+static const char *address;
+static bool tailcat, solo;
+static FILE *stream;
+static uint32_t frame, received, remote[Window], matched, stalls, waited;
+static uint32_t pending;
+static uint8_t pending_digest[32];
+bool net_active, net_guest;
+uint8_t net_apu;
+
+static void Send(void) {
+  if ((net_guest || out.echo) && !link->send(ctx, (const uint8_t *)&out, sizeof out)) {
+    fprintf(stderr, "netplay: transport send failed\n");
+    exit(1);
+  }
+}
+
+void Net_Close(void) {
+  if (link) {
+    out.stop = 1;
+    for (int i = 0; i < 3; i++) Send();
+    link->close(ctx);
+    link = NULL;
+  }
+  if (stream) fclose(stream);
+  stream = NULL;
+}
+
+static _Noreturn void Fail(const char *why) {
+  fprintf(stderr, "netplay: %s at frame %u\n", why, frame);
+  Net_Close();
+  exit(1);
+}
+
+int Net_Arg(int argc, char **argv) {
+  if (strncmp(argv[0], "--netplay", 9)) return 0;
+  if (argc < 2) Fail("missing option value");
+  const char *v = argv[1];
+  if (!strcmp(argv[0], "--netplay")) {
+    if (net_active) Fail("duplicate role");
+    net_active = true;
+    if (!strcmp(v, "host")) return 2;
+    if (strcmp(v, "join") || argc < 3 || !*argv[2]) Fail("expected host or join ADDR");
+    net_guest = true;
+    address = argv[2];
+    return 3;
+  }
+  if (!strcmp(argv[0], "--netplay-delay")) {
+    if (!*v || strspn(v, "0123456789") != strlen(v) || strtoul(v, NULL, 10) > 30)
+      Fail("delay must be 0..30");
+    out.delay = atoi(v);
+  } else if (!strcmp(argv[0], "--netplay-transport")) {
+    tailcat = !strcmp(v, "tailcat");
+    if (!tailcat && strcmp(v, "udp")) Fail("expected udp or tailcat");
+  } else Fail("unknown option");
+  return 2;
+}
+
+void Net_Config(void) {
+  solo = !net_active && getenv("SMW_NET_REPLAY");
+  net_active |= solo;
+  if (!net_active) return;
+  extern char **environ;
+  for (char **e = environ; *e; e++)
+    if (!strncmp(*e, "SMW_TEST_", 9)) Fail("test aids disabled");
+  g_coop_enabled = true;
+  g_config.autosave = g_config.save_playthrough = false;
+  g_config.collect_coins = 0;
+  g_config.collect_banner = g_config.collect_hud = g_config.collect_marks = false;
+  g_config.collect_checklist = g_config.collect_tracker = false;
+  g_qol.rewind = g_qol.continue_latest = g_qol.skip_intro = g_qol.skip_seen_messages = false;
+  g_qol.companion_port = g_qol.companion_writes = g_qol.companion_settings = false;
+  g_qol.play_time = g_qol.achievements = g_qol.native_toggle = false;
+  g_qol.map_speed = 1;
+  out.settings = g_qol.save_every_exit | g_qol.retry << 1 | g_qol.skip_tally << 2 |
+                 g_qol.exit_anywhere << 3 | g_config.extend_y << 4 | g_config.no_sprite_limits << 5 |
+                 g_config.new_renderer << 6;
+}
+
+bool Net_Command(unsigned cmd) {
+  return cmd == kKeys_Fullscreen || cmd == kKeys_WindowBigger || cmd == kKeys_WindowSmaller ||
+         cmd == kKeys_DisplayPerf || cmd == kKeys_VolumeUp || cmd == kKeys_VolumeDown;
+}
+
+static EVP_MD_CTX *md;
+static void Begin(void) {
+  if (!md) md = EVP_MD_CTX_new();
+  if (!md || !EVP_DigestInit_ex(md, EVP_sha256(), NULL)) Fail("SHA-256 init failed");
+}
+static void Add(const void *data, size_t size) {
+  if (!EVP_DigestUpdate(md, data, size)) Fail("SHA-256 update failed");
+}
+static void Finish(uint8_t hash[32]) {
+  if (!EVP_DigestFinal_ex(md, hash, NULL)) Fail("SHA-256 failed");
+}
+static void Hash(const void *data, size_t size, uint8_t hash[32]) {
+  Begin(); Add(data, size); Finish(hash);
+}
+void Net_Assets(const void *data, size_t size) {
+  if (net_active) Hash(data, size, out.assets);
+}
+static void Executable(void) {
+  FILE *f = fopen("/proc/self/exe", "rb");
+  if (!f) Fail("cannot open executable");
+  uint8_t buf[16384];
+  Begin();
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, f))) Add(buf, n);
+  if (ferror(f)) Fail("cannot read executable");
+  fclose(f);
+  Finish(out.executable);
+}
+
+// The view is immutable. Only the integer multiplier and black bars change.
+void Net_Place(ScreenShape *s, int w, int h) {
+  if (!out.width) return;
+  int x = s->picture_width = out.width, y = s->picture_height = out.height;
+  g_screen_extra_x = s->extra_x = (x - 256) / 2;
+  g_screen_extra_y = s->extra_y = (y - 224) / 2;
+  s->scale = SDL_max(1, SDL_min(w / x, h / y));
+  s->dst_x = (w - (s->dst_w = x * s->scale)) / 2;
+  s->dst_y = (h - (s->dst_h = y * s->scale)) / 2;
+}
+
+static void Identity(const Packet *p) {
+  if (memcmp(out.assets, p->assets, 32)) Fail("asset SHA-256 mismatch");
+  if (memcmp(out.executable, p->executable, 32)) Fail("executable SHA-256 mismatch");
+  if (memcmp(out.rom, p->rom, 32)) Fail("ROM SHA-256 mismatch");
+  if (out.settings != p->settings) Fail("game settings mismatch");
+  if (out.delay != p->delay) Fail("delay mismatch");
+  if (out.size != p->size) Fail("save size mismatch");
+  if (net_guest) {
+    if (p->shape > 1 || p->width < 256 || p->height < 224 || p->width > 8192 || p->height > 8192 ||
+        (p->width | p->height) & 1 || (uint64_t)p->width * p->height > 4194304) Fail("invalid view");
+    out.width = p->width;
+    out.height = p->height;
+    g_config.screen_shape = out.shape = p->shape;
+    memcpy(out.save, p->save, 32);
+  }
+}
+
+// One outstanding piece. Never send save bytes before nonce echo and identity.
+static void SyncSave(const Packet *p) {
+  if (p->offset > out.size) Fail("invalid save offset");
+  if (net_guest) {
+    if (p->offset != out.offset) return;
+    uint32_t n = SDL_min(Chunk, out.size - out.offset);
+    memcpy(g_sram + out.offset, p->data, n);
+    out.offset += n;
+    if (out.offset == out.size) {
+      uint8_t actual[32];
+      Hash(g_sram, out.size, actual);
+      if (memcmp(actual, out.save, 32)) Fail("initial save mismatch");
+      out.ready = 1;
+    }
+  } else {
+    if (out.offset != UINT32_MAX && p->offset < out.offset) return;
+    out.offset = p->offset;
+    if (p->ready && p->offset == out.size) out.ready = 1;
+    memset(out.data, 0, sizeof out.data);
+    memcpy(out.data, g_sram + out.offset, SDL_min(Chunk, out.size - out.offset));
+  }
+  Send();
+}
+
+static void Compare(void) {
+  if (!pending || pending != out.check) return;
+  if (memcmp(out.digest, pending_digest, 32)) Fail("state hash mismatch");
+  matched = pending;
+  pending = 0;
+}
+
+static bool connected;
+static void Receive(const Packet *p) {
+  if (p->protocol != out.protocol || p->guest != !out.guest || !p->nonce ||
+      (out.echo && out.echo != p->nonce) || (p->echo && p->echo != out.nonce)) return;
+  if (!out.echo) {
+    out.echo = p->nonce;
+    Identity(p);
+    Send();
+  }
+  if (!p->echo) return;
+  if (!out.ready && !p->stop) {
+    // The first host response has no payload until it sees our echo.
+    if (!net_guest || p->offset != UINT32_MAX) SyncSave(p);
+    else Send();
+  }
+  if (out.ready && p->ready) {
+    if (p->width != out.width || p->height != out.height || p->shape != out.shape ||
+        memcmp(p->save, out.save, 32)) Fail("sealed view or save mismatch");
+    connected = true;
+    if (p->end > received) {
+      if (p->end > frame + Window) Fail("input window overflow");
+      for (; received < p->end; received++) remote[received % Window] = p->inputs[received % Window];
+    }
+    if (p->check > matched && p->check >= pending) {
+      pending = p->check;
+      memcpy(pending_digest, p->digest, 32);
+      Compare();
+    }
+  }
+  if (p->stop) Fail("peer stopped");
+}
+
+static void Wait(bool boot) {
+  uint32_t start = SDL_GetTicks(), last = start;
+  Send();
+  for (;;) {
+    if (!link->poll(ctx)) Fail("transport lost");
+    for (int i = 0; i < Window; i++) {
+      Packet p;
+      int n = link->receive(ctx, (uint8_t *)&p, sizeof p);
+      if (n < 0) Fail("transport receive failed");
+      if (!n) break;
+      if (n == sizeof p) Receive(&p);
+    }
+    uint32_t now = SDL_GetTicks();
+    if (boot ? connected : received > frame && matched == out.check) {
+      if (!boot && now - start >= 16) { stalls++; waited += now - start; }
+      return;
+    }
+    if (now - start > (boot ? 120000 : 10000)) Fail("peer timeout");
+    if (now - last >= (boot ? 50 : 8)) { Send(); last = now; }
+    SDL_PumpEvents();
+    if (SDL_HasEvent(SDL_QUIT)) Fail("closed");
+    SDL_Delay(1);
+  }
+}
+
+void Net_Start(ScreenShape *s, const void *rom, size_t size) {
+  if (g_sram_size <= 0) Fail("expected battery-backed SRAM");
+  out.guest = net_guest;
+  out.size = g_sram_size;
+  if (!net_guest) {
+    out.width = s->picture_width;
+    out.height = s->picture_height;
+    out.shape = g_config.screen_shape;
+    out.offset = UINT32_MAX;
+    Hash(g_sram, out.size, out.save);
+  }
+  if (solo) {
+    stream = fopen(getenv("SMW_NET_REPLAY"), "r");
+    if (!stream) Fail("cannot open solo input stream");
+  } else {
+    if (getenv("SMW_NET_RECORD")) {
+      stream = fopen(getenv("SMW_NET_RECORD"), "w");
+      if (!stream) Fail("cannot open input log");
+      setvbuf(stream, NULL, _IOLBF, 0);
+    }
+    Executable();
+    Hash(rom, size, out.rom);
+    if (RAND_bytes((uint8_t *)&out.nonce, sizeof out.nonce) != 1 || !out.nonce) Fail("nonce failed");
+    link = tailcat ? netplay_tailcat(&ctx) : netplay_udp(&ctx);
+    if (!link || !link->open(ctx) || !link->connect(ctx, !net_guest, net_guest ? address : "27886"))
+      Fail("cannot start transport");
+    out.end = received = out.delay;
+    Wait(true);
+  }
+  fprintf(stderr, "netplay: %s delay=%u shape=%u view=%ux%u save=%u\n",
+          solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.shape, out.width, out.height, out.size);
+}
+
+uint32_t Net_Input(uint32_t input, uint8_t apu) {
+  uint32_t pads, port;
+  if (solo) {
+    if (fscanf(stream, "%x %x", &pads, &port) != 2) Fail("end of solo input stream");
+  } else {
+    input &= 4095;
+    if (SmwQolMenu_FilterFrame(input)) input = 0;
+    if (frame >= UINT32_MAX - Window) Fail("frame limit");
+    out.inputs[out.end++ % Window] = input | (net_guest ? 0 : apu << 12);
+    Wait(false);
+    uint32_t local = out.inputs[frame % Window], other = remote[frame % Window];
+    uint32_t p1 = net_guest ? other : local, p2 = net_guest ? local : other;
+    pads = (p1 & 4095) | (p2 & 4095) << 12;
+    port = p1 >> 12;
+    if (stream) fprintf(stream, "%06x %02x\n", pads, port);
+  }
+  net_apu = port;
+  return (pads & 0xffffff) | 0xc0000000u;
+}
+
+void Net_AfterFrame(void) {
+  if (++frame % Period) return;
+  Begin();
+  Add(g_ram, sizeof g_ram);
+  Add(g_sram, g_sram_size);
+  Coop_Digest(Add);
+  Finish(out.digest);
+  out.check = frame;
+  fprintf(stderr, "netplay: check %u ", frame);
+  for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", out.digest[i]);
+  fprintf(stderr, " stalls=%u wait_ms=%u\n", stalls, waited);
+  if (link) Send();
+  Compare();
+}
+#endif

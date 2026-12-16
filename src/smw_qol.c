@@ -1,3 +1,4 @@
+#include "netplay.h"
 // Enhancements for SMW: sidecar, the between-frame recorder and the hook dispatch.
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,7 @@ QolSave g_qol_save;
 static char g_path[96], g_path_tmp[100], g_path_bak[100];
 
 void SmwQol_WriteSidecar(void) {
+  if (net_guest) return;
   static char buf[kQolFiles * (kQolSeenMessages / 4 + kQolMaxUnlocks * 16 + 64) + 64];
   size_t n = Qol_Serialize(&g_qol_save, buf, sizeof(buf));
   FILE *f = n ? fopen(g_path_tmp, "wb") : NULL;
@@ -54,7 +56,7 @@ void SmwQol_Init(const char *title) {
   snprintf(g_path, sizeof(g_path), "saves/%s.qol", title);
   snprintf(g_path_tmp, sizeof(g_path_tmp), "%s.tmp", g_path);
   snprintf(g_path_bak, sizeof(g_path_bak), "%s.bak", g_path);
-  LoadSidecar();
+  if (!net_guest) LoadSidecar();
   if (g_qol.companion_port)
     SmwQolCompanion_Start(title);
   // Lines in the collectibles' checklist (it shows them when its Checklist is on).

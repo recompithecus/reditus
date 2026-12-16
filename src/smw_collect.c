@@ -1,3 +1,4 @@
+#include "netplay.h"
 // Collectibles: per-coin memory for dragon coins, kept in a sidecar file beside the
 // game's save (saves/<title>.collect; the .srm stays byte-for-byte the game's own).
 //
@@ -68,6 +69,7 @@ static bool RemovesCoins(void) {
 }
 
 static void WriteSidecar(void) {
+  if (net_guest) return;
   static char buf[kCollectFiles * kCollectMaxCoins * 24 + 256];
   size_t n = Collect_Serialize(&g_disk, buf, sizeof(buf));
   FILE *f = n ? fopen(g_path_tmp, "wb") : NULL;
@@ -93,6 +95,7 @@ void SmwCollect_Init(const char *title) {
   memset(&g_disk, 0, sizeof(g_disk));
   if (!SmwCollect_Active())
     return;
+  if (net_guest) return;
   FILE *f = fopen(g_path, "rb");
   if (!f)
     return;
