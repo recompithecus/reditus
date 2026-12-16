@@ -244,9 +244,11 @@ void SmwScreenShape_Relatch(void) {
     g_screen_kind = (mode == 0x0B || mode == 0x11 || mode == 0x13 || mode == 0x15) ? kSmwScreen_Level :
                     (mode == 0x0D || mode == 0x0F) ? kSmwScreen_Overworld :
                     (mode == 0x05 || mode == 0x07 || mode == 0x09) ? kSmwScreen_TitleLevel : kSmwScreen_Native;
-    return;
+  } else {
+    UpdateScreenKind();
   }
-  UpdateScreenKind();
+  if (getenv("SMW_PROBE_SCROLL"))
+    fprintf(stderr, "screen-relatch f=%d mode=%02x kind=%d\n", snes_frame_counter, mode, g_screen_kind);
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
