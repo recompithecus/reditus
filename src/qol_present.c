@@ -8,6 +8,7 @@
 // texture first, and Crt draws the result as a curved screen. Nothing here touches the
 // game or the picture's size or scale.
 #include "qol_present.h"
+#include "motion_ppu.h"
 #include "qol.h"
 
 enum { kNativeWidth = 256, kNativeHeight = 224 };
@@ -55,7 +56,9 @@ void QolPresent_Before(SDL_Renderer *r, const MotionPicture *pic) {
 // The native view in window pixels (inside the picture), and where it goes: centred.
 static void NativeRects(const MotionPicture *pic, int win_w, int win_h, SDL_Rect *src, SDL_Rect *dst) {
   int k = pic->scale;
-  *src = (SDL_Rect){ pic->dst.x + g_view_x * k, pic->dst.y + g_view_y * k, kNativeWidth * k, kNativeHeight * k };
+  // On a blended refresh the view sits where layer 1's blend puts it (motion_ppu.h).
+  int shift = (int)(MotionPpu_NativeViewShift() * k + (MotionPpu_NativeViewShift() < 0 ? -0.5 : 0.5));
+  *src = (SDL_Rect){ pic->dst.x + g_view_x * k + shift, pic->dst.y + g_view_y * k, kNativeWidth * k, kNativeHeight * k };
   SDL_Rect pic_rect = pic->dst;
   SDL_IntersectRect(src, &pic_rect, src);
   *dst = (SDL_Rect){ (win_w - src->w) / 2, (win_h - src->h) / 2, src->w, src->h };

@@ -293,7 +293,7 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     g_ghost_dump_frame = -1;
   }
 
-  for (int y = 0; pixel_buffer && y < ch; y++)  // NULL: draw only (RunFastForward)
+  for (int y = 0; y < ch; y++)
     memcpy((uint8 *)pixel_buffer + y * pitch, g_canvas + y * cpitch, cpitch);
 }
 
@@ -833,15 +833,8 @@ static bool PollEvents(void) {
 static void RunFastForward(uint32 *frame_ctr) {
   enum { kMaxFastForward = 2000 };
   for (int n = 0; n < kMaxFastForward && SmwQol_WantFastForward(); n++) {
-    uint8 mode = g_ram[0x100];
     RamHashLog_Step(RtlRunFrame(PlainInputs() | GetActiveControllers()));
     (*frame_ctr)++;
-    // A frame that changes the game mode is drawn (not shown): the screen shape takes
-    // the kind of screen from the frames it draws.
-    if (g_ram[0x100] != mode) {
-      UpdateScreenShape();
-      RtlDrawPpuFrame(NULL, 0, g_ppu_render_flags);
-    }
   }
   if (g_motion_on)
     MotionInterp_Reset();
