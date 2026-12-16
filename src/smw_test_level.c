@@ -3,6 +3,9 @@
 // SMW_TEST_LEVEL=N (hex level number, as Lunar Magic numbers them): the first level entered
 // from the overworld (game mode 11) loads level N instead. C code only: run without the ROM cross-check
 // (the ROM loads the map's level), then save a snapshot in the room for checked runs.
+// SMW_TEST_CUTSCENE=N@F: at logic frame F, starts boss-end cutscene N (1-7: a castle or
+// fortress falls; 8: the ending) as beating a boss does (RAM $13C6 = N, game mode 18).
+// Both the C code and the ROM see it.
 // SMW_TEST_LIST_LEVELS=1: at the first level load, prints every level's header mode, its
 // special flags and the first sprites of its sprite list, then goes on.
 #include "smw_test_level.h"
@@ -47,4 +50,18 @@ uint16 SmwTest_LevelOverride(uint16 level) {
   uint16 n = (uint16)strtol(v, NULL, 16);
   fprintf(stderr, "test-level: level %03x replaced by %03x\n", level, n);
   return n;
+}
+
+void SmwTest_BeforeFrame(void) {
+  static int n = -2, at;
+  if (n == -2) {
+    n = -1;
+    const char *v = getenv("SMW_TEST_CUTSCENE");
+    if (!v || sscanf(v, "%d@%d", &n, &at) != 2)
+      n = -1;
+  }
+  if (n > 0 && snes_frame_counter == at) {
+    misc_currently_active_boss_end_cutscene = (uint8)n;
+    misc_game_mode = 0x18;
+  }
 }

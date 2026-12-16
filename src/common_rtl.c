@@ -1,4 +1,5 @@
 #include "common_rtl.h"
+#include "smw_test_level.h"
 #include "smw_screen_shape.h"
 #include "common_cpu_infra.h"
 #include "smw_spc_player.h"
@@ -500,6 +501,8 @@ bool RtlRunFrame(uint32 inputs) {
       WORD(g_ram[0x96]) = (uint16)y;  // player_ypos
     }
   }
+  if (game_id == kGameID_SMW)
+    SmwTest_BeforeFrame();
   if (game_id == kGameID_SMW && snes_frame_counter == goal_at) {
     g_ram[0x1493] = 0xff;  // timer_end_level
     g_ram[0x0dda] = 0xff;  // misc_music_register_backup
