@@ -41,12 +41,19 @@ static void TestRoundTrip(void) {
   Collect_Add(&g_a.file[0], (CollectCoin){ 0x01, 0x105, 0xc9a3 });
   Collect_Add(&g_a.file[0], (CollectCoin){ 0x5f, 0x1ff, 0xffff });
   Collect_Add(&g_a.file[2], (CollectCoin){ 0x00, 0x000, 0xc800 });
+  uint8_t events[15] = {0x40, [14] = 1};
+  EXPECT(Collect_RecordExit(&g_a.file[0], events, 1));
+  EXPECT(Collect_RecordExit(&g_a.file[0], events, 119));
+  EXPECT(!Collect_RecordExit(&g_a.file[0], events, 119));
+  EXPECT(!Collect_RecordExit(&g_a.file[0], events, 120));
+  EXPECT(!Collect_RecordExit(&g_a.file[0], events, 2));
   size_t n = Collect_Serialize(&g_a, g_buf, sizeof(g_buf));
   EXPECT(n > 0 && strlen(g_buf) == n);
   EXPECT(strncmp(g_buf, "smw-collect 1\n", 14) == 0);
   EXPECT(Collect_Parse(g_buf, &g_b));
   for (int i = 0; i < kCollectFiles; i++) {  // field by field: CollectCoin has padding
     EXPECT(g_a.file[i].count == g_b.file[i].count);
+    EXPECT(!memcmp(g_a.file[i].exits, g_b.file[i].exits, 15));
     for (int j = 0; j < g_a.file[i].count; j++)
       EXPECT(Collect_Same(g_a.file[i].coins[j], g_b.file[i].coins[j]));
   }

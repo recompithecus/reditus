@@ -1,3 +1,4 @@
+#include "netplay.h"
 #include "common_rtl.h"
 #include "smw_test_aids.h"
 #include "smw_test_level.h"
@@ -431,6 +432,7 @@ static void RtlLogRamHash(bool is_replay) {
 }
 
 bool RtlRunFrame(uint32 inputs) {
+  if (net_active) inputs = Net_Input(inputs, net_guest ? 0 : RtlApuReadReg(2));
 
   if (g_did_finish_level_hook) {
     if (game_id == kGameID_SMW && !state_recorder.replay_mode && g_config.save_playthrough) {
@@ -458,7 +460,7 @@ bool RtlRunFrame(uint32 inputs) {
     SmwQol_ServicePort();
   // The options menu first: while open it takes the buttons (L and R would open the
   // checklist) and the game runs with none pressed (paused in a level, standing on the map).
-  if (game_id == kGameID_SMW && !is_replay && SmwQolMenu_FilterFrame(inputs))
+  if (game_id == kGameID_SMW && !is_replay && !net_active && SmwQolMenu_FilterFrame(inputs))
     inputs &= ~0xffffffu;
   if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
     return false;
@@ -476,7 +478,7 @@ bool RtlRunFrame(uint32 inputs) {
 
     if (game_id == kGameID_SMW) {
       // This is whether APUI02 is true or false, this is used by the ancilla code.
-      uint8 apui02 = RtlApuReadReg(2);
+      uint8 apui02 = net_active ? net_apu : RtlApuReadReg(2);
       if (apui02 != g_ram[kSmwRam_APUI02]) {
         g_ram[kSmwRam_APUI02] = apui02;
         StateRecorder_RecordPatchByte(&state_recorder, &g_ram[kSmwRam_APUI02], 1);
@@ -528,6 +530,7 @@ bool RtlRunFrame(uint32 inputs) {
   }
 
   snes_frame_counter++;
+  if (net_active) Net_AfterFrame();
 
   RtlPushApuState();
   // Test aid, off unless set: SMW_TEST_SAVE_AT=F saves snapshot slot 9 (saves/save9.sav)
@@ -945,6 +948,7 @@ void RtlReadSram(void) {
 }
 
 void RtlWriteSram(void) {
+  if (net_guest) return;
   char filename[64], filename_bak[64];
   snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
   snprintf(filename_bak, sizeof(filename_bak), "saves/%s.srm.bak", g_rtl_game_info->title);

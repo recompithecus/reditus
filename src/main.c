@@ -1,3 +1,4 @@
+#include "netplay.h"
 #include "coop.h"
 #include <stdio.h>
 #include "frame_pacer.h"
@@ -215,6 +216,7 @@ static void UpdateScreenShape(void) {
   bool smw = g_rtl_game_info->game_id == kGameID_SMW;
   ScreenShape_Solve(w, h, smw ? kSmwScreenShapeNoCap : 0, smw ? kSmwScreenShapeNoCap : 0,
                     (ScreenShapeMode)g_config.screen_shape, &g_shape);
+  if (net_active) Net_Place(&g_shape, w, h);
   g_snes_width = g_shape.picture_width;
   g_snes_height = g_shape.picture_height;
   g_present_rect = (SDL_Rect){ g_shape.dst_x, g_shape.dst_y, g_shape.dst_w, g_shape.dst_h };
@@ -641,7 +643,8 @@ static const char *ParseCommandLine(int argc, char **argv) {
   bool coop = false;
   while (argc >= 1) {
     char msg[128];
-    int used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
+    int used = Net_Arg(argc, argv);
+    if (!used) used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
     if (used < 0)
       Die(msg);
     if (used > 0) {
@@ -958,6 +961,7 @@ int main(int argc, char** argv) {
 #endif
   const char *rom_path = ParseCommandLine(argc, argv);
 
+  Net_Config();
   LoadAssets();
   ApplyConfig();
 
@@ -1004,9 +1008,15 @@ int main(int argc, char** argv) {
 
   if (g_config.save_playthrough)
     MkDir("playthrough");
-  MkDir("saves");
+  if (!net_guest) MkDir("saves");
     
-  RtlReadSram();
+  if (!net_guest) RtlReadSram();
+  if (net_active) {
+    Net_MapWindow(g_renderer);
+    UpdateScreenShape();
+    Net_Start(&g_shape, kRom, kRom_SIZE);
+    UpdateScreenShape();
+  }
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
@@ -1029,6 +1039,7 @@ int main(int argc, char** argv) {
 
   while (running) {
     running = PollEvents();
+    if (!running && net_active) break;
 
     if (g_paused != audiopaused) {
       audiopaused = g_paused;
@@ -1067,6 +1078,7 @@ int main(int argc, char** argv) {
   if (g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
 
+  Net_Close();
   // clean sdl
   SDL_PauseAudioDevice(g_audio_device, 1);
   SDL_CloseAudioDevice(g_audio_device);
@@ -1156,6 +1168,7 @@ static void HandleCommand(uint32 j, bool pressed) {
     return;
   }
 
+  if (net_active && !Net_Command(j)) return;
   if (j == kKeys_Turbo) {
     g_turbo = pressed;
     return;
@@ -1415,6 +1428,7 @@ static void LoadAssets() {
       Die("Unable to apply smw_assets.bps");
   }
 
+  Net_Assets(data, length);
   if (!VerifyAssetsFile(data, length))
     Die("Mismatching assets file - Please re run 'python assets/restool.py'");
     

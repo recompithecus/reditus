@@ -300,3 +300,13 @@ void Coop_Sprite(uint8 k) {
   if (use_second) FinishSecond();
   else if (player_current_state == 9 || timer_end_level) live = false;
 }
+
+#ifdef NETPLAY
+void Coop_Digest(void (*add)(const void *, size_t)) {
+  add(&partner, sizeof partner);
+  add(&live, sizeof live);
+  add(wait, sizeof wait);
+  add(held_by, sizeof held_by);
+  add(&tick, sizeof tick);
+}
+#endif
