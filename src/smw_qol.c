@@ -49,6 +49,8 @@ void SmwQol_Init(const char *title) {
     fprintf(stderr, "qol: %s is not a sidecar this build reads; it stays untouched until the next save\n", g_path);
     g_qol_save.last_file = -1;
   }
+  if (g_qol.companion_port)
+    SmwQolCompanion_Start(title);
 }
 
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {
@@ -92,6 +94,8 @@ void SmwQol_BeforeFrame(void) {
     SmwQolMessages_BeforeFrame();
   if (g_qol.exit_anywhere)
     SmwQolExit_BeforeFrame();
+  if (g_qol.companion_port)
+    SmwQolCompanion_BeforeFrame();
 }
 
 bool SmwQol_WantFastForward(void) {

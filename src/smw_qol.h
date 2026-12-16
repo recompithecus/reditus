@@ -113,5 +113,8 @@ void SmwQolSave_BeforeFrame(void);
 // Audio options (smw_qol_audio.c): per-voice gains before each block of samples.
 struct SpcPlayer;
 void SmwQolAudio_BeforeSamples(struct SpcPlayer *p);
+// Companion port (smw_qol_companion.c).
+void SmwQolCompanion_Start(const char *title);
+void SmwQolCompanion_BeforeFrame(void);
 
 #endif  // SMW_SMW_QOL_H_

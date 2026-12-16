@@ -188,6 +188,10 @@ static void TestFeatures(void) {
     Qol_ApplyFlags();
     CHECK(g_qol.music_volume == 0 && g_qol.mono);
   }
+  {
+    CHECK(Qol_SetKey("CompanionPort", "On") && g_qol.companion_port && !g_qol.companion_writes);
+    CHECK(Qol_SetKey("CompanionWrites", "On") && g_qol.companion_writes);
+  }
 }
 
 int main(void) {

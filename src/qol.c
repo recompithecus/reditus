@@ -97,6 +97,9 @@ static bool SetMusicVolume(const char *v) { return SetPercent(&g_qol.music_volum
 static bool SetSfxVolume(const char *v) { return SetPercent(&g_qol.sfx_volume, v); }
 static bool SetMono(const char *v) { return SetBool(&g_qol.mono, v); }
 
+static bool SetCompanionPort(const char *v) { return SetBool(&g_qol.companion_port, v); }
+static bool SetCompanionWrites(const char *v) { return SetBool(&g_qol.companion_writes, v); }
+
 static const QolKey kQolKeys[] = {
       return true;
     }
@@ -161,6 +164,8 @@ static const QolKey kQolKeys[] = {
   { "MusicVolume", "music-volume", false, SetMusicVolume },
   { "SfxVolume", "sfx-volume", false, SetSfxVolume },
   { "Mono", "mono", true, SetMono },
+  { "CompanionPort", "companion-port", true, SetCompanionPort },
+  { "CompanionWrites", "companion-writes", true, SetCompanionWrites },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

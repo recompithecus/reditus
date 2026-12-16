@@ -54,6 +54,8 @@ typedef struct QolConfig {
   uint8_t music_volume;  // MusicVolume: 0-100 (%)
   uint8_t sfx_volume;    // SfxVolume: 0-100 (%)
   bool mono;             // Mono: left and right the same
+  bool companion_port;    // CompanionPort: serve a second-screen companion on a local socket
+  bool companion_writes;  // CompanionWrites: allow a companion to write after it asks
 } QolConfig;
 
 extern QolConfig g_qol;
