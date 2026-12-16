@@ -34,6 +34,7 @@ typedef struct StepRecord {
   bool bg3_docked[kLines];           // BG3 is the status bar on this line (fixed in the canvas)
   uint16_t h[kLines][kLayers], v[kLines][kLayers];
   int16_t obj_x[128], obj_y[128];    // 9-bit X (plus the docked HUD's move), 8-bit Y as in OAM
+  int16_t seat_x, seat_y;            // netplay: the local camera's offset from the shared one (layer 1's shift)
   uint8_t obj_big[128];
   MotionOwners owners;
 } StepRecord;
@@ -145,6 +146,8 @@ static void RecordOam(StepRecord *r, const Ppu *ppu) {
     r->obj_y[e] = (int16_t)(w >> 8);
     r->obj_big[e] = (hi >> 1) & 1;
   }
+  r->seat_x = (int16_t)ppu->layerShiftX[0];
+  r->seat_y = (int16_t)ppu->layerShiftY[0];
 }
 
 // ---- In-between render ----
@@ -288,13 +291,16 @@ static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, in
   bool raw = prev->obj_y[e] != 0xf0 && cur->obj_big[e] == prev->obj_big[e];
   int rx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
   int ry = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
+  // Owner positions are against the shared camera; in netplay each peer draws them against
+  // its own camera (the tiles move by the seat offset's change too).
+  int sx = -(cur->seat_x - prev->seat_x), sy = -(cur->seat_y - prev->seat_y);
   int o = cur->owners.of_entry[e];
   if (o < 0 && cur->owners.has_pos[e]) {
     // An owner without an id: its position change, if this entry had an owner before.
     if (!prev->owners.has_pos[e] || prev->owners.of_entry[e] >= 0)
       return false;
-    *dx = (int16_t)(cur->owners.pos_x[e] - prev->owners.pos_x[e]) + g_mp.slide_x;
-    *dy = (int16_t)(cur->owners.pos_y[e] - prev->owners.pos_y[e]);
+    *dx = (int16_t)(cur->owners.pos_x[e] - prev->owners.pos_x[e]) + g_mp.slide_x + sx;
+    *dy = (int16_t)(cur->owners.pos_y[e] - prev->owners.pos_y[e]) + sy;
     return true;
   }
   if (o < 0) {
@@ -312,8 +318,8 @@ static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, in
     const MotionOwner *b = &prev->owners.owner[i];
     if (b->id != a->id)
       continue;
-    *dx = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x;
-    *dy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y);
+    *dx = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x + sx;
+    *dy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y) + sy;
     return true;
   }
   return false;  // spawned, or its slot reused: draw it where it is now

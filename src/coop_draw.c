@@ -168,8 +168,22 @@ static void Orb(Canvas *c, int x, int y, int bright) {
   }
 }
 
+// Netplay: the local camera's offset from the shared one (layer 1's shift) at the last two
+// logic steps drawn, so the partner's motion on screen includes the camera's own.
+static struct { int frame, x, y; } seat_shift[2];
+
+static void NoteSeatShift(Ppu *ppu) {
+  if (seat_shift[0].frame == place[0].frame)
+    return;
+  seat_shift[1] = seat_shift[0];
+  seat_shift[0].frame = place[0].frame;
+  seat_shift[0].x = ppu->layerShiftX[0];
+  seat_shift[0].y = ppu->layerShiftY[0];
+}
+
 void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
   if (!Coop_Active() || PPU_forcedBlank(ppu)) return;
+  NoteSeatShift(ppu);
   Canvas c = {buf, pitch, w, h};
   int bright = PPU_brightness(ppu);
   for (int seat = 2; seat; --seat) {
@@ -178,9 +192,10 @@ void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
     // over the step (level motion against the camera's), like an OAM sprite's.
     const Place *a = seat == 1 ? first : place, *b = a + 1;
     int ix = 0, iy = 0;
-    bool steps = b->frame + 1 == a->frame;
-    int mx = steps ? (a->x - a->cam_x) - (b->x - b->cam_x) : 1000;  // 1000: no step before, where it is now
-    int my = steps ? (a->y - a->cam_y) - (b->y - b->cam_y) : 0;
+    bool steps = b->frame + 1 == a->frame && seat_shift[1].frame + 1 == seat_shift[0].frame;
+    int sx = seat_shift[0].x - seat_shift[1].x, sy = seat_shift[0].y - seat_shift[1].y;
+    int mx = steps ? (a->x - a->cam_x) - (b->x - b->cam_x) - sx : 1000;  // 1000: no step before, where it is now
+    int my = steps ? (a->y - a->cam_y) - (b->y - b->cam_y) - sy : 0;
     MotionPpu_CanvasObject(mx, my, &ix, &iy);
     if (seat == 2) {
       MotionPpu_ProbeCanvasObject("p2", a->x, a->x - a->cam_x);
