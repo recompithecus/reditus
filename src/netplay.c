@@ -2,6 +2,7 @@
 // Two seats. Adapted from the nonce echo, input window, memory sync and
 // checkpoint protocol in vegas-dream-recomp 370e9a3, port/recipe/netplay.c.
 #include "netplay.h"
+#include "net_delay.h"
 #include "netplay_build.h"
 #include "netplay_transport.h"
 #include <openssl/evp.h>
@@ -19,7 +20,7 @@
 // pointers, C bools, or variable-sized fields on the wire. End is exclusive.
 enum { Window = 64, Period = 120, Chunk = 640 };
 typedef struct {
-  uint32_t at;
+  uint32_t at, waits;
   uint8_t digest[32];
 } Check;
 
@@ -28,12 +29,13 @@ typedef struct {
   uint32_t protocol, guest, delay, settings, width, height, active_width, active_height;
   uint8_t assets[32], build[32], rom[32], save[32];
   uint32_t size, offset, ready, end, stop, mismatch;
+  uint32_t stamp, sample, p95;
   Check checks[2];
   uint32_t inputs[Window];
   uint8_t data[Chunk];
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
-static Packet out = {.protocol = 0x34504e52, .delay = 3};
+static Packet out = {.protocol = 0x35504e52};
 static const NetplayTransport *transport;
 static void *ctx;
 static const char *address;
@@ -41,7 +43,12 @@ static bool tailcat, solo;
 static FILE *stream;
 static uint32_t frame, received, remote[Window], matched, stalls, waited;
 static Check peer[2];
-static uint32_t hash_stalls;
+static uint32_t hash_stalls, last_stalls, slow_until, change_at, target;
+static NetDelay delay;
+
+bool Net_Slow(void) { return frame < slow_until; }
+unsigned Net_Link(void) { return out.p95; }
+unsigned Net_Delay(void) { return delay.current; }
 enum { Quit = 1, Error = 2 };
 bool net_active, net_guest;
 uint8_t net_apu;
@@ -184,10 +191,53 @@ static void Identity(const Packet *p) {
   if (memcmp(out.build, p->build, 32)) Fail("source revision or build flags mismatch");
   if (memcmp(out.rom, p->rom, 32)) Fail("ROM SHA-256 mismatch");
   if (out.settings != p->settings) Fail("game settings mismatch");
-  if (out.delay != p->delay) Fail("delay mismatch");
+  if (p->delay > 30) Fail("invalid delay");
+  out.delay = SDL_max(out.delay, p->delay);
   if (out.size != p->size) Fail("save size mismatch");
   SealArea(p);
   if (net_guest) memcpy(out.save, p->save, 32);
+}
+
+// Each host probe carries its own clock reading. Accept only the first
+// matching echo; neither clock synchronisation nor UDP ordering is required.
+static uint32_t show_since;
+static void ChooseDelay(unsigned ms, unsigned frames) {
+  out.p95 = ms;
+  out.delay = delay.minimum = delay.current = frames;
+  out.end = received = frames;
+  show_since = SDL_GetTicks();
+  fprintf(stderr, "netplay: link samples=%d p95=%u ms delay=%u\n", kProbeCount, ms, frames);
+  Send();
+}
+
+static bool Measure(const Packet *p) {
+  static unsigned samples[kProbeCount];
+  if (net_guest) {
+    if (out.p95) return p->p95 == out.p95 && p->delay == out.delay;
+    if (p->p95) {
+      if (p->p95 > 120000 || p->delay != NetDelay_Min(p->p95, out.delay)) Fail("invalid negotiated delay");
+      ChooseDelay(p->p95, p->delay);
+    } else if (p->sample) {
+      out.stamp = p->stamp;
+      out.sample = p->sample;
+      Send();
+    }
+  } else if (out.p95) {
+    return p->p95 == out.p95 && p->delay == out.delay && SDL_GetTicks() - show_since >= 1200;
+  } else {
+    uint32_t now = SDL_GetTicks();
+    if (out.sample && (p->sample != out.sample || p->stamp != out.stamp)) return false;
+    if (out.sample) samples[out.sample - 1] = now - out.stamp;
+    if (out.sample == kProbeCount) {
+      unsigned ms = SDL_max(1u, NetDelay_P95(samples));
+      ChooseDelay(ms, NetDelay_Min(ms, out.delay));
+    } else {
+      out.sample++;
+      out.stamp = now;
+      Send();
+    }
+  }
+  return false;
 }
 
 // One outstanding piece. Never send save bytes before nonce echo and identity.
@@ -227,6 +277,10 @@ static void Compare(void) {
       Net_Close();
       exit(1);
     }
+    unsigned a = out.checks[slot].waits, b = peer[slot].waits;
+    if (a >= kSlowWaits || b >= kSlowWaits) slow_until = frame + 180;
+    target = NetDelay_Target(&delay, a, b);
+    if (target != delay.current) change_at = n + delay.current;
     matched = n;
   }
 }
@@ -267,6 +321,7 @@ static void Receive(const Packet *p) {
     Send();
   }
   if (!p->echo) return;
+  if (!out.ready && !p->stop && !Measure(p)) return;
   if (!out.ready && !p->stop) {
     // The first host response has no payload until it sees our echo.
     if (!net_guest || p->offset != UINT32_MAX) SyncSave(p);
@@ -292,7 +347,7 @@ static void Receive(const Packet *p) {
 
 enum { BootSeconds = 120 };
 
-static void Wait(bool (*present)(unsigned)) {
+static void Wait(bool (*present)(unsigned), uint32_t required) {
   bool boot = present != NULL;
   uint32_t start = SDL_GetTicks(), last = start;
   uint32_t input_wait = 0, hash_wait = 0, drawn = start;
@@ -307,8 +362,8 @@ static void Wait(bool (*present)(unsigned)) {
       if (n == sizeof p) Receive(&p);
     }
     uint32_t now = SDL_GetTicks();
-    if (boot ? connected : received > frame && frame - matched < 2 * Period) {
-      if (!boot && now - start >= 16) {
+    if (boot ? connected : required ? matched >= required : received > frame) {
+      if (!boot && !required && now - start >= 16) {
         stalls++;
         waited += now - start;
         fprintf(stderr, "netplay: wait frame=%u ms=%u input_polls=%u hash_polls=%u\n",
@@ -321,7 +376,7 @@ static void Wait(bool (*present)(unsigned)) {
     // socket treats the resulting port-unreachable response as transient.
     if (now - last >= (boot ? 50 : 8)) { Send(); last = now; }
     input_wait += received <= frame;
-    if (frame - matched >= 2 * Period && !hash_wait++) {
+    if (required && !hash_wait++) {
       hash_stalls++;
       fprintf(stderr, "netplay: waiting for checkpoint %u at frame %u\n", matched + Period, frame);
     }
@@ -370,8 +425,7 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
     transport = tailcat ? netplay_tailcat(&ctx) : netplay_udp(&ctx);
     if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, net_guest ? address : "27886"))
       Fail("cannot start transport");
-    out.end = received = out.delay;
-    Wait(present);
+    Wait(present, 0);
   }
   fprintf(stderr, "netplay: %s delay=%u view=%ux%u active=%ux%u save=%u\n",
           solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.width, out.height,
@@ -387,11 +441,32 @@ uint32_t Net_Input(uint32_t input, uint8_t apu) {
   if (solo) {
     if (fscanf(stream, "%x %x", &pads, &port) != 2) Fail("end of solo input stream");
   } else {
+    // Both hashes carry the wait counts. At N+D the last pre-N packet
+    // runs out of inputs, so a lost report cannot let one seat switch late.
+    uint32_t n = frame / Period * Period;
+    if (matched < n && frame == n + delay.current) Wait(NULL, n);
     input &= 4095;
     if (SmwQolMenu_FilterFrame(input)) input = 0;
     if (frame >= UINT32_MAX - Window) Fail("frame limit");
-    out.inputs[out.end++ % Window] = input | (net_guest ? 0 : apu << 12);
-    Wait(NULL);
+    static uint32_t carry;
+    input |= carry;
+    carry = 0;
+    if (change_at && frame == change_at) {
+      fprintf(stderr, "netplay: delay %u -> %u at frame %u\n", delay.current, target, frame);
+      if (target > delay.current) {
+        // Repeat the last pad and audio acknowledgement in the new slot.
+        out.inputs[out.end % Window] = out.inputs[(out.end - 1) % Window];
+        out.end++;
+      } else {
+        // Never rewrite a published input. Preserve short taps for next tick.
+        carry = input;
+      }
+      delay.current = target;
+      change_at = 0;
+    }
+    if (out.end == frame + delay.current)
+      out.inputs[out.end++ % Window] = input | (net_guest ? 0 : apu << 12);
+    Wait(NULL, 0);
     uint32_t local = out.inputs[frame % Window], other = remote[frame % Window];
     uint32_t p1 = net_guest ? other : local, p2 = net_guest ? local : other;
     pads = (p1 & 4095) | (p2 & 4095) << 12;
@@ -422,6 +497,8 @@ void Net_AfterFrame(void) {
   Check *check = &out.checks[frame / Period % 2];
   Finish(check->digest);
   check->at = frame;
+  check->waits = stalls - last_stalls;
+  last_stalls = stalls;
   fprintf(stderr, "netplay: check %u ", frame);
   for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", check->digest[i]);
   fprintf(stderr, " stalls=%u wait_ms=%u hash_stalls=%u matched=%u\n", stalls, waited, hash_stalls, matched);
