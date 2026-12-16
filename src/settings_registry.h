@@ -27,7 +27,7 @@ typedef enum SettingId {
   kSet_MusicVolume, kSet_SfxVolume, kSet_Mono,
   kSet_PlayTime, kSet_Achievements, kSet_Checklist, kSet_Coins, kSet_Banner, kSet_CollectHud, kSet_Marks, kSet_Tracker,
   kSet_CompanionPort, kSet_CompanionWrites, kSet_CompanionSettings,
-  kSet_Coop,
+  kSet_Coop, kSet_CatchUp, kSet_Markers,
   kSet_Count,
 } SettingId;
 

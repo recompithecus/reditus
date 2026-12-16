@@ -132,7 +132,7 @@ void Net_Config(void) {
   g_qol.map_speed = 1;
   out.settings = g_qol.save_every_exit | g_qol.retry << 1 | g_qol.skip_tally << 2 |
                  g_qol.exit_anywhere << 3 | g_config.extend_y << 4 | g_config.no_sprite_limits << 5 |
-                 g_config.new_renderer << 6 | g_qol.skip_intro << 7;
+                 g_config.new_renderer << 6 | g_qol.skip_intro << 7 | g_coop_warp << 8;
 }
 
 bool Net_Command(unsigned cmd) {

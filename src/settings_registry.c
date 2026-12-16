@@ -9,6 +9,8 @@ static const char *const kOnOff[] = { "OFF", "ON" };
 static const char *const kOnOffIni[] = { "Off", "On" };
 static const char *const kShape[] = { "FILL", "ORIGINAL" };
 static const char *const kShapeIni[] = { "Fill", "Original" };
+static const char *const kCatchUp[] = { "BUBBLE", "WARP" };
+static const char *const kCatchUpIni[] = { "Bubble", "Warp" };
 static const char *const kCrt[] = { "OFF", "SCANLINES", "CRT" };
 static const char *const kCrtIni[] = { "Off", "Scanlines", "Crt" };
 static const char *const kHud[] = { "NORMAL", "MINIMAL", "HIDDEN" };
@@ -65,6 +67,9 @@ static const SettingDef kItems[kSet_Count] = {
   BOOL_ITEM(kSet_CompanionSettings, kSettingsPageExtras, "COMPANION SETTINGS", kApplyNextLaunch, "A CLIENT MAY SET THESE.", "Enhancements", "CompanionSettings"),
 
   BOOL_ITEM(kSet_Coop, kSettingsPageTwoPlayer, "TWO PLAYERS AT ONCE", kApplyNextLevel, "PAD 2 JOINS IN LEVELS.", "Coop", "Enabled"),
+  { kSet_CatchUp, 0, kSettingsPageTwoPlayer, "CATCH UP", 2, kCatchUp, kCatchUpIni, 0, 1, 1, kApplyNow,
+    "FLOAT BACK OR WARP TO YOUR PARTNER.", "Coop", "CatchUp" },
+  BOOL_ITEM(kSet_Markers, kSettingsPageTwoPlayer, "MARKERS", kApplyNow, "SHOW AN OFF SCREEN PARTNER.", "Coop", "Markers"),
 };
 
 // The narrow forms, for a window too narrow for the full labels (NULL: the label is short).

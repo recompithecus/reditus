@@ -2,7 +2,10 @@
 #define COOP_H_
 #include "types.h"
 struct Ppu;
-extern bool g_coop_enabled;
+extern bool g_coop_enabled, g_coop_warp, g_coop_markers;
+bool Coop_Falling(void);
+void Coop_World(void);
+void Coop_Score(uint8 k, uint8 amount);
 bool Coop_Frame(void);
 void Coop_Camera(void);
 bool Coop_WideBoundary(void);
@@ -19,5 +22,8 @@ void Coop_Render(struct Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, in
 bool Coop_Active(void);
 int Coop_Reserve(void);
 int Coop_Bubble(void);
-int Coop_Puff(void);
+int Coop_Power(int seat);
+int Coop_FirstX(void);
+int Coop_FirstY(void);
+int Coop_Puff(int seat);
 #endif

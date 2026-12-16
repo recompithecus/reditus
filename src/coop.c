@@ -26,13 +26,13 @@ static bool live, trace, second;
 static uint8 wait[2], held_by[12];
 static unsigned tick;
 static struct {
-  int seat, age, x, y, outside[2], puff, camera;
+  int seat, age, side, x, y, outside[2], puff, popped, leader;
 } recovery;
 
 int Coop_Bubble(void) { return live ? recovery.seat : 0; }
-int Coop_Puff(void) { return recovery.puff; }
+int Coop_Puff(int seat) { return recovery.popped == seat ? recovery.puff : 0; }
 static bool Floating(int i) { return recovery.seat == i + 1; }
-bool g_coop_enabled;
+bool g_coop_enabled, g_coop_warp, g_coop_markers = true;
 
 static void Exchange(void) {
   for (unsigned i = 0; i < sizeof(fields)/sizeof(*fields); ++i) {
@@ -47,6 +47,10 @@ static void Exchange(void) {
 
 static int OtherX(void) { return partner.bytes[0x94] | partner.bytes[0x95] << 8; }
 static int OtherY(void) { return partner.bytes[0x96] | partner.bytes[0x97] << 8; }
+// During P2 capture the lead is stored in the exchanged actor.
+int Coop_FirstX(void) { return (int16)OtherX(); }
+int Coop_FirstY(void) { return (int16)OtherY(); }
+int Coop_Power(int seat) { return seat == 1 ? player_current_power_up : partner.bytes[0x19]; }
 int Coop_Reserve(void) { return partner.bytes[0xdc2]; }
 bool Coop_Active(void) { return live && misc_game_mode == 0x14; }
 bool Coop_Waiting(void) { return live && wait[second]; }
@@ -78,7 +82,13 @@ static void Join(int x, int y, uint8 power, uint8 item, int grace) {
 }
 
 static void Bubble(void) {
+  if (g_coop_warp) {
+    Join(OtherX(), OtherY() - 8, player_current_power_up, player_current_item_box, 48);
+    return;
+  }
   recovery.x = (int16)player_xpos;
+  recovery.side = recovery.x <= (int16)OtherX() ? -1 : 1;
+  recovery.outside[second] = 0;
   recovery.y = (int16)player_ypos;
   recovery.seat = second + 1;
   recovery.age = 0;
@@ -93,18 +103,30 @@ static void Float(void) {
   int t = ++recovery.age;
   int leader = (int16)OtherX(), top = (int16)OtherY();
   int bob = abs((t % 32) - 16) / 4 - 2;
-  int x = Flight(t, recovery.x, leader);
-  int y = Flight(t, recovery.y, top - 28) - 24 + abs((t < 60 ? t : 60) - 30) * 4 / 5 + bob;
+  int dest = leader + 24 * recovery.side;
+  int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
+  int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
+  if (dest < left + 8) dest = left + 8;
+  if (dest > right - 24) dest = right - 24;
+  int x = Flight(t, recovery.x, dest);
+  int y = Flight(t, recovery.y, top - 24) - 24 + abs((t < 60 ? t : 60) - 30) * 4 / 5 + bob;
   player_xpos = player_current_xpos = x;
   player_ypos = player_current_ypos = y;
   int dx = abs(x - leader), dy = abs(y - top);
   bool action = second ? (io_controller_press1_copyp2 | io_controller_press2_copyp2) & 0xc0 :
                          (io_controller_press1 | io_controller_press2) & 0xc0;
-  if ((t >= 60 && action && dx <= 32 && dy <= 32) || (t > 10 && dx < 14 && dy < 20)) {
+  int sy = y - mirror_current_layer1_ypos + 20;
+  bool visible = x >= left && x + 16 <= right && sy >= -SmwSpriteMarginTop() && sy < 224 + SmwSpriteMarginBottom();
+  // Check the leader against the previous bubble too: the new target follows
+  // every step, so running back into it must not just push it away.
+  bool touch = abs(leader - recovery.x) < 16 && abs(top - recovery.y) < 23;
+  if (t >= 60) { recovery.x = x; recovery.y = y; }
+  if (visible && ((action && dx <= 32 && dy <= 32) || (t > 10 && ((dx < 16 && dy < 23) || (t > 60 && touch))))) {
+    recovery.popped = recovery.seat;
     recovery.seat = 0;
     recovery.puff = 10;
     Join(x, y, player_current_power_up, player_current_item_box, 60);
-    io_sound_ch3 = 1;
+    io_sound_ch3 = 1;  // coin
     if (trace) fprintf(stderr, "pop %u p%d age=%d\n", tick, second+1, t);
   }
   if (second) Exchange();
@@ -136,7 +158,8 @@ static void CatchUp(void) {
     int x = (int16)player_xpos, y = (int16)(player_ypos - mirror_current_layer1_ypos);
     bool outside = x + 16 <= left || x >= right || y + 32 < -SmwSpriteMarginTop() || y >= 224 + SmwSpriteMarginBottom();
     recovery.outside[i] = outside ? recovery.outside[i] + 1 : 0;
-    outside = recovery.outside[i] >= 120 || y < -30;
+    outside = g_coop_warp ? (x < left + 3 || x > right - 19 || y < -30) :
+              (recovery.outside[i] >= 120 || y < -30 - SmwSpriteMarginTop());
     if (outside && !player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
       if (trace) fprintf(stderr, "catch %u p%d x=%d bounds=%d:%d partner=%d\n", tick, i+1, x, left, right, OtherX());
       Bubble();
@@ -169,18 +192,21 @@ void Coop_Camera(void) {
   }
   ++tick;
   Coop_Probe(tick, OtherX(), OtherY(), partner.bytes[0x19], Coop_Reserve(), partner.bytes[0x187a]);
-  uint16 x = player_xpos, y = player_ypos;
   Float();
+  uint16 x = player_xpos, y = player_ypos;
   if (wait[0] || Floating(0)) {
     player_xpos = OtherX();
     player_ypos = OtherY();
   } else if (!wait[1] && !Floating(1)) {
     int delta = (int16)(OtherX() - x);
     int target = x + delta / 2;
-    if (abs(delta) > 144) {
-      int lead = (int8)player_xspeed ? x : OtherX();
-      target = Flight(abs(delta) - 144, target, lead);
-    }
+    if (!g_coop_warp && abs(delta) > 144) {
+      if (!recovery.leader) {
+        int a = (int8)player_xspeed, b = (int8)partner.bytes[0x7b];
+        recovery.leader = abs(a) >= abs(b) ? 1 : 2;
+      }
+      target = Flight(abs(delta) - 144, target, recovery.leader == 1 ? x : OtherX());
+    } else recovery.leader = 0;
     player_xpos = target;
   }
   HandleStandardLevelCameraScroll();
@@ -201,7 +227,21 @@ bool Coop_WideBoundary(void) {
   return true;
 }
 
+bool Coop_Falling(void) {
+  if (!live || g_coop_warp || recovery.seat || wait[0] || wait[1] || partner.bytes[0x71] == 9 ||
+      !(counter_timer_ones | counter_timer_tens | counter_timer_hundreds)) return false;
+  if (trace) fprintf(stderr, "pit %u p%d\n", tick, second+1);
+  Bubble();
+  return true;
+}
+
 bool Coop_Down(void) {
+  if (live && recovery.seat) {
+    if (Floating(second)) return true;
+    if (trace) fprintf(stderr, "last down %u p%d\n", tick, second+1);
+    recovery.seat = 0;
+    return false;
+  }
   if (!live || !(counter_timer_ones | counter_timer_tens | counter_timer_hundreds))
     return false;
   if (wait[!second]) {
@@ -328,6 +368,20 @@ void Coop_PlayerTurns(void) {
 
 static int Distance(int x, int y, int sx, int sy) {
   return abs((int16)(x - sx)) + abs((int16)(y + 12 - sy));
+}
+
+void Coop_Score(uint8 k, uint8 amount) {
+  if (live && trace)
+    fprintf(stderr, "score %u p%d bubble=%d slot=%d type=%d x=%d player=%d\n", tick,
+            second+1, recovery.seat, k, amount, GetSprXPos(k), player_xpos);
+}
+
+// Extended sprites use the currently bound player, unlike slot sprites.
+void Coop_World(void) {
+  bool swap = live && Floating(0);
+  if (swap) Exchange();
+  GameMode14_InLevel_Bank02();
+  if (swap) FinishSecond();
 }
 
 void Coop_Sprite(uint8 k) {

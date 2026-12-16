@@ -476,8 +476,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 4) {
   } else if (section == 6) {
     return Settings_SetIni("Collectibles", key, value) || ConfigSetCollectible(key, value);
-  } else if (section == 7 && StringEqualsNoCase(key, "Enabled")) {
-    return Settings_SetIni("Coop", "Enabled", value);
+  } else if (section == 7) {
+    return Settings_SetIni("Coop", key, value);
   } else if (section == 8) {
     return Settings_SetIni("Enhancements", key, value) || Qol_SetKey(key, value);
   }

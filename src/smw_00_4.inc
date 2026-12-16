@@ -808,7 +808,7 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
   if ((int8)(HIBYTE(player_on_screen_pos_y) - 1) >= 0) {
     if (in_yoshi_wings_bonus_area)
       PlayerState00_00C95B();
-    else
+    else if (!Coop_Falling())
       DamagePlayer_PitFall();
   }
 }

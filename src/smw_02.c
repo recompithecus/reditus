@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "coop.h"
 #include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "funcs.h"
@@ -3354,6 +3355,7 @@ void GivePoints(uint8 k, uint8 a) {  // 02ace5
 }
 
 void GivePoints_02ACEF(uint8 k, uint8 a) {  // 02acef
+  Coop_Score(k, a);
   uint8 v2 = CheckAvailableScoreSpriteSlot();
   score_spr_spriteid[v2] = a;
   uint16 ypos = GetSprYPos(k) - 8;

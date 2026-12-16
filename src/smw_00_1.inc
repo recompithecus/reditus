@@ -924,7 +924,7 @@ void GameMode14_InLevel() {  // 00a1da
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();
       ProcessNormalSprites();
-      GameMode14_InLevel_Bank02();
+      Coop_World();
       mirror_current_layer1_ypos = v2;
       CompressOamEntExt();
     }

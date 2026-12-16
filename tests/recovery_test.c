@@ -13,5 +13,11 @@ int main(void) {
     assert(Flight(i, 250, 10) + x == 260);
     last = x;
   }
+  for (int h = 224; h <= 432; h++) {
+    for (int y = -128; y < h + 128; y++) {
+      int cy = MarkerCenter(y, 44, h);
+      assert(cy - 16 >= 44 && cy + 16 < h);
+    }
+  }
   puts("recovery: ok");
 }
