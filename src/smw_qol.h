@@ -36,5 +36,6 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
 // Faster map walking (smw_qol_mapspeed.c).
 int SmwQolMapSpeed_ExtraFrames(void);
+void SmwQolMapSpeed_AfterFrame(void);
 
 #endif  // SMW_SMW_QOL_H_
