@@ -137,8 +137,8 @@ void SmwQol_AfterFrame(bool is_replay) {
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
   Canvas c = { canvas, pitch, cw, ch };
   SmwQolToast_Draw(ppu, &c);
-  if (g_qol.play_time)
-    SmwQolPlayTime_Draw(ppu, &c, view_x, view_y);
+  // Play time shows in the collectibles' checklist (its line provider), not over the file
+  // select: title shape moves the file select's text away from the native view's grid.
 }
 
 // True when any [Enhancements] setting that keeps sidecar state is on.
