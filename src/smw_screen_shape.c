@@ -966,8 +966,8 @@ void SmwScreenShape_LineWindow(Ppu *ppu, int line) {
   if (g_iris.stamp + 1 == snes_frame_counter && (mirror_hdmaenable & 0x80)) {
     ppu->w1Wide = true;
     IrisWindow(ppu, line);
-  } else if (g_screen_kind == kSmwScreen_TitleLevel && ppu->window1left <= ppu->window1right) {
-    // On the title a window 1 that reaches the native frame's edge (the opened circle, the
+  } else if ((g_screen_kind == kSmwScreen_TitleLevel || IsScene()) && ppu->window1left <= ppu->window1right) {
+    // On the title and in scenes a window 1 that reaches the native frame's edge (the opened circle, the
     // file select's full-width window) goes on to the canvas's edge: the SNES has no
     // pixels past its edge, so its window cannot say more.
     ppu->w1Wide = true;
