@@ -13,6 +13,10 @@
 //    frames, by what its "save" choice does: SaveGame(). The prompt never opens. RAM
 //    changes are recorded (SmwQol_ApplyRecorded); SaveGame writes saves/<title>.srm in the
 //    game's own format, so the file stays byte-compatible with the game.
+// 3. When no path event follows the exit (a level cleared again, an exit already found),
+//    the game never reaches UpdateSaveBuffer and asks nothing. So once the player stands
+//    still on the map with the save still pending (flag_show_save_prompt), the same two
+//    calls run between frames: UpdateSaveBuffer, then SaveGame (prompt left closed).
 // A death or a Start+Select exit (misc_exit_level_action not 1-127) saves nothing, as in
 // the game.
 #include <stdio.h>
@@ -26,6 +30,7 @@ enum {
   kModeShowOverworld = 0x0e,
   kOwProcessLevelBeaten = 2,
   kPromptSave = 5,
+  kOwProcessStandingStill = 3,
 };
 
 static bool ClearedExit(void) {
@@ -46,7 +51,20 @@ static void SaveInsteadOfPrompt(void *ctx) {
   pointer_display_overworld_prompt = 0;
 }
 
+static void SavePending(void *ctx) {
+  UpdateSaveBuffer();
+  SaveGame();
+  pointer_display_overworld_prompt = 0;
+}
+
 void SmwQolSave_BeforeFrame(void) {
+  if (misc_game_mode == kModeShowOverworld && pointer_current_overworld_process == kOwProcessStandingStill &&
+      flag_show_save_prompt && !pointer_display_overworld_prompt) {
+    SmwQol_ApplyRecorded(&SavePending, NULL);
+    fprintf(stderr, "qol: saved file %c at frame %d (no path event)\n", 'A' + misc_current_save_file, snes_frame_counter);
+    SmwQolToast_Show("SAVED");
+    return;
+  }
   if (misc_game_mode != kModeShowOverworld || pointer_display_overworld_prompt != kPromptSave)
     return;
   SmwQol_ApplyRecorded(&SaveInsteadOfPrompt, NULL);
