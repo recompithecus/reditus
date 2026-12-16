@@ -454,9 +454,10 @@ bool RtlRunFrame(uint32 inputs) {
   // from a client then shows in the open menu at once).
   if (game_id == kGameID_SMW && !is_replay)
     SmwQol_ServicePort();
-  // The options menu first: while open it takes L and R (pages), which open the checklist.
+  // The options menu first: while open it takes the buttons (L and R would open the
+  // checklist) and the game runs with none pressed (paused in a level, standing on the map).
   if (game_id == kGameID_SMW && !is_replay && SmwQolMenu_FilterFrame(inputs))
-    return false;
+    inputs &= ~0xffffffu;
   if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
     return false;
 

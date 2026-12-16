@@ -91,7 +91,7 @@ void SmwQolRewind_Resume(void);
 void SmwQolRewind_Restart(void);
 
 // The options menu (smw_qol_menu.c). FilterFrame: true while it owns the input (the game
-// does not run).
+// then runs with no button pressed).
 struct Canvas;
 bool SmwQolMenu_FilterFrame(uint32 inputs);
 bool SmwQolMenu_Open(void);

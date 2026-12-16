@@ -3,9 +3,9 @@
 //
 // It opens with X while paused in a level (Start; Select there leaves the level and L or
 // R open the collectibles' checklist) and with X on the map when Mario stands still (the
-// map does not read X). While it is open the game does not run (the frontend skips the
-// frame, as the checklist does), so no game state or replay input changes; the music
-// plays on. It is the game's message box: a black window centred in the picture, the
+// map does not read X). While it is open the game runs with no button pressed: paused in a
+// level it stays paused, on the map Mario stands still (the water and clouds move); the
+// replay log holds those empty inputs. The music plays on. It is the game's message box: a black window centred in the picture, the
 // status font at the picture's scale, a red triangle before the selected row as the file
 // select has, and the game's own sounds through the APU (the message box opening, the
 // menu cursor, the coin on a change). Up and Down choose, Left and Right (or A) change
