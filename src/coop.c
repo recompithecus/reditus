@@ -30,7 +30,8 @@ static struct { int delay, action, x, y; } outlet;
 
 static bool Emerging(void) { return outlet.action != 0; }
 static bool PipeExit(void) {
-  return (player_current_state == 5 || player_current_state == 6) && player_pipe_action >= 4;
+  return player_current_state == 7 ||
+         ((player_current_state == 5 || player_current_state == 6) && player_pipe_action >= 4);
 }
 
 // The partner is composited after the foreground. Clip to the pipe lip
@@ -41,6 +42,7 @@ bool Coop_InsidePipe(int x, int y) {
   case 5: return x < outlet.x + 14;
   case 6: return y >= outlet.y + 2;
   case 7: return y < outlet.y + 15;
+  case 8: return x - outlet.x < y - outlet.y - 4;
   default: return false;
   }
 }
@@ -201,7 +203,9 @@ static void BeginPair(void) {
   memset(&outlet, 0, sizeof outlet);
   if (PipeExit()) {
     outlet.delay = 12;
-    outlet.action = player_pipe_action;
+    // The diagonal launch is a separate state, not a pipe direction.
+    // Run it for both players so both retain its airborne speed.
+    outlet.action = player_current_state == 7 ? 8 : player_pipe_action;
     outlet.x = player_xpos;
     outlet.y = player_ypos;
   }
