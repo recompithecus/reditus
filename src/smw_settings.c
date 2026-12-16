@@ -78,6 +78,8 @@ static int LiveValue(SettingId id) {
   case kSet_CompanionWrites: return g_qol.companion_writes;
   case kSet_CompanionSettings: return g_qol.companion_settings;
   case kSet_Coop: return g_coop_enabled;
+  case kSet_CatchUp: return g_coop_warp;
+  case kSet_Markers: return g_coop_markers;
   default:
     return id >= kSet_HideLives && id <= kSet_HideYoshiCoins ? (g_qol.hud_hide & HudBit(id)) != 0 : 0;
   }
@@ -125,6 +127,8 @@ static void Store(SettingId id, int v, bool live) {
   case kSet_CompanionWrites: g_qol.companion_writes = b; break;
   case kSet_CompanionSettings: g_qol.companion_settings = b; break;
   case kSet_Coop: g_coop_enabled = b; break;
+  case kSet_CatchUp: g_coop_warp = b; break;
+  case kSet_Markers: g_coop_markers = b; break;
   default:
     if (id >= kSet_HideLives && id <= kSet_HideYoshiCoins)
       g_qol.hud_hide = (uint8)(b ? g_qol.hud_hide | HudBit(id) : g_qol.hud_hide & ~HudBit(id));
@@ -225,7 +229,7 @@ static void Started(void) {
 }
 
 bool Settings_Set(SettingId id, int value, SettingSource source) {
-  if (net_active && source != kSettingSource_Ini && id != kSet_Crt &&
+  if (net_active && source != kSettingSource_Ini && id != kSet_Crt && id != kSet_Markers &&
       !(id >= kSet_Hud && id <= kSet_Mono)) return false;
   const SettingDef *it = Settings_Def(id);
   if (!it || (it->count ? value < 0 || value >= it->count : value < it->min || value > it->max))

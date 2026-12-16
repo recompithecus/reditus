@@ -38,7 +38,7 @@ _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU"
 static Packet out = {.protocol = 0x35504e52};
 static const NetplayTransport *transport;
 static void *ctx;
-static const char *address;
+static const char *address, *host_port;
 static bool tailcat, solo;
 static FILE *stream;
 static uint32_t frame, received, remote[Window], matched, stalls, waited;
@@ -86,7 +86,13 @@ int Net_Arg(int argc, char **argv) {
     if (net_active) Fail("duplicate role");
     net_active = true;
     if (!strcmp(v, "host")) return 2;
-    if (strcmp(v, "join") || argc < 3 || !*argv[2]) Fail("expected host or join ADDR");
+    if (!strncmp(v, "host:", 5)) {
+      host_port = v + 5;
+      if (!*host_port || *host_port == '0' || strspn(host_port, "0123456789") != strlen(host_port) ||
+          strtoul(host_port, NULL, 10) > 65535) Fail("expected UDP port 1..65535");
+      return 2;
+    }
+    if (strcmp(v, "join") || argc < 3 || !*argv[2]) Fail("expected host[:PORT] or join ADDR");
     net_guest = true;
     address = argv[2];
     return 3;
@@ -103,6 +109,7 @@ int Net_Arg(int argc, char **argv) {
 }
 
 void Net_Config(void) {
+  if (tailcat && host_port) Fail("host port requires UDP");
   solo = !net_active && getenv("SMW_NET_REPLAY");
   net_active |= solo;
   if (!net_active) return;
@@ -125,7 +132,7 @@ void Net_Config(void) {
   g_qol.map_speed = 1;
   out.settings = g_qol.save_every_exit | g_qol.retry << 1 | g_qol.skip_tally << 2 |
                  g_qol.exit_anywhere << 3 | g_config.extend_y << 4 | g_config.no_sprite_limits << 5 |
-                 g_config.new_renderer << 6 | g_qol.skip_intro << 7;
+                 g_config.new_renderer << 6 | g_qol.skip_intro << 7 | g_coop_warp << 8;
 }
 
 bool Net_Command(unsigned cmd) {
@@ -423,7 +430,8 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
     Hash(rom, size, out.rom);
     if (RAND_bytes((uint8_t *)&out.nonce, sizeof out.nonce) != 1 || !out.nonce) Fail("nonce failed");
     transport = tailcat ? netplay_tailcat(&ctx) : netplay_udp(&ctx);
-    if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, net_guest ? address : "27886"))
+    const char *endpoint = net_guest ? address : (host_port ? host_port : "27886");
+    if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, endpoint))
       Fail("cannot start transport");
     Wait(present, 0);
   }

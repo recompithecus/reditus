@@ -124,6 +124,9 @@ static void TestRegistry(void) {
   CHECK(!Settings_Find("Enhancements.Mana"));
   int v = -1;
   CHECK(Settings_ParseValue(Settings_Def(kSet_Crt), "scanlines", &v) && v == 1);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_CatchUp), "Warp", &v) && v == 1);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_CatchUp), "Bubble", &v) && v == 0);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_Markers), "Off", &v) && v == 0);
   CHECK(Settings_ParseValue(Settings_Def(kSet_Retry), "true", &v) && v == 1);
   CHECK(Settings_ParseValue(Settings_Def(kSet_Coins), "Ghost", &v) && v == 2);
   CHECK(Settings_ParseValue(Settings_Def(kSet_MusicVolume), "70", &v) && v == 70);
