@@ -102,6 +102,34 @@ void Collect_DrawGlyphAlpha(Canvas *c, Ppu *ppu, int x, int y, int tile, const u
 static int g_hud_bottom;
 static long g_ghost_rows_clipped;
 
+static int FullScroll(int reg, int camera) {
+  int v = (camera & ~1023) | (reg & 1023);
+  if (v - camera > 512)
+    v -= 1024;
+  else if (camera - v > 512)
+    v += 1024;
+  return v;
+}
+
+// Layer 1's scroll as this picture draws it: with motion interpolation the layer may be
+// drawn a few whole pixels off its registers (the rest of its shift moves the pixels
+// marked with MotionPpu_MarkLayerBox, or left as layer 1 drew them).
+int Collect_Layer1X(Ppu *ppu) {
+  int lx, ly;
+  MotionPpu_LayerScrollShift(0, &lx, &ly);
+  return FullScroll(ppu->hScroll[0] + lx, mirror_current_layer1_xpos);
+}
+
+int Collect_Layer1Y(Ppu *ppu) {
+  int lx, ly;
+  MotionPpu_LayerScrollShift(0, &lx, &ly);
+  return FullScroll(ppu->vScroll[0] + ly, mirror_current_layer1_ypos);
+}
+
+int SmwCollect_HudBottom(void) {
+  return g_hud_bottom;
+}
+
 void SmwCollect_SetHudBottom(int row) {
   static int noclip = -1;  // SMW_COLLECT_NO_HUD_CLIP=1: the old behaviour, for before/after shots
   if (noclip < 0)
@@ -148,12 +176,9 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   for (int i = 0; i < r->count; i++) {
     if (r->state[i] != kRoomCoin_Removed && !(probe && r->state[i] == kRoomCoin_Present))
       continue;
-    // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1. With motion
-    // interpolation the layer may be drawn a few pixels off its registers this refresh.
-    int lx, ly;
-    MotionPpu_LayerScrollShift(0, &lx, &ly);
-    int sx = view_x + r->x[i] - (ppu->hScroll[0] + lx);
-    int sy = view_y + r->y[i] - (ppu->vScroll[0] + ly) - 1;
+    // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1.
+    int sx = view_x + r->x[i] - Collect_Layer1X(ppu);
+    int sy = view_y + r->y[i] - Collect_Layer1Y(ppu) - 1;
     if (sx < -16 || sy < -32 || sx >= c->w || sy >= c->h)
       continue;
     for (int half = 0; half < 2; half++) {
@@ -374,8 +399,10 @@ void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int vie
   CachePalettes(ppu);
   uint8 mode = misc_game_mode;
   if (mode >= 0x12 && mode <= 0x14) {
-    if (RoomStillLoaded())
+    if (RoomStillLoaded()) {
       DrawGhosts(&c, ppu, view_x, view_y);
+      SmwCollect_DrawFound(&c, ppu, view_x, view_y);
+    }
     ProbeGhostClip(&c, ppu, view_x);
     DrawHud(&c, ppu, view_x, view_y);
   } else if (mode >= 0x0c && mode <= 0x0e) {
