@@ -98,13 +98,13 @@ void Net_Config(void) {
   g_config.collect_coins = 0;
   g_config.collect_banner = g_config.collect_hud = g_config.collect_marks = false;
   g_config.collect_checklist = g_config.collect_tracker = false;
-  g_qol.rewind = g_qol.continue_latest = g_qol.skip_intro = g_qol.skip_seen_messages = false;
+  g_qol.rewind = g_qol.continue_latest = g_qol.skip_seen_messages = false;
   g_qol.companion_port = g_qol.companion_writes = g_qol.companion_settings = false;
   g_qol.play_time = g_qol.achievements = g_qol.native_toggle = false;
   g_qol.map_speed = 1;
   out.settings = g_qol.save_every_exit | g_qol.retry << 1 | g_qol.skip_tally << 2 |
                  g_qol.exit_anywhere << 3 | g_config.extend_y << 4 | g_config.no_sprite_limits << 5 |
-                 g_config.new_renderer << 6;
+                 g_config.new_renderer << 6 | g_qol.skip_intro << 7;
 }
 
 bool Net_Command(unsigned cmd) {
@@ -257,6 +257,18 @@ static void Wait(bool boot) {
   }
 }
 
+// A Wayland fullscreen initially reports the unconfigured window. Map it
+// and process configure events before sampling the host view, not after.
+void Net_MapWindow(SDL_Renderer *renderer) {
+  if (!renderer) return;
+  for (int i = 0; i < 4; i++) {
+    SDL_RenderClear(renderer);
+    SDL_RenderPresent(renderer);
+    SDL_Delay(15);
+    SDL_PumpEvents();
+  }
+}
+
 void Net_Start(ScreenShape *s, const void *rom, size_t size) {
   if (g_sram_size <= 0) Fail("expected battery-backed SRAM");
   out.guest = net_guest;
@@ -311,7 +323,15 @@ uint32_t Net_Input(uint32_t input, uint8_t apu) {
 }
 
 void Net_AfterFrame(void) {
-  if (++frame % Period) return;
+  ++frame;
+#ifdef NETPLAY_DIAGNOSTICS
+  const char *fault = getenv("SMW_NET_FLIP");
+  if (fault && frame == strtoul(fault, NULL, 10)) {
+    g_ram[0x1fffe] ^= 1;
+    fprintf(stderr, "netplay: diagnostic RAM bit flip frame %u\n", frame);
+  }
+#endif
+  if (frame % Period) return;
   Begin();
   Add(g_ram, sizeof g_ram);
   Add(g_sram, g_sram_size);

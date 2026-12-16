@@ -10,6 +10,8 @@ extern uint8_t net_apu;
 int Net_Arg(int argc, char **argv);
 void Net_Config(void);
 void Net_Assets(const void *data, size_t size);
+struct SDL_Renderer;
+void Net_MapWindow(struct SDL_Renderer *renderer);
 void Net_Start(struct ScreenShape *s, const void *rom, size_t size);
 void Net_Place(struct ScreenShape *s, int w, int h);
 bool Net_Command(unsigned cmd);
@@ -24,6 +26,7 @@ void Coop_Digest(void (*add)(const void *, size_t));
 #define Net_Arg(argc, argv) 0
 #define Net_Config() ((void)0)
 #define Net_Assets(data, size) ((void)0)
+#define Net_MapWindow(renderer) ((void)0)
 #define Net_Start(s, rom, size) ((void)0)
 #define Net_Place(s, w, h) ((void)0)
 #define Net_Command(cmd) true

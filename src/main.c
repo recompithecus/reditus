@@ -1012,6 +1012,7 @@ int main(int argc, char** argv) {
     
   if (!net_guest) RtlReadSram();
   if (net_active) {
+    Net_MapWindow(g_renderer);
     UpdateScreenShape();
     Net_Start(&g_shape, kRom, kRom_SIZE);
     UpdateScreenShape();
