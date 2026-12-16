@@ -96,6 +96,7 @@ struct Canvas;
 bool SmwQolMenu_FilterFrame(uint32 inputs);
 bool SmwQolMenu_Open(void);
 void SmwQolMenu_Draw(struct Ppu *ppu, struct Canvas *c);
+void SmwQolMenu_DrawWait(uint8 *pixels, int pitch, int w, int h, bool guest, unsigned seconds);
 // HUD options (smw_qol_hud.c): hidden status bar tiles around the PPU's draw.
 void SmwQolHud_BeforeDraw(struct Ppu *ppu);
 void SmwQolHud_AfterDraw(struct Ppu *ppu);

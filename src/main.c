@@ -956,6 +956,21 @@ static void RunPlainFrame(PlainLoop *loop) {
   }
 }
 
+#ifdef NETPLAY
+static bool PresentWait(unsigned seconds) {
+  if (!PollEvents() || ((g_input_state | g_input_latched) & 1)) return false;  // mapped B
+  g_input_latched = 0;
+  UpdateScreenShape();
+  uint8 *pixels = NULL;
+  int pitch;
+  g_renderer_funcs.BeginDraw(g_snes_width, g_snes_height, &pixels, &pitch);
+  if (!pixels) Die("Failed to draw waiting screen");
+  SmwQolMenu_DrawWait(pixels, pitch, g_snes_width, g_snes_height, net_guest, seconds);
+  g_renderer_funcs.EndDraw();
+  return true;
+}
+#endif
+
 #undef main
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
@@ -1013,15 +1028,13 @@ int main(int argc, char** argv) {
   if (!net_guest) MkDir("saves");
     
   if (!net_guest) RtlReadSram();
-  if (net_active) {
-    Net_MapWindow(g_renderer);
-    UpdateScreenShape();
-    Net_Start(&g_shape, kRom, kRom_SIZE);
-    UpdateScreenShape();
-  }
-
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
+  if (net_active) {
+    UpdateScreenShape();
+    Net_Start(&g_shape, kRom, kRom_SIZE, PresentWait);
+    UpdateScreenShape();
+  }
 
   if (g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);

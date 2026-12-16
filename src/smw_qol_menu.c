@@ -18,6 +18,8 @@
 #include <string.h>
 
 #include "smw_qol.h"
+#include "assets/smw_assets.h"
+#include "funcs.h"
 #include "smw_settings.h"
 #include "common_rtl.h"
 #include "config.h"
@@ -135,6 +137,30 @@ static void DrawText(Canvas *c, Ppu *ppu, int x, int y, const char *s, int max) 
       Collect_DrawGlyph(c, ppu, x, y, tile, g_collect_pal_text, kGlyph_Normal, 15);
   }
 }
+
+#ifdef NETPLAY
+void SmwQolMenu_DrawWait(uint8 *pixels, int pitch, int w, int h, bool guest, unsigned seconds) {
+  // UploadGraphicsFiles_Layer3 hasn't run. Decode the first BG3 page into
+  // private VRAM so the menu can use the game font without a simulation step.
+  static Ppu font;
+  static bool loaded;
+  if (!loaded) {
+    DecompressTo(kGraphicsPtrs(40).ptr, (uint8 *)font.vram);
+    loaded = true;
+  }
+  Canvas c = { pixels, pitch, w, h };
+  char left[32];
+  snprintf(left, sizeof(left), "%u SECONDS LEFT", seconds);
+  const char *lines[] = { guest ? "CONNECTING TO HOST" : "WAITING FOR PLAYER 2", left, "B TO CANCEL" };
+  int row = kMenuGlyph + kMenuPad, half = 10 * kMenuGlyph + 2 * kMenuPad;
+  Collect_FillRect(&c, 0, 0, w, h, g_collect_pal_text[2], 256);
+  Collect_FillRect(&c, w / 2 - half, h / 2 - 2 * row, w / 2 + half, h / 2 + 2 * row, 0, 256);
+  for (int i = 0; i < 3; i++) {
+    int x = (w - (int)strlen(lines[i]) * kMenuGlyph) / 2;
+    DrawText(&c, &font, x, (h - kMenuGlyph) / 2 + (i - 1) * row, lines[i], kMenuMaxW / kMenuGlyph);
+  }
+}
+#endif
 
 // The file select's cursor: a red triangle pointing right, dark edged (8x8).
 static void DrawCursor(Canvas *c, int x, int y) {
