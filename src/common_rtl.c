@@ -557,6 +557,7 @@ static void RtlLoadFromFile(FILE *f, bool replay) {
 // The whole game state (the snapshot format's state part, without the replay log) into
 // `out` (its buffer is reused), and back. The Rewind enhancement keeps these.
 void RtlSaveState(ByteArray *out) {
+  RtlSyncPpuForSave();  // a C-only run: the state carries the PPU the C code drew (rewind)
   SaveFuncState st = { { &saveFunc } };
   st.array = *out;
   st.array.size = 0;
