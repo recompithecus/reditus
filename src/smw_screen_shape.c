@@ -368,6 +368,25 @@ static void PlaceTitleFrameTiles(Ppu *ppu, const SmwPicture *pic) {
   }
 }
 
+// In a scene the camera does not move and a boss draws tiles far from its own position
+// (Bowser's clown car is in the sky, his roof tiles at the bottom), past the 128 px an
+// owner's offset decode can reach. A tile the SNES shows (OAM X high bit clear) goes where
+// the SNES puts it; only a tile the SNES hides (high bit set) takes its owner's X into a
+// margin. Y is the SNES's 8-bit Y.
+static void PlaceSceneTiles(Ppu *ppu) {
+  for (int i = 0; i < 128; i++) {
+    int y8 = ppu->oam[i * 2] >> 8;
+    if (y8 == 0xf0)
+      continue;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    if (!hi)
+      ppu->objHintX[i] = (int16)(ppu->oam[i * 2] & 0xff);
+    else if (ppu->objHintX[i] == kPpuNoObjHint)
+      continue;  // drawn only inside the native view
+    ppu->objHintY[i] = (int16)(y8 >= 0xe0 ? y8 - 256 : y8);
+  }
+}
+
 // Layer 2 scrolls at its own ratio of layer 1 (the level header's layer 2 scroll setting,
 // HandleStandardLevelCameraScroll). While the picture slides against a level bound, layer
 // 1 stays put on screen; layer 2 must stay put too, or it lurches back as the slide
@@ -636,6 +655,8 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   PpuEnsureMargin(ppu, IntMax(pic.left, pic.right) + 64);
   SetupLayerSources(ppu);
   SetObjHints(ppu);
+  if (IsScene())
+    PlaceSceneTiles(ppu);
   SetParallaxShift(ppu, &pic, ex, ey);
   if (getenv("SMW_PROBE_SCROLL"))
     fprintf(stderr, "scroll f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
