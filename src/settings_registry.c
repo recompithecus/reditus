@@ -22,7 +22,7 @@ static const char *const kCoinsIni[] = { "Off", "Vanilla", "Ghost", "Hidden" };
   { id, 0, kSettingsPagePicture, label, 2, kOnOff, kOnOffIni, 0, 1, 1, kApplyNow, "HUD GROUP SHOWN OR HIDDEN", "Enhancements", "HudHide" }
 
 static const SettingDef kItems[kSet_Count] = {
-  BOOL_ITEM(kSet_SaveAfterLevel, kSettingsPagePlay, "SAVE AFTER EACH EXIT", kApplyNow, "NO PROMPT, A SHORT SAVED", "Enhancements", "SaveAfterLevel"),
+  BOOL_ITEM(kSet_SaveAfterLevel, kSettingsPagePlay, "SAVE AFTER EACH EXIT", kApplyNow, "NO PROMPT - A SHORT SAVED", "Enhancements", "SaveAfterLevel"),
   BOOL_ITEM(kSet_Retry, kSettingsPagePlay, "RETRY ON DEATH", kApplyNow, "LEVEL AGAIN, NO MAP WALK", "Enhancements", "Retry"),
   BOOL_ITEM(kSet_SkipTally, kSettingsPagePlay, "SKIP COURSE CLEAR", kApplyNow, "BONUS STILL COUNTED", "Enhancements", "SkipTally"),
   BOOL_ITEM(kSet_SkipSeenMessages, kSettingsPagePlay, "SKIP READ MESSAGES", kApplyNow, "A READ MESSAGE CLOSES", "Enhancements", "SkipSeenMessages"),
@@ -47,7 +47,7 @@ static const SettingDef kItems[kSet_Count] = {
   HIDE_ITEM(kSet_HideYoshiCoins, "HIDE DRAGON COINS"),
 
   { kSet_MusicVolume, 100, kSettingsPageSound, "MUSIC", 0, NULL, NULL, 0, 100, 10, kApplyNow, "FANFARES ARE MUSIC", "Enhancements", "MusicVolume" },
-  { kSet_SfxVolume, 100, kSettingsPageSound, "SOUND EFFECTS", 0, NULL, NULL, 0, 100, 10, kApplyNow, "JUMPS, COINS, STOMPS", "Enhancements", "SfxVolume" },
+  { kSet_SfxVolume, 100, kSettingsPageSound, "SOUND EFFECTS", 0, NULL, NULL, 0, 100, 10, kApplyNow, "JUMPS - COINS - STOMPS", "Enhancements", "SfxVolume" },
   BOOL_ITEM(kSet_Mono, kSettingsPageSound, "MONO", kApplyNow, "LEFT AND RIGHT THE SAME", "Enhancements", "Mono"),
 
   BOOL_ITEM(kSet_PlayTime, kSettingsPageExtras, "PLAY TIME", kApplyNow, "IN THE CHECKLIST", "Enhancements", "PlayTime"),
@@ -58,7 +58,7 @@ static const SettingDef kItems[kSet_Count] = {
   BOOL_ITEM(kSet_CollectHud, kSettingsPageExtras, "COINS IN HUD", kApplyNextLaunch, "WHICH COINS ARE TAKEN", "Collectibles", "Hud"),
   BOOL_ITEM(kSet_Marks, kSettingsPageExtras, "DONE MARKS", kApplyNextLaunch, "A STAR ON DONE LEVELS", "Collectibles", "Marks"),
   BOOL_ITEM(kSet_Tracker, kSettingsPageExtras, "TRACKER", kApplyNextLaunch, "FOR A SECOND SCREEN", "Collectibles", "Tracker"),
-  BOOL_ITEM(kSet_CompanionPort, kSettingsPageExtras, "COMPANION PORT", kApplyNextLaunch, "LOCAL SOCKET, READ ONLY", "Enhancements", "CompanionPort"),
+  BOOL_ITEM(kSet_CompanionPort, kSettingsPageExtras, "COMPANION PORT", kApplyNextLaunch, "LOCAL SOCKET - READ ONLY", "Enhancements", "CompanionPort"),
   BOOL_ITEM(kSet_CompanionWrites, kSettingsPageExtras, "COMPANION WRITES", kApplyNextLaunch, "SAVES BACKED UP FIRST", "Enhancements", "CompanionWrites"),
   BOOL_ITEM(kSet_CompanionSettings, kSettingsPageExtras, "COMPANION SETTINGS", kApplyNextLaunch, "IT MAY CHANGE THESE OPTIONS", "Enhancements", "CompanionSettings"),
 
