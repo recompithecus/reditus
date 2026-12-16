@@ -39,6 +39,9 @@ static void RestartLevel(void *ctx) {
   // GameMode0C_LoadOverworld: the level's RAM goes, the player's state is kept per player.
   bool midway = flag_got_midpoint != 0;
   ClearOverworldAndCutsceneRAM();
+  // As in GameMode0C_LoadOverworld: forget death's $ff. Otherwise the
+  // header preserves bit 7 and the level loader skips its music request.
+  misc_music_register_backup = 0;
   // The overworld's layer 1 and its level number per tile ($7E:D000, which the level's
   // Map16 overwrote): the level load reads the level to enter from it.
   LoadOverworldLayer1AndEvents();
