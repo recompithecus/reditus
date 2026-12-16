@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "coop.h"
+#include "recovery.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "smw_screen_shape.h"
@@ -24,6 +25,13 @@ static Actor partner;
 static bool live, trace, second;
 static uint8 wait[2], held_by[12];
 static unsigned tick;
+static struct {
+  int seat, age, x, y, outside[2], puff, camera;
+} recovery;
+
+int Coop_Bubble(void) { return live ? recovery.seat : 0; }
+int Coop_Puff(void) { return recovery.puff; }
+static bool Floating(int i) { return recovery.seat == i + 1; }
 bool g_coop_enabled;
 
 static void Exchange(void) {
@@ -69,12 +77,45 @@ static void Join(int x, int y, uint8 power, uint8 item, int grace) {
   player_in_air_flag = 1;
 }
 
+static void Bubble(void) {
+  recovery.x = (int16)player_xpos;
+  recovery.y = (int16)player_ypos;
+  recovery.seat = second + 1;
+  recovery.age = 0;
+  if (trace) fprintf(stderr, "bubble %u p%d start=%d,%d leader=%d,%d\n", tick, second+1, recovery.x, recovery.y, OtherX(), OtherY());
+  Join(recovery.x, recovery.y, player_current_power_up, player_current_item_box, 0);
+}
+
+static void Float(void) {
+  if (recovery.puff) recovery.puff--;
+  if (!recovery.seat || flag_sprites_locked) return;
+  if (Floating(1)) Exchange();
+  int t = ++recovery.age;
+  int leader = (int16)OtherX(), top = (int16)OtherY();
+  int bob = abs((t % 32) - 16) / 4 - 2;
+  int x = Flight(t, recovery.x, leader);
+  int y = Flight(t, recovery.y, top - 28) - 24 + abs((t < 60 ? t : 60) - 30) * 4 / 5 + bob;
+  player_xpos = player_current_xpos = x;
+  player_ypos = player_current_ypos = y;
+  int dx = abs(x - leader), dy = abs(y - top);
+  bool action = second ? (io_controller_press1_copyp2 | io_controller_press2_copyp2) & 0xc0 :
+                         (io_controller_press1 | io_controller_press2) & 0xc0;
+  if ((t >= 60 && action && dx <= 32 && dy <= 32) || (t > 10 && dx < 14 && dy < 20)) {
+    recovery.seat = 0;
+    recovery.puff = 10;
+    Join(x, y, player_current_power_up, player_current_item_box, 60);
+    io_sound_ch3 = 1;
+    if (trace) fprintf(stderr, "pop %u p%d age=%d\n", tick, second+1, t);
+  }
+  if (second) Exchange();
+}
+
 static void CatchUp(void) {
   // The native camera has a dead zone. Measure the available space *after*
   // its edge slide rather than assuming identical margins on both sides.
   int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
   int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
-  if (wait[0] || wait[1] || flag_sprites_locked)
+  if (wait[0] || wait[1] || flag_sprites_locked || recovery.seat)
     return;
   // A runner at the movement stop cannot cross the clipping plane. Pull
   // the trailing partner forward before that stop, not after clipping.
@@ -86,15 +127,21 @@ static void CatchUp(void) {
       Exchange();
       if (!player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
         if (trace) fprintf(stderr, "follow %u p%d x=%d bounds=%d:%d partner=%d\n", tick, second+1, player_xpos, left, right, OtherX());
-        Join(OtherX(), OtherY() - 8, player_current_power_up, player_current_item_box, 48);
+        Bubble();
+        Exchange();
+        return;
       }
       Exchange();
     }
     int x = (int16)player_xpos, y = (int16)(player_ypos - mirror_current_layer1_ypos);
-    bool outside = x < left + 3 || x > right - 19 || y < -30;
+    bool outside = x + 16 <= left || x >= right || y + 32 < -SmwSpriteMarginTop() || y >= 224 + SmwSpriteMarginBottom();
+    recovery.outside[i] = outside ? recovery.outside[i] + 1 : 0;
+    outside = recovery.outside[i] >= 120 || y < -30;
     if (outside && !player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
       if (trace) fprintf(stderr, "catch %u p%d x=%d bounds=%d:%d partner=%d\n", tick, i+1, x, left, right, OtherX());
-      Join(OtherX(), OtherY() - 8, player_current_power_up, player_current_item_box, 48);
+      Bubble();
+      if (second) Exchange();
+      return;
     }
     Exchange();
   }
@@ -104,6 +151,7 @@ static void BeginPair(void) {
   trace = getenv("SMW_COOP_TRACE") != NULL;
   live = true;
   tick = 0;
+  memset(&recovery, 0, sizeof recovery);
   memset(held_by, 0, sizeof held_by);
   wait[0] = wait[1] = 0;
   Exchange();
@@ -122,11 +170,18 @@ void Coop_Camera(void) {
   ++tick;
   Coop_Probe(tick, OtherX(), OtherY(), partner.bytes[0x19], Coop_Reserve(), partner.bytes[0x187a]);
   uint16 x = player_xpos, y = player_ypos;
-  if (wait[0]) {
+  Float();
+  if (wait[0] || Floating(0)) {
     player_xpos = OtherX();
     player_ypos = OtherY();
-  } else if (!wait[1]) {
-    player_xpos = x + (int16)(OtherX() - x) / 2;
+  } else if (!wait[1] && !Floating(1)) {
+    int delta = (int16)(OtherX() - x);
+    int target = x + delta / 2;
+    if (abs(delta) > 144) {
+      int lead = (int8)player_xspeed ? x : OtherX();
+      target = Flight(abs(delta) - 144, target, lead);
+    }
+    player_xpos = target;
   }
   HandleStandardLevelCameraScroll();
   player_xpos = x;
@@ -241,7 +296,7 @@ void Coop_PlayerTurns(void) {
     return;
   }
   bool decrement = !flag_sprites_locked;
-  if (!wait[0])
+  if (!wait[0] && !Floating(0))
     Turn();
   if (timer_end_level || player_current_state >= 5 || misc_game_mode != 0x14) {
     live = false;
@@ -257,7 +312,7 @@ void Coop_PlayerTurns(void) {
     for (int i = 0x1496; i <= 0x14a6; ++i)
       if (g_ram[i]) --g_ram[i];
   player_hide_player_tile_flags = 0;
-  if (!wait[1] && !player_freeze_player_flag)
+  if (!wait[1] && !Floating(1) && !player_freeze_player_flag)
     Turn();
   if (trace) {
     fprintf(stderr, "pair %u %d,%d %d,%d %02x:%02x wait=%d,%d %08x", tick,
@@ -286,7 +341,7 @@ void Coop_Sprite(uint8 k) {
     use_second = held_by[k];
   if (spr_spriteid[k] == 0x35 && (player_riding_yoshi_flag || partner.bytes[0x187a]))
     use_second = !player_riding_yoshi_flag;
-  use_second = !wait[1] && (wait[0] || use_second);
+  use_second = !wait[1] && !Floating(1) && (wait[0] || Floating(0) || use_second);
   if (use_second) Exchange();
   ProcessNormalSprites_HandleSprite(k);
   // The original sets the rider flag in the *next draw*. Keep the
@@ -308,5 +363,6 @@ void Coop_Digest(void (*add)(const void *, size_t)) {
   add(wait, sizeof wait);
   add(held_by, sizeof held_by);
   add(&tick, sizeof tick);
+  add(&recovery, sizeof recovery);
 }
 #endif

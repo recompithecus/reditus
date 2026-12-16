@@ -1,4 +1,5 @@
 #include <string.h>
+#include <stdlib.h>
 #include "coop.h"
 #include "funcs.h"
 #include "variables.h"
@@ -95,6 +96,36 @@ static void MarkGlyphStill(Ppu *ppu, int x, int y, int tile) {
   }
 }
 
+// Spike: keep the whole indicator in logical pixels at the local edge.
+static void Indicator(Canvas *c, Ppu *ppu, int x, int y, int bright) {
+  int dx = x < 0 ? -1 : x >= c->w;
+  int dy = y < 0 ? -1 : y >= c->h;
+  if (!dx && !dy) return;
+  int cx = x < 18 ? 18 : x > c->w - 18 ? c->w - 18 : x;
+  int cy = y < 56 ? 56 : y > c->h - 18 ? c->h - 18 : y;
+  for (int i = 0; i < 2; i++)
+    Collect_FillRect(c, cx - 12 + i, cy - 12 + i, cx + 12 - i, cy + 12 - i, i ? 0 : 0x7fff, 256);
+  for (int i = 0; i < 6; ++i) {
+    int r = 5 - i;
+    for (int j = -r; j <= r; j++)
+      Collect_Put(c, cx + (dy ? j : dx * (11 + i)), cy + (dy ? dy * (11 + i) : j), abs(j) == r ? 0xffffff : 0, 256);
+  }
+  DrawPiece(c, ppu, (Piece){0, 0, 16, 0, 0}, cx - 8, cy - 8, bright, 0);
+}
+
+static void Orb(Canvas *c, int x, int y, int bright) {
+  // A 32-pixel sprite needs room beyond the game's 16-pixel cargo.
+  for (int v = -18; v <= 18; v++) {
+    for (int u = -18; u <= 18; u++) {
+      int d = u*u + v*v;
+      if (d > 342) continue;
+      bool shine = (u + 9)*(u + 9) + (v + 10)*(v + 10) < 7;
+      uint16 color = d > 305 ? 0 : shine || d > 270 ? 0x7fff : 0x7ee0;
+      Collect_Put(c, x + u, y + v, Collect_ToRgb(color, bright), d < 244 && !shine ? 45 : 256);
+    }
+  }
+}
+
 void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
   if (!Coop_Active() || PPU_forcedBlank(ppu)) return;
   Canvas c = {buf, pitch, w, h};
@@ -111,6 +142,15 @@ void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
     MotionPpu_ProbeCanvasObject("p2", a->x, a->x - a->cam_x);
     for (int i = pose.count - 1; i >= 0; --i)
       DrawPiece(&c, ppu, pose.pieces[i], x + ix, y + iy, bright, 0);
+    int cx = x + a->x - a->cam_x + ix + 8, cy = y + a->y - a->cam_y + iy + 22;
+    if (Coop_Bubble() == 2) Orb(&c, cx, cy, bright);
+    Indicator(&c, ppu, cx, cy, bright);
+    if (Coop_Puff()) {
+      int d = 25 - Coop_Puff();
+      for (int u = -1; u <= 1; ++u)
+        for (int v = -1; v <= 1; ++v)
+          if (u || v) Collect_FillRect(&c, cx + u*d - 2, cy + v*d - 2, cx + u*d + 2, cy + v*d + 2, 0x7fff, 256);
+    }
   }
   const uint16 green[4] = {0, 0, 0x220, 0x3e0};
   for (int i = 0; i < 5; ++i) {

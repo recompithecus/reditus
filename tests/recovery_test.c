@@ -1,0 +1,17 @@
+#include <assert.h>
+#include <stdio.h>
+#include "src/recovery.h"
+
+int main(void) {
+  assert(Flight(0, 10, 250) == 10);
+  assert(Flight(30, 10, 250) == 130);
+  assert(Flight(60, 10, 250) == 250);
+  int last = 10;
+  for (int i = 1; i <= 60; i++) {
+    int x = Flight(i, 10, 250);
+    assert(x >= last && x - last <= 6);
+    assert(Flight(i, 250, 10) + x == 260);
+    last = x;
+  }
+  puts("recovery: ok");
+}
