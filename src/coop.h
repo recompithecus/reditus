@@ -3,6 +3,7 @@
 #include "types.h"
 struct Ppu;
 extern bool g_coop_enabled, g_coop_warp, g_coop_markers;
+bool Coop_InsidePipe(int x, int y);
 bool Coop_Falling(void);
 void Coop_World(void);
 void Coop_Score(uint8 k, uint8 amount);

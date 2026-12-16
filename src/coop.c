@@ -25,6 +25,25 @@ static Actor partner;
 static bool live, trace, second;
 static uint8 wait[2], held_by[12];
 static unsigned tick;
+// Queue the second exit in simulation steps, not presentation frames.
+static struct { int delay, action, x, y; } outlet;
+
+static bool Emerging(void) { return outlet.action != 0; }
+static bool PipeExit(void) {
+  return (player_current_state == 5 || player_current_state == 6) && player_pipe_action >= 4;
+}
+
+// The partner is composited after the foreground. Clip to the pipe lip
+// instead of drawing through its body. Coordinates are world pixels.
+bool Coop_InsidePipe(int x, int y) {
+  switch (outlet.action) {
+  case 4: return x >= outlet.x + 2;
+  case 5: return x < outlet.x + 14;
+  case 6: return y >= outlet.y + 2;
+  case 7: return y < outlet.y + 15;
+  default: return false;
+  }
+}
 static struct {
   int seat, age, side, x, y, outside[2], puff, popped, leader;
 } recovery;
@@ -55,7 +74,7 @@ int Coop_Reserve(void) { return partner.bytes[0xdc2]; }
 bool Coop_Active(void) { return live && misc_game_mode == 0x14; }
 bool Coop_Waiting(void) { return live && wait[second]; }
 bool Coop_PartnerRiding(void) { return live && !second && partner.bytes[0x187a]; }
-bool Coop_PartnerWaiting(void) { return live && wait[1]; }
+bool Coop_PartnerWaiting(void) { return live && (wait[1] || outlet.delay); }
 
 bool Coop_Frame(void) {
   if (!g_coop_enabled)
@@ -179,14 +198,30 @@ static void BeginPair(void) {
   memset(&recovery, 0, sizeof recovery);
   memset(held_by, 0, sizeof held_by);
   wait[0] = wait[1] = 0;
+  memset(&outlet, 0, sizeof outlet);
+  if (PipeExit()) {
+    outlet.delay = 12;
+    outlet.action = player_pipe_action;
+    outlet.x = player_xpos;
+    outlet.y = player_ypos;
+  }
   Exchange();
-  Join(OtherX() + (OtherX() <= 32 ? 32 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
+  if (Emerging()) {
+    Join(outlet.x, outlet.y, player_current_power_up, player_current_item_box, 0);
+    player_current_state = partner.bytes[0x71];
+    player_facing_direction = partner.bytes[0x76];
+    player_timer_pipe_warping = partner.bytes[0x88];
+    player_pipe_action = partner.bytes[0x89];
+    player_current_layer_priority = 2;
+  } else {
+    Join(OtherX() + (OtherX() <= 32 ? 32 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
+  }
   Exchange();
 }
 
 void Coop_Camera(void) {
   if (!live && g_coop_enabled && misc_game_mode == 0x14 && !misc_intro_level_flag &&
-      !player_current_state && !timer_end_level && !timer_end_level_via_keyhole)
+      (!player_current_state || PipeExit()) && !timer_end_level && !timer_end_level_via_keyhole)
     BeginPair();
   if (!live) {
     HandleStandardLevelCameraScroll();
@@ -194,6 +229,10 @@ void Coop_Camera(void) {
   }
   ++tick;
   Coop_Probe(tick, OtherX(), OtherY(), partner.bytes[0x19], Coop_Reserve(), partner.bytes[0x187a]);
+  if (Emerging()) {
+    HandleStandardLevelCameraScroll();
+    return;
+  }
   Float();
   uint16 x = player_xpos, y = player_ypos;
   if (wait[0] || Floating(0)) {
@@ -281,7 +320,7 @@ void Coop_PrepareDraw(void) {
   // Resolve it once outside the private body capture, as the actual rider.
   if (player_riding_yoshi_flag && yoshi_stray_yoshi_flag)
     PlayerGFXRt_01EA70();
-  if (!wait[1])
+  if (!Coop_PartnerWaiting())
     Coop_Capture();
   UpdateCurrentPlayerPositionRAM();
   Exchange();
@@ -335,6 +374,32 @@ static void FinishSecond(void) {
 void Coop_PlayerTurns(void) {
   if (!live) {
     Turn();
+    return;
+  }
+  if (Emerging()) {
+    // Only P1 controls the world lock and mount. Run P2's own pipe
+    // movement, not a second level transition or a normal player turn.
+    Turn();
+    if (misc_game_mode != 0x14 || timer_end_level || player_current_state == 9) {
+      live = false;
+      return;
+    }
+    if (outlet.delay) {
+      --outlet.delay;
+      return;
+    }
+    uint8 lock = flag_sprites_locked, mount = yoshi_in_pipe;
+    Exchange();
+    GameMode14_InLevel_HandlePlayerState();
+    if (trace) fprintf(stderr, "exit %u p2 state=%d pos=%d,%d speed=%d,%d\n", tick,
+                       player_current_state, player_xpos, player_ypos, (int8)player_xspeed, (int8)player_yspeed);
+    if (!player_current_state) {
+      outlet.action = 0;
+      timer_player_hurt = 12;
+    }
+    Exchange();
+    flag_sprites_locked = lock;
+    yoshi_in_pipe = mount;
     return;
   }
   bool decrement = !flag_sprites_locked;
@@ -397,7 +462,7 @@ void Coop_Sprite(uint8 k) {
     use_second = held_by[k];
   if (spr_spriteid[k] == 0x35 && (player_riding_yoshi_flag || partner.bytes[0x187a]))
     use_second = !player_riding_yoshi_flag;
-  use_second = !wait[1] && !Floating(1) && (wait[0] || Floating(0) || use_second);
+  use_second = !Emerging() && !wait[1] && !Floating(1) && (wait[0] || Floating(0) || use_second);
   if (use_second) Exchange();
   ProcessNormalSprites_HandleSprite(k);
   // The original sets the rider flag in the *next draw*. Keep the
@@ -420,5 +485,6 @@ void Coop_Digest(void (*add)(const void *, size_t)) {
   add(held_by, sizeof held_by);
   add(&tick, sizeof tick);
   add(&recovery, sizeof recovery);
+  add(&outlet, sizeof outlet);
 }
 #endif
