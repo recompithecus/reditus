@@ -116,5 +116,8 @@ void SmwQolAudio_BeforeSamples(struct SpcPlayer *p);
 // Companion port (smw_qol_companion.c).
 void SmwQolCompanion_Start(const char *title);
 void SmwQolCompanion_BeforeFrame(void);
+// After the game state was loaded from a rewind: what follows the state (achievement
+// deltas) starts over.
+void SmwQol_AfterStateLoad(void);
 
 #endif  // SMW_SMW_QOL_H_

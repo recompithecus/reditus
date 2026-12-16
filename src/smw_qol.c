@@ -102,6 +102,9 @@ bool SmwQol_WantFastForward(void) {
   return (g_qol.skip_tally && SmwQolTally_WantFastForward()) || (g_qol.skip_seen_messages && SmwQolMessages_WantFastForward());
 }
 
+void SmwQol_AfterStateLoad(void) {
+}
+
 void SmwQol_AfterFrame(bool is_replay) {
   if (g_qol.continue_latest)
     SmwQolContinue_AfterFrame();
