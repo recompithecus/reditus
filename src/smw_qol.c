@@ -89,8 +89,7 @@ void SmwQol_BeforeFrame(void) {
 }
 
 bool SmwQol_WantFastForward(void) {
-  return g_qol.skip_seen_messages && SmwQolMessages_WantFastForward();
-  return g_qol.skip_tally && SmwQolTally_WantFastForward();
+  return (g_qol.skip_tally && SmwQolTally_WantFastForward()) || (g_qol.skip_seen_messages && SmwQolMessages_WantFastForward());
 }
 
 void SmwQol_AfterFrame(bool is_replay) {
@@ -110,7 +109,6 @@ void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int 
 // True when any [Enhancements] setting that keeps sidecar state is on.
 static bool KeepsSidecar(void) {
   return g_qol.continue_latest || g_qol.skip_seen_messages;
-  return g_qol.continue_latest;
 }
 
 void SmwQol_OnFileChosen(uint8 file, bool has_save) {
