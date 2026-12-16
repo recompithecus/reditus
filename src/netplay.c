@@ -290,9 +290,12 @@ static void Receive(const Packet *p) {
   if (p->stop) Fail("peer stopped");
 }
 
-static void Wait(bool boot) {
+enum { BootSeconds = 120 };
+
+static void Wait(bool (*present)(unsigned)) {
+  bool boot = present != NULL;
   uint32_t start = SDL_GetTicks(), last = start;
-  uint32_t input_wait = 0, hash_wait = 0;
+  uint32_t input_wait = 0, hash_wait = 0, drawn = start;
   Send();
   for (;;) {
     if (!transport->poll(ctx)) Fail("transport lost");
@@ -313,32 +316,35 @@ static void Wait(bool boot) {
       }
       return;
     }
-    if (now - start > (boot ? 120000 : 10000)) Fail("peer timeout");
+    if (now - start >= (boot ? BootSeconds * 1000 : 10000)) Fail("peer timeout");
+    // Repeat the hello even before a host is listening. The guest's UDP
+    // socket treats the resulting port-unreachable response as transient.
     if (now - last >= (boot ? 50 : 8)) { Send(); last = now; }
     input_wait += received <= frame;
     if (frame - matched >= 2 * Period && !hash_wait++) {
       hash_stalls++;
       fprintf(stderr, "netplay: waiting for checkpoint %u at frame %u\n", matched + Period, frame);
     }
-    SDL_PumpEvents();
-    if (SDL_HasEvent(SDL_QUIT)) QuitSession("closed");
+    if (boot) {
+      if (now - drawn >= 16) {
+        drawn = now;
+        if (!present(BootSeconds - (now - start) / 1000)) QuitSession("cancelled");
+      }
+    } else {
+      SDL_PumpEvents();
+      if (SDL_HasEvent(SDL_QUIT)) QuitSession("closed");
+    }
     SDL_Delay(1);
   }
 }
 
-// A Wayland fullscreen initially reports the unconfigured window. Map it
-// and process configure events before sampling the host view, not after.
-void Net_MapWindow(SDL_Renderer *renderer) {
-  if (!renderer) return;
+void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(unsigned)) {
+  // Present before negotiating dimensions: Wayland delivers the fullscreen
+  // configure only after mapping. Each present also polls the mapped controls.
   for (int i = 0; i < 4; i++) {
-    SDL_RenderClear(renderer);
-    SDL_RenderPresent(renderer);
+    if (!present(BootSeconds)) QuitSession("cancelled");
     SDL_Delay(15);
-    SDL_PumpEvents();
   }
-}
-
-void Net_Start(ScreenShape *s, const void *rom, size_t size) {
   if (g_sram_size <= 0) Fail("expected battery-backed SRAM");
   out.guest = net_guest;
   out.size = g_sram_size;
@@ -365,7 +371,7 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size) {
     if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, net_guest ? address : "27886"))
       Fail("cannot start transport");
     out.end = received = out.delay;
-    Wait(true);
+    Wait(present);
   }
   fprintf(stderr, "netplay: %s delay=%u view=%ux%u active=%ux%u save=%u\n",
           solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.width, out.height,
@@ -385,7 +391,7 @@ uint32_t Net_Input(uint32_t input, uint8_t apu) {
     if (SmwQolMenu_FilterFrame(input)) input = 0;
     if (frame >= UINT32_MAX - Window) Fail("frame limit");
     out.inputs[out.end++ % Window] = input | (net_guest ? 0 : apu << 12);
-    Wait(false);
+    Wait(NULL);
     uint32_t local = out.inputs[frame % Window], other = remote[frame % Window];
     uint32_t p1 = net_guest ? other : local, p2 = net_guest ? local : other;
     pads = (p1 & 4095) | (p2 & 4095) << 12;
