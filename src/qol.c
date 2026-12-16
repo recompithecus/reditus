@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-QolConfig g_qol;
+QolConfig g_qol = { .music_volume = 100, .sfx_volume = 100 };
 
 static bool EqNoCase(const char *a, const char *b) {
   while (*a && *b && (*a | 32) == (*b | 32))
@@ -85,6 +85,18 @@ static bool SetCrt(const char *v) {
     if (EqNoCase(v, kNames[i])) {
       g_qol.crt = (uint8_t)i;
 
+static bool SetPercent(uint8_t *p, const char *v) {
+  char *end;
+  long n = strtol(v, &end, 10);
+  if (end == v || (*end && strcmp(end, "%") != 0) || n < 0 || n > 100)
+    return false;
+  *p = (uint8_t)n;
+  return true;
+}
+static bool SetMusicVolume(const char *v) { return SetPercent(&g_qol.music_volume, v); }
+static bool SetSfxVolume(const char *v) { return SetPercent(&g_qol.sfx_volume, v); }
+static bool SetMono(const char *v) { return SetBool(&g_qol.mono, v); }
+
 static const QolKey kQolKeys[] = {
       return true;
     }
@@ -146,6 +158,9 @@ static const QolKey kQolKeys[] = {
   { "AchievementSet", "achievement-set", false, SetAchievementSet },
   { "NativeToggle", "native-toggle", true, SetNativeToggle },
   { "Crt", "crt", false, SetCrt },
+  { "MusicVolume", "music-volume", false, SetMusicVolume },
+  { "SfxVolume", "sfx-volume", false, SetSfxVolume },
+  { "Mono", "mono", true, SetMono },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };
@@ -207,6 +222,16 @@ QolRect Qol_ToastPlan(int cw, int ch, int chars) {
 uint8_t Qol_HudHidden(void) {
   static const uint8_t kByMode[3] = { 0, kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins, kQolHud_All };
   return (g_qol.hud < 3 ? kByMode[g_qol.hud] : 0) | g_qol.hud_hide;
+
+uint16_t Qol_VolumeGain(uint8_t percent) {
+  return percent >= 100 ? 256 : (uint16_t)(percent * 256 / 100);
+}
+
+void Qol_MixMono(int16_t *s, int frames) {
+  for (int i = 0; i < frames; i++) {
+    int m = (s[2 * i] + s[2 * i + 1]) >> 1;
+    s[2 * i] = s[2 * i + 1] = (int16_t)m;
+  }
 
 static const QolKey kQolKeys[] = {
 }

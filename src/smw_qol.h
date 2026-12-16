@@ -110,5 +110,8 @@ int SmwQolAchievements_List(int max, const char **titles, bool *unlocked);
 // Save after every exit (smw_qol_save.c).
 bool SmwQolSave_WantMineOnly(void);
 void SmwQolSave_BeforeFrame(void);
+// Audio options (smw_qol_audio.c): per-voice gains before each block of samples.
+struct SpcPlayer;
+void SmwQolAudio_BeforeSamples(struct SpcPlayer *p);
 
 #endif  // SMW_SMW_QOL_H_

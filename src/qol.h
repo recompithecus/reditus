@@ -51,6 +51,9 @@ enum { kQolCrt_Off = 0, kQolCrt_Scanlines = 1, kQolCrt_Crt = 2 };
 typedef struct QolConfig {
   uint8_t crt;  // Crt: Off, Scanlines or Crt (mask and curvature)
   bool native_toggle;  // NativeToggle: the NativeFrame button shows the 256x224 view alone
+  uint8_t music_volume;  // MusicVolume: 0-100 (%)
+  uint8_t sfx_volume;    // SfxVolume: 0-100 (%)
+  bool mono;             // Mono: left and right the same
 } QolConfig;
 
 extern QolConfig g_qol;
@@ -74,6 +77,10 @@ enum { kQolToastPad = 4, kQolToastInset = 16 };
 QolRect Qol_ToastPlan(int cw, int ch, int chars);
 // The HUD groups hidden by Hud and HudHide together (kQolHud_* bits).
 uint8_t Qol_HudHidden(void);
+// Audio: the voice gain for a volume in percent (256 = unchanged; 0-100), and Mono over
+// a block of interleaved stereo samples.
+uint16_t Qol_VolumeGain(uint8_t percent);
+void Qol_MixMono(int16_t *samples, int frames);
 
 // The sidecar beside the game's save (saves/<title>.qol): per save file state that the
 // .srm cannot hold, so the .srm stays byte for byte the game's own.
