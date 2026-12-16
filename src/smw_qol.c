@@ -80,6 +80,9 @@ void SmwQol_BeforeFrame(void) {
     SmwQolContinue_BeforeFrame();
   if (g_qol.save_every_exit)
     SmwQolSave_BeforeFrame();
+  SmwQolRetry_TestAid();
+  if (g_qol.retry)
+    SmwQolRetry_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {

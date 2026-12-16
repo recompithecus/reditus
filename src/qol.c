@@ -36,10 +36,12 @@ typedef struct QolKey {
 
 static bool SetContinue(const char *v) { return SetBool(&g_qol.continue_latest, v); }
 static bool SetSaveEveryExit(const char *v) { return SetBool(&g_qol.save_every_exit, v); }
+static bool SetRetry(const char *v) { return SetBool(&g_qol.retry, v); }
 
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
   { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
+  { "Retry", "retry", true, SetRetry },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

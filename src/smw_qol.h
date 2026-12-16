@@ -52,5 +52,8 @@ void SmwQolToast_Draw(struct Ppu *ppu, struct Canvas *c);
 // Save after every exit (smw_qol_save.c).
 bool SmwQolSave_WantMineOnly(void);
 void SmwQolSave_BeforeFrame(void);
+// Retry (smw_qol_retry.c).
+void SmwQolRetry_BeforeFrame(void);
+void SmwQolRetry_TestAid(void);
 
 #endif  // SMW_SMW_QOL_H_

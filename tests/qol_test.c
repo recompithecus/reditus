@@ -73,6 +73,14 @@ static void TestFeatures(void) {
   CHECK(r.x == (537 - 48) / 2 && r.y + r.h == 243 - 16);
   r = Qol_ToastPlan(20, 10, 5);
   CHECK(r.x == 0 && r.y == 0 && r.w == 20 && r.h == 10);
+  {
+    CHECK(Qol_SetKey("Retry", "On") && g_qol.retry);
+    char msg[128];
+    char *a[] = { "--retry", "Off" };
+    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+    Qol_ApplyFlags();
+    CHECK(!g_qol.retry);
+  }
 }
 
 int main(void) {
