@@ -1,4 +1,5 @@
 #include "common_rtl.h"
+#include "smw_test_aids.h"
 #include "smw_test_level.h"
 #include "smw_screen_shape.h"
 #include "common_cpu_infra.h"
@@ -451,6 +452,14 @@ bool RtlRunFrame(uint32 inputs) {
   bool is_replay = state_recorder.replay_mode;
 
   // The collectibles checklist is open: it takes the input and the game waits.
+  // The companion port's requests, also while the game waits for a menu (a settings change
+  // from a client then shows in the open menu at once).
+  if (game_id == kGameID_SMW && !is_replay)
+    SmwQol_ServicePort();
+  // The options menu first: while open it takes the buttons (L and R would open the
+  // checklist) and the game runs with none pressed (paused in a level, standing on the map).
+  if (game_id == kGameID_SMW && !is_replay && SmwQolMenu_FilterFrame(inputs))
+    inputs &= ~0xffffffu;
   if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
     return false;
 
@@ -502,6 +511,7 @@ bool RtlRunFrame(uint32 inputs) {
     }
   }
   if (game_id == kGameID_SMW)
+    SmwTestAids_BeforeFrame(snes_frame_counter);
     SmwTest_BeforeFrame();
   if (game_id == kGameID_SMW && snes_frame_counter == goal_at) {
     g_ram[0x1493] = 0xff;  // timer_end_level
@@ -552,6 +562,7 @@ static void RtlLoadFromFile(FILE *f, bool replay) {
 // The whole game state (the snapshot format's state part, without the replay log) into
 // `out` (its buffer is reused), and back. The Rewind enhancement keeps these.
 void RtlSaveState(ByteArray *out) {
+  RtlSyncPpuForSave();  // a C-only run: the state carries the PPU the C code drew (rewind)
   SaveFuncState st = { { &saveFunc } };
   st.array = *out;
   st.array.size = 0;
@@ -770,6 +781,18 @@ static bool IsFrameEmpty(ApuWriteEnt *w) {
 
 int RtlApuQueueSize(void) {
   return g_apu_queue_size;
+}
+
+// A sound effect while the game does not run (the options menu): one queued APU write of
+// value to port (0-3), then an empty one so it plays once.
+void RtlApuPlaySound(int port, uint8 value) {
+  ApuWriteEnt saved = g_apu_write;
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  g_apu_write.ports[port & 3] = value;
+  RtlPushApuState();
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  RtlPushApuState();
+  g_apu_write = saved;
 }
 
 void RtlPushApuState(void) {

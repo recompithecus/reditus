@@ -593,6 +593,21 @@ static bool StartMotionInterp(SDL_Window *window) {
   return MotionInterp_Init(g_renderer, hz);
 }
 
+// The options menu turns motion interpolation on or off during play (once started, it
+// stays ready). False when it cannot run (the OpenGL output).
+bool Frontend_SetMotionInterpolation(bool on) {
+  static bool ready;
+  if (on && !ready && !g_motion_on)
+    ready = StartMotionInterp(g_window);
+  ready |= g_motion_on;
+  bool was_on = g_motion_on;
+  g_motion_on = on && ready;
+  MotionInterp_Reset();
+  if (g_motion_on && !was_on)
+    MotionInterp_StateRestored();  // the steps it saw last are from before it was off
+  return g_motion_on == on;
+}
+
 void MkDir(const char *s) {
 #if defined(_WIN32)
   _mkdir(s);

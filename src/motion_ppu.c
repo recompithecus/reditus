@@ -621,11 +621,33 @@ const int *MotionPpu_Debug(void) {
 // SMW_MOTION_PROBE_DRAWN=1: after each picture drawn at alpha, for each tile whose owner
 // (with an id) did not move in the level, where the tile was drawn (window pixels, X)
 // against where layer 1 put level X 0 on line 112. Constant for a level-fixed sprite.
+// Also, per owner with an id: whether all its drawn tiles got the same shift this picture
+// (one object, rigid): "rigid-probe" with the owner's id, tiles and distinct shifts.
+static void ProbeRigid(const StepRecord *cur) {
+  for (int o = 0; o < cur->owners.count; o++) {
+    int n = 0, first = 0, distinct = 0;
+    for (int e = 0; e < 128; e++) {
+      if (cur->owners.of_entry[e] != o || g_ppu->objDrawnX[e] == kPpuNoObjHint)
+        continue;
+      int s = g_mp.obj_ix[e] * g_mp.scale + g_mp.obj_sx[e];
+      if (n++ == 0)
+        first = s, distinct = 1;
+      else if (s != first)
+        distinct = 2;
+    }
+    if (n)
+      fprintf(stderr, "rigid-probe f=%d step=%d id=%x tiles=%d shift=%d %s\n", snes_frame_counter,
+              (g_mp.mode & kRecord) != 0, (unsigned)cur->owners.owner[o].id, n, first, distinct > 1 ? "SPLIT" : "one");
+  }
+}
+
 static void ProbeDrawn(void) {
   static int enabled = -1;
   if (enabled < 0)
     enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
   const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  if (enabled && g_ppu->extended)
+    ProbeRigid(cur);
   int li = 112 + kLineBase;
   if (!enabled || !g_ppu->extended || !cur->seen[li])
     return;

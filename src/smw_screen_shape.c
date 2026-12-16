@@ -358,6 +358,12 @@ static void SetObjHints(Ppu *ppu) {
     // tile outside 0..255 (a sprite 523 px right writes X 11 with the bit set). So the
     // tile is the wrap of its low byte within 128 px of its owner.
     int x8 = ppu->oam[i * 2] & 0xff;
+    int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+    // GenericGFXRtMoveTileOffscreenVertically hides a tile by moving it to X 0x80 with the
+    // high bit (-128 on the SNES). Decoded against its owner it would land at the owner's
+    // +-128 wrap, inside the margins: leave it to the native reading, which hides it.
+    if (x8 == 0x80 && hi && abs(WrapDiff(x8 - o->x, 256)) >= 64)
+      continue;
     ppu->objHintX[i] = (int16)(o->x + WrapDiff(x8 - o->x, 256));
     ppu->objHintY[i] = (int16)(o->y + WrapDiff(y8 - o->y, 256));
   }
@@ -558,7 +564,37 @@ static int ProbeOldDecodeX(Ppu *ppu, int i, const int *rx, const int *ry, int n)
   return bx;
 }
 
+// SMW_PROBE_YOSHI=1: each drawn frame, Yoshi's position in RAM (relative to the camera)
+// and where each of his OAM tiles was drawn: the SNES's own reading and the decode.
+static void ProbeYoshi(Ppu *ppu) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_YOSHI") != NULL;
+  if (!enabled || !ppu->extended)
+    return;
+  for (int k = 0; k < 12; k++) {
+    if (spr_spriteid[k] != 0x35 || !spr_current_status[k])
+      continue;
+    int rx = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos), ry = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
+    fprintf(stderr, "yoshi f=%d slot=%d st=%d c2=%d ram=%d,%d ride=%d tiles:", snes_frame_counter, k, spr_current_status[k],
+            spr_table00c2[k], rx, ry, player_riding_yoshi_flag);
+    for (int i = 0; i < 128; i++) {
+      int y8 = ppu->oam[i * 2] >> 8, x8 = ppu->oam[i * 2] & 0xff;
+      int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
+      int sx = hi ? x8 - 256 : x8;  // the SNES's reading; near Yoshi by the low bytes too
+      bool near_low = ((x8 - rx) & 0xff) < 40 || ((rx - x8) & 0xff) < 40;
+      if (y8 == 0xf0 || abs(((y8 - ry + 128) & 0xff) - 128) > 48 || !near_low)
+        continue;
+      const OamOwner *o = OamOwner_Get(i);
+      fprintf(stderr, " %d:snes=%d,%d hint=%d,%d drawn=%d owner=%d:%d,%d", i, sx, y8, ppu->objHintX[i], ppu->objHintY[i],
+              ppu->objDrawnX[i], o->valid, o->x, o->y);
+    }
+    fprintf(stderr, "\n");
+  }
+}
+
 void SmwScreenShape_EndFrame(Ppu *ppu) {
+  ProbeYoshi(ppu);
   static int enabled = -1;
   if (enabled < 0)
     enabled = getenv("SMW_PROBE_GHOST") != NULL;
@@ -567,6 +603,12 @@ void SmwScreenShape_EndFrame(Ppu *ppu) {
   int rx[80], ry[80];
   int n = ProbeCollectObjects(rx, ry, 80);
   for (int i = 0; i < 128; i++) {
+    // Owned tiles far from their owner: likely drawn by another object inside its bracket.
+    const OamOwner *ow = OamOwner_Get(i);
+    if (ow->valid && ppu->objHintX[i] != kPpuNoObjHint && i != 56 &&
+        (abs(ppu->objHintX[i] - ow->x) > 96 || abs(ppu->objHintY[i] - ow->y) > 96))
+      fprintf(stderr, "ghost-far f=%d oam=%d tile=%d,%d owner=%d,%d\n", snes_frame_counter, i, ppu->objHintX[i],
+              ppu->objHintY[i], ow->x, ow->y);
     // Visible tiles with no owner: drawn only in the native view now.
     if (ppu->objHintX[i] == kPpuNoObjHint && (ppu->oam[i * 2] >> 8) != 0xf0)
       fprintf(stderr, "ghost-noowner f=%d oam=%d x9=%d y8=%d tile=%04x owner=%d:%d,%d\n", snes_frame_counter, i,
@@ -703,8 +745,8 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     PlaceSceneTiles(ppu);
   SetParallaxShift(ppu, &pic, ex, ey);
   if (getenv("SMW_PROBE_SCROLL"))
-    fprintf(stderr, "scroll f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
-            snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
+    fprintf(stderr, "scroll p=%d,%d f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
+            player_xpos, player_ypos, snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
             mirror_current_layer1_ypos, mirror_current_layer2_xpos, mirror_current_layer2_ypos,
             flag_layer2_horiz_scroll_level_setting, flag_layer2_vert_scroll_level_setting, pic.left, pic.top,
             ppu->layerShiftX[1], ppu->layerShiftY[1], ppu->hScroll[1], ppu->vScroll[1], mirror_layer3_xpos,

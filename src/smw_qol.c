@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "smw_qol.h"
+#include "smw_settings.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
 #include "smw_collect.h"
@@ -82,6 +83,12 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {
   }
 }
 
+void SmwQol_ServicePort(void) {
+  if (g_qol.companion_port)
+    SmwQolCompanion_BeforeFrame();
+  Settings_Tick();
+}
+
 bool SmwQol_WantMineOnly(void) {
   bool shape = SmwScreenShape_WantMineOnly();  // latched every frame: always ask it
   return shape || (g_qol.save_every_exit && SmwQolSave_WantMineOnly());
@@ -104,8 +111,6 @@ void SmwQol_BeforeFrame(void) {
     SmwQolMessages_BeforeFrame();
   if (g_qol.exit_anywhere)
     SmwQolExit_BeforeFrame();
-  if (g_qol.companion_port)
-    SmwQolCompanion_BeforeFrame();
 }
 
 bool SmwQol_WantFastForward(void) {
@@ -137,6 +142,7 @@ void SmwQol_AfterFrame(bool is_replay) {
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
   Canvas c = { canvas, pitch, cw, ch };
   SmwQolToast_Draw(ppu, &c);
+  SmwQolMenu_Draw(ppu, &c);  // on top: the game waits while it is open
   // Play time shows in the collectibles' checklist (its line provider), not over the file
   // select: title shape moves the file select's text away from the native view's grid.
 }

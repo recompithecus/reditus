@@ -41,6 +41,9 @@ void Collect_Put(Canvas *c, int x, int y, uint32 rgb, int alpha) {
   if (x < 0 || y < 0 || x >= c->w || y >= c->h)
     return;
   uint32 *p = (uint32 *)(c->p + (ptrdiff_t)y * c->pitch + (ptrdiff_t)x * 4);
+  // Drawn over the picture: with motion interpolation it stays still on in-between
+  // pictures, whatever moved under it (a caller that moves it marks it again after).
+  MotionPpu_MarkCanvasPixel(false, x, y);
   if (alpha >= 256) {
     *p = rgb;
     return;
@@ -73,6 +76,11 @@ void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, i
 // and fills the body grey: an empty slot with the glyph's own shape, opaque, so it also
 // covers a glyph the game drew there.
 void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright) {
+  Collect_DrawGlyphAlpha(c, ppu, x, y, tile, pal, style, bright, 256);
+}
+
+void Collect_DrawGlyphAlpha(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright,
+                            int alpha) {
   int base = PPU_bgTileAdr(ppu, 2);
   for (int r = 0; r < 8; r++) {
     uint16 w = ppu->vram[(base + tile * 8 + r) & 0x7fff];
@@ -84,15 +92,58 @@ void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16
       uint16 col = pal[ci];
       if (style == kGlyph_Dim)
         col = ci == 1 ? pal[1] : ci == 2 ? 0x1084 : 0x2529;
-      Collect_Put(c, x + i, y + r, Collect_ToRgb(col, bright), 256);
+      Collect_Put(c, x + i, y + r, Collect_ToRgb(col, bright), alpha);
     }
   }
 }
 
 // One 8x8 BG1 tile (4 bpp) from a tilemap word, blended at alpha/256.
+// Canvas rows the status bar takes this frame (layer 1 is under it, so ghosts are too).
+static int g_hud_bottom;
+static long g_ghost_rows_clipped;
+
+static int FullScroll(int reg, int camera) {
+  int v = (camera & ~1023) | (reg & 1023);
+  if (v - camera > 512)
+    v -= 1024;
+  else if (camera - v > 512)
+    v += 1024;
+  return v;
+}
+
+// Layer 1's scroll as this picture draws it: with motion interpolation the layer may be
+// drawn a few whole pixels off its registers (the rest of its shift moves the pixels
+// marked with MotionPpu_MarkLayerBox, or left as layer 1 drew them).
+int Collect_Layer1X(Ppu *ppu) {
+  int lx, ly;
+  MotionPpu_LayerScrollShift(0, &lx, &ly);
+  return FullScroll(ppu->hScroll[0] + lx, mirror_current_layer1_xpos);
+}
+
+int Collect_Layer1Y(Ppu *ppu) {
+  int lx, ly;
+  MotionPpu_LayerScrollShift(0, &lx, &ly);
+  return FullScroll(ppu->vScroll[0] + ly, mirror_current_layer1_ypos);
+}
+
+int SmwCollect_HudBottom(void) {
+  return g_hud_bottom;
+}
+
+void SmwCollect_SetHudBottom(int row) {
+  static int noclip = -1;  // SMW_COLLECT_NO_HUD_CLIP=1: the old behaviour, for before/after shots
+  if (noclip < 0)
+    noclip = getenv("SMW_COLLECT_NO_HUD_CLIP") != NULL;
+  g_hud_bottom = noclip ? 0 : row;
+}
+
 static void DrawBg1Tile(Canvas *c, Ppu *ppu, int x, int y, uint16 tw, int alpha, int bright) {
   int base = PPU_bgTileAdr(ppu, 0), tile = tw & 0x3ff, pal = (tw >> 10) & 7;
   for (int r = 0; r < 8; r++) {
+    if (y + r < g_hud_bottom) {
+      g_ghost_rows_clipped++;
+      continue;
+    }
     int row = (tw & 0x8000) ? 7 - r : r;
     uint16 w0 = ppu->vram[(base + tile * 16 + row) & 0x7fff];
     uint16 w1 = ppu->vram[(base + tile * 16 + row + 8) & 0x7fff];
@@ -125,12 +176,9 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   for (int i = 0; i < r->count; i++) {
     if (r->state[i] != kRoomCoin_Removed && !(probe && r->state[i] == kRoomCoin_Present))
       continue;
-    // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1. With motion
-    // interpolation the layer may be drawn a few pixels off its registers this refresh.
-    int lx, ly;
-    MotionPpu_LayerScrollShift(0, &lx, &ly);
-    int sx = view_x + r->x[i] - (ppu->hScroll[0] + lx);
-    int sy = view_y + r->y[i] - (ppu->vScroll[0] + ly) - 1;
+    // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1.
+    int sx = view_x + r->x[i] - Collect_Layer1X(ppu);
+    int sy = view_y + r->y[i] - Collect_Layer1Y(ppu) - 1;
     if (sx < -16 || sy < -32 || sx >= c->w || sy >= c->h)
       continue;
     for (int half = 0; half < 2; half++) {
@@ -143,6 +191,38 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     }
     MotionPpu_MarkLayerBox(0, sx, sy, sx + 16, sy + 32);
   }
+}
+
+// The room the ghosts belong to is the one in RAM: the same level mode, screens, layout
+// and height as when it loaded (a room change the loader hook missed draws nothing).
+static bool RoomStillLoaded(void) {
+  const SmwCollectRoom *r = &g_collect_room;
+  return r->known && r->layout[0] == misc_level_mode_setting && r->layout[1] == misc_screens_in_lvl &&
+         r->layout[2] == misc_level_layout_flags && r->layout[3] == (uint8)(lm_level_height >> 4);
+}
+
+// SMW_COLLECT_PROBE_GHOST_HUD=1 draws a test ghost at the canvas's top-left, over the
+// status bar's rows, through the ghosts' own path: with the clip it shows only below the
+// status bar. SMW_COLLECT_NO_HUD_CLIP=1 turns the clip off (the old behaviour). With
+// SMW_COLLECT_LOG, the rows clipped are logged every 600 frames.
+static void ProbeGhostClip(Canvas *c, Ppu *ppu, int view_x) {
+  static int probe = -1;
+  if (probe < 0)
+    probe = getenv("SMW_COLLECT_PROBE_GHOST_HUD") != NULL;
+  if (probe) {
+    int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
+    for (int half = 0; half < 2; half++) {
+      const uint16 *m = Map16Tiles(half ? kTileCoinBottom : kTileCoinTop);
+      int x = view_x + 8, y = 4 + half * 16;
+      DrawBg1Tile(c, ppu, x, y, m[0], 110, bright);
+      DrawBg1Tile(c, ppu, x, y + 8, m[1], 110, bright);
+      DrawBg1Tile(c, ppu, x + 8, y, m[2], 110, bright);
+      DrawBg1Tile(c, ppu, x + 8, y + 8, m[3], 110, bright);
+    }
+  }
+  if (getenv("SMW_COLLECT_LOG") && snes_frame_counter % 600 == 0)
+    fprintf(stderr, "collect: f=%d hud bottom %d, ghost rows clipped so far %ld\n", snes_frame_counter, g_hud_bottom,
+            g_ghost_rows_clipped);
 }
 
 // Coin pips for one level: lit coins for collected ones, dim coins for missing ones.
@@ -319,7 +399,11 @@ void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int vie
   CachePalettes(ppu);
   uint8 mode = misc_game_mode;
   if (mode >= 0x12 && mode <= 0x14) {
-    DrawGhosts(&c, ppu, view_x, view_y);
+    if (RoomStillLoaded()) {
+      DrawGhosts(&c, ppu, view_x, view_y);
+      SmwCollect_DrawFound(&c, ppu, view_x, view_y);
+    }
+    ProbeGhostClip(&c, ppu, view_x);
     DrawHud(&c, ppu, view_x, view_y);
   } else if (mode >= 0x0c && mode <= 0x0e) {
     DrawMapStars(&c, ppu, view_x, view_y);
