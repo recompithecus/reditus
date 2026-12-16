@@ -98,6 +98,13 @@ void SmwDrawPpuFrame(void) {
   uint8 *canvas = g_ppu->renderBuffer - (ptrdiff_t)g_screen_extra_y * pitch - g_screen_extra_x * 4;
   int rows_after;
   int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
+  // Native frame toggle: the status bar in its own place, as the 256x224 view shows it
+  // (screen shape docks its groups to the picture's edges, outside that view).
+  if (QolPresent_NativeShown()) {
+    for (int g = 0; g < g_ppu->hudGroupCount; g++)
+      g_ppu->hudGroups[g].shift = 0;
+    g_ppu->objOffsetX[56] = 0;
+  }
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
   int bg3_row = g_ppu->extended ? SmwScreenShape_Bg3RowOffset() : 0;
   g_ppu->bg3LineOffset = shift + bg3_row;
