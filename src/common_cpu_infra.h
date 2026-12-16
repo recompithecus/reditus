@@ -24,6 +24,7 @@ typedef void FixSnapshotForCompareFunc(Snapshot *b, Snapshot *a);
 void RtlRunFrameCompare(void);
 
 extern bool (*g_rtl_want_mine_only)(void);
+void RtlSyncPpuForSave(void);
 
 typedef struct RtlGameInfo {
   const char *title;

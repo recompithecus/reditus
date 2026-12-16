@@ -536,6 +536,7 @@ bool RtlRunFrame(uint32 inputs) {
 }
 
 void RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
+  RtlSyncPpuForSave();
   FILE *f = fopen(filename, "wb");
   RtlApuLock();
   RtlSaveMusicStateToRam_Locked();
