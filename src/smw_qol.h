@@ -94,6 +94,7 @@ void SmwQolHud_AfterDraw(struct Ppu *ppu);
 struct Canvas;
 void SmwQolPlayTime_OnFileChosen(uint8 file, bool has_save);
 void SmwQolPlayTime_AfterFrame(void);
+int SmwQolPlayTime_ChecklistLines(char out[][32], int max);
 void SmwQolPlayTime_Draw(struct Ppu *ppu, struct Canvas *c, int view_x, int view_y);
 
 // Toast (smw_qol_toast.c).
@@ -106,6 +107,7 @@ void SmwQolToast_Draw(struct Ppu *ppu, struct Canvas *c);
 void SmwQolAchievements_OnFileChosen(uint8 file, bool has_save);
 void SmwQolAchievements_AfterFrame(void);
 void SmwQolAchievements_Restart(void);
+int SmwQolAchievements_ChecklistLines(char out[][32], int max);
 int SmwQolAchievements_List(int max, const char **titles, bool *unlocked);
 
 // Save after every exit (smw_qol_save.c).

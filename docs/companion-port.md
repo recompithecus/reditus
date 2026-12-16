@@ -33,7 +33,7 @@ The server speaks first:
 ```json
 {"type":"hello","proto":0,"runtime":{"name":"reditus"},
  "game":{"title":"smw","wram":8257536,"sram":7340032,"sram_size":2048},
- "caps":["read","state","write"],"writes":"locked",
+ "caps":["read","state","subscribe","write"],"topics":["collectibles"],"writes":"locked",
  "limits":{"max_message":65536,"max_ranges":64,"max_read_bytes":131072,"max_write_bytes":256,"max_clients":8}}
 ```
 
@@ -55,7 +55,9 @@ Errors: `{"type":"error","id":N,"error":"bad_json|bad_range|unknown_type|writes_
 
 ## Collectibles' tracker
 
-The collectibles tracker (`smw_collect_tracker.c`) writes its JSON lines to a log file a companion follows. It is
-not a client of this port yet: its JSON is built inside the collectibles files, which another worker owns. The step:
-a port message `{"type":"subscribe","topic":"collect"}` and a publish call the tracker makes instead of (or beside)
-its log write. Until then a client can follow the log and read the same RAM through this port.
+The collectibles tracker is a client of this port: the port registers `CompanionPort_Publish` with
+`SmwCollect_SetTrackerPublisher`, and with `[Collectibles] Tracker = On` each changed checklist state goes to the
+clients that sent `{"type":"subscribe","id":N,"topic":"collectibles"}` (answer
+`{"type":"subscribe","id":N,"ok":true,"topic":"collectibles"}`) as
+`{"type":"event","topic":"collectibles","data":<the tracker's JSON, as in its log line without the frame>}`.
+Up to 16 events wait per client; a slower client loses the oldest. The tracker's log file stays as it was.

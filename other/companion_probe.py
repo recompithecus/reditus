@@ -29,6 +29,8 @@ def main():
     send(s, {'type': 'read', 'id': 2, 'ranges': [[0x7e0100, 1], [0x7e1f2e, 1], [0x700000, 4]]})
     r = recv(s)
     print('read', r['frame'], [base64.b64decode(x['data']).hex() if x['ok'] else x['error'] for x in r['results']])
+    send(s, {'type': 'subscribe', 'id': 7, 'topic': 'collectibles'})
+    print('subscribe', json.dumps(recv(s)))
     send(s, {'type': 'write', 'id': 3, 'writes': [[0x7e0019, base64.b64encode(b'\x02').decode()]]})
     print('write before unlock', json.dumps(recv(s)))
     if '--write' in sys.argv:
@@ -41,6 +43,15 @@ def main():
         send(s, {'type': 'read', 'id': 6, 'ranges': [[addr, len(data)]]})
         r = recv(s)
         print('read back', r['frame'], base64.b64decode(r['results'][0]['data']).hex())
+    s.settimeout(3)
+    try:
+        while True:
+            m = recv(s)
+            if m.get('type') == 'event':
+                print('event', m['topic'], json.dumps(m['data'])[:300])
+                break
+    except OSError:
+        print('no event within 3 s')
 
 
 main()

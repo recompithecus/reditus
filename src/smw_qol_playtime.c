@@ -84,3 +84,16 @@ void SmwQolPlayTime_Draw(struct Ppu *ppu, Canvas *c, int view_x, int view_y) {
                         kGlyph_Normal, 15);
   }
 }
+
+// The checklist's play time line (SmwCollect_ChecklistAddProvider): "PLAYED 2H05M" for the
+// file being played. The checklist font has A-Z, 0-9 and space, so no colon.
+int SmwQolPlayTime_ChecklistLines(char out[][32], int max) {
+  if (g_file < 0 || max < 1)
+    return 0;
+  uint64_t minutes = g_qol_save.file[g_file].play_frames / kFramesPerMinute;
+  if (minutes >= 100 * 60)
+    snprintf(out[0], 32, "PLAYED 99H59M OR MORE");
+  else
+    snprintf(out[0], 32, "PLAYED %dH%02dM", (int)(minutes / 60), (int)(minutes % 60));
+  return 1;
+}

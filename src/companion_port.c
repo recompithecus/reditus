@@ -16,7 +16,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-enum { kMaxClients = 8, kMaxJobs = 32 };
+enum { kMaxClients = 8, kMaxJobs = 32, kMaxEvents = 16 };
 
 typedef struct Client {
   int fd;
@@ -24,6 +24,9 @@ typedef struct Client {
   uint8_t in[4 + kCompanionMaxMessage];
   size_t in_n;
   bool writes_unlocked;
+  bool subscribed;         // to "collectibles", the only topic so far
+  char *events[kMaxEvents];  // published messages waiting to be sent (oldest dropped)
+  int event_n;
 } Client;
 
 typedef struct Job {
@@ -62,7 +65,7 @@ static void SendHello(int fd) {
   char buf[1024];
   snprintf(buf, sizeof(buf),
            "{\"type\":\"hello\",\"proto\":%d,\"runtime\":{\"name\":\"reditus\"},\"game\":%s,"
-           "\"caps\":[\"read\",\"state\"%s],\"writes\":\"%s\","
+           "\"caps\":[\"read\",\"state\",\"subscribe\"%s],\"topics\":[\"collectibles\"],\"writes\":\"%s\","
            "\"limits\":{\"max_message\":%d,\"max_ranges\":%d,\"max_read_bytes\":%d,\"max_write_bytes\":%d,"
            "\"max_clients\":%d}}",
            kCompanionProto, g_game.game_json, g_game.writes_allowed ? ",\"write\"" : "",
@@ -73,8 +76,37 @@ static void SendHello(int fd) {
 
 static void CloseClient(int i) {
   close(g_clients[i].fd);
+  pthread_mutex_lock(&g_mu);
   g_clients[i].fd = -1;
   g_clients[i].gen++;
+  g_clients[i].subscribed = false;
+  for (int e = 0; e < g_clients[i].event_n; e++)
+    free(g_clients[i].events[e]);
+  g_clients[i].event_n = 0;
+  pthread_mutex_unlock(&g_mu);
+}
+
+void CompanionPort_Publish(const char *topic, const char *json) {
+  if (g_listen < 0 || strcmp(topic, "collectibles") != 0)
+    return;
+  size_t n = strlen(json) + strlen(topic) + 64;
+  pthread_mutex_lock(&g_mu);
+  for (int i = 0; i < kMaxClients; i++) {
+    Client *c = &g_clients[i];
+    if (c->fd < 0 || !c->subscribed)
+      continue;
+    char *m = malloc(n);
+    if (!m)
+      continue;
+    snprintf(m, n, "{\"type\":\"event\",\"topic\":\"%s\",\"data\":%s}", topic, json);
+    if (c->event_n == kMaxEvents) {
+      free(c->events[0]);
+      memmove(c->events, c->events + 1, sizeof(c->events[0]) * (kMaxEvents - 1));
+      c->event_n--;
+    }
+    c->events[c->event_n++] = m;
+  }
+  pthread_mutex_unlock(&g_mu);
 }
 
 static bool PeerAllowed(int fd) {
@@ -103,6 +135,16 @@ static void OnMessage(int ci, const char *json, size_t n) {
   CompanionProto_Parse(json, n, &req);
   if (req.type == kCompanionType_Bad) {
     SendError(g_clients[ci].fd, req.id, req.error);
+    return;
+  }
+  if (req.type == kCompanionType_Subscribe) {
+    char buf[128];
+    snprintf(buf, sizeof(buf), "{\"type\":\"subscribe\",\"id\":%llu,\"ok\":true,\"topic\":\"%s\"}",
+             (unsigned long long)req.id, req.topic);
+    pthread_mutex_lock(&g_mu);
+    g_clients[ci].subscribed = true;
+    pthread_mutex_unlock(&g_mu);
+    SendMsg(g_clients[ci].fd, buf);
     return;
   }
   if (req.type == kCompanionType_Write && !g_clients[ci].writes_unlocked) {
@@ -150,6 +192,15 @@ static void SendDone(void) {
     }
     free(job->reply);
     job->used = false;
+  }
+  for (int i = 0; i < kMaxClients; i++) {
+    Client *c = &g_clients[i];
+    for (int e = 0; e < c->event_n; e++) {
+      if (c->fd >= 0)
+        SendMsg(c->fd, c->events[e]);
+      free(c->events[e]);
+    }
+    c->event_n = 0;
   }
   pthread_mutex_unlock(&g_mu);
 }
@@ -302,6 +353,7 @@ bool CompanionPort_Start(const CompanionGame *game, const char *path) {
   return false;
 }
 bool CompanionPort_Pending(void) { return false; }
+void CompanionPort_Publish(const char *topic, const char *json) {}
 void CompanionPort_Between(uint32_t frame) {}
 void CompanionPort_Stop(void) {}
 

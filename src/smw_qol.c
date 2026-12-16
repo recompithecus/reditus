@@ -6,6 +6,7 @@
 #include "smw_qol.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
+#include "smw_collect.h"
 #include "smw_screen_shape.h"
 #include "smw_collect_draw.h"
 #include "variables.h"
@@ -51,6 +52,11 @@ void SmwQol_Init(const char *title) {
   }
   if (g_qol.companion_port)
     SmwQolCompanion_Start(title);
+  // Lines in the collectibles' checklist (it shows them when its Checklist is on).
+  if (g_qol.play_time)
+    SmwCollect_ChecklistAddProvider(&SmwQolPlayTime_ChecklistLines);
+  if (g_qol.achievements)
+    SmwCollect_ChecklistAddProvider(&SmwQolAchievements_ChecklistLines);
 }
 
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {

@@ -124,7 +124,8 @@ void SmwQolCompanion_Start(const char *title) {
   } else {
     snprintf(path, sizeof(path), "saves/%s-companion.sock", g_title);
   }
-  CompanionPort_Start(&g, path);
+  if (CompanionPort_Start(&g, path))
+    SmwCollect_SetTrackerPublisher(&CompanionPort_Publish);  // the tracker is a client of the port
 }
 
 static void Between(void *ctx) {

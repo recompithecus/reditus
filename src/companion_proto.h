@@ -24,6 +24,7 @@ typedef enum CompanionType {
   kCompanionType_State,         // {"type":"state","id":N}
   kCompanionType_UnlockWrites,  // {"type":"unlock_writes","id":N}
   kCompanionType_Write,         // {"type":"write","id":N,"writes":[[addr,"base64"],...]}
+  kCompanionType_Subscribe,     // {"type":"subscribe","id":N,"topic":"collectibles"}
 } CompanionType;
 
 typedef struct CompanionRange {
@@ -37,6 +38,7 @@ typedef struct CompanionRequest {
   int count;
   CompanionRange range[kCompanionMaxRanges];
   uint8_t write_bytes[kCompanionMaxWrite];  // the data of the writes
+  char topic[32];     // subscribe: the topic
   const char *error;  // when type is Bad: why
 } CompanionRequest;
 

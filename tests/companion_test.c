@@ -24,6 +24,10 @@ int main(void) {
   Parse("{\"type\":\"write\",\"id\":5,\"writes\":[[8257555,\"AQI=\"]]}");
   CHECK(r.type == kCompanionType_Write && r.count == 1 && r.range[0].len == 2 && r.range[0].data[0] == 1 &&
         r.range[0].data[1] == 2);
+  Parse("{\"type\":\"subscribe\",\"id\":9,\"topic\":\"collectibles\"}");
+  CHECK(r.type == kCompanionType_Subscribe && r.id == 9 && !strcmp(r.topic, "collectibles"));
+  Parse("{\"type\":\"subscribe\",\"id\":9,\"topic\":\"weather\"}");
+  CHECK(r.type == kCompanionType_Bad);
   // Errors.
   Parse("{\"type\":\"read\",\"id\":1}");
   CHECK(r.type == kCompanionType_Bad && !strcmp(r.error, "bad_range"));

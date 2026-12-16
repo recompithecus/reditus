@@ -35,6 +35,9 @@ void CompanionPort_Between(uint32_t frame);
 // True when requests wait (the caller then runs Between inside its RAM recorder, so the
 // writes go into the replay log).
 bool CompanionPort_Pending(void);
+// Sends {"type":"event","topic":TOPIC,"data":JSON} to every client subscribed to topic
+// (any thread). The collectibles tracker publishes "collectibles" through this.
+void CompanionPort_Publish(const char *topic, const char *json);
 void CompanionPort_Stop(void);
 
 #endif  // SMW_COMPANION_PORT_H_

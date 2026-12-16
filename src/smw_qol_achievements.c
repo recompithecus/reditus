@@ -207,3 +207,29 @@ int SmwQolAchievements_List(int max, const char **titles, bool *unlocked) {
   }
   return n;
 }
+
+// The checklist's achievements section (SmwCollect_ChecklistAddProvider): a count, then
+// "* TITLE" unlocked or "- TITLE" not yet, in the checklist font (A-Z, 0-9, space and
+// . , - !; other characters become a space).
+int SmwQolAchievements_ChecklistLines(char out[][32], int max) {
+  if (g_file < 0 || max < 1)
+    return 0;
+  int have = 0;
+  for (int i = 0; i < g_count; i++)
+    have += Unlocked(g_file, g_list[i].id);
+  snprintf(out[0], 32, "ACHIEVEMENTS %d OF %d", have, g_count);
+  int n = 1;
+  for (int i = 0; i < g_count && n < max; i++, n++) {
+    char *o = out[n];
+    o[0] = Unlocked(g_file, g_list[i].id) ? '*' : '-';
+    o[1] = ' ';
+    int k = 2;
+    for (const char *p = g_list[i].title; *p && k < 31; p++) {
+      char ch = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
+      bool ok = (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == ',' || ch == '-' || ch == '!';
+      o[k++] = ok ? ch : ' ';
+    }
+    o[k] = 0;
+  }
+  return n;
+}

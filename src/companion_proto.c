@@ -131,6 +131,7 @@ static CompanionType TypeOf(const char *s, size_t n) {
   static const struct { const char *name; CompanionType t; } kTypes[] = {
     { "read", kCompanionType_Read }, { "state", kCompanionType_State },
     { "unlock_writes", kCompanionType_UnlockWrites }, { "write", kCompanionType_Write },
+    { "subscribe", kCompanionType_Subscribe },
   };
   for (size_t i = 0; i < sizeof(kTypes) / sizeof(kTypes[0]); i++)
     if (strlen(kTypes[i].name) == n && memcmp(kTypes[i].name, s, n) == 0)
@@ -160,6 +161,13 @@ void CompanionProto_Parse(const char *json, size_t n, CompanionRequest *out) {
         if (!Num(&c, &out->id))
           goto bad_json;
         has_id = true;
+      } else if (kn == 5 && !memcmp(k, "topic", 5)) {
+        const char *ts;
+        size_t tn;
+        if (!Str(&c, &ts, &tn) || tn >= sizeof(out->topic))
+          goto bad_json;
+        memcpy(out->topic, ts, tn);
+        out->topic[tn] = 0;
       } else if (kn == 6 && !memcmp(k, "ranges", 6)) {
         if (has_writes || !Ranges(&c, out, false))
           goto bad_range;
@@ -184,7 +192,8 @@ void CompanionProto_Parse(const char *json, size_t n, CompanionRequest *out) {
     return;
   }
   if ((out->type == kCompanionType_Read && (!has_ranges || !out->count)) ||
-      (out->type == kCompanionType_Write && (!has_writes || !out->count))) {
+      (out->type == kCompanionType_Write && (!has_writes || !out->count)) ||
+      (out->type == kCompanionType_Subscribe && strcmp(out->topic, "collectibles") != 0)) {
     out->type = kCompanionType_Bad;
     out->error = "bad_range";
   }
