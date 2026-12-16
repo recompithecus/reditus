@@ -183,7 +183,7 @@ bool Settings_Flush(void) {
     ok = ok && rename(tmp, target) == 0;
     if (!ok)
       remove(tmp);
-    fprintf(stderr, "qol: menu: settings %s %s\n", ok ? "written to" : "could not be written to", target);
+    fprintf(stderr, "qol: settings %s %s\n", ok ? "written to" : "could not be written to", target);
     if (!ok)
       SmwQolToast_Show("SETTINGS NOT SAVED");
   }
