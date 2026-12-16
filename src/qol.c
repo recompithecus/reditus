@@ -43,6 +43,20 @@ static bool SetSkipTally(const char *v) { return SetBool(&g_qol.skip_tally, v); 
 static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); }
 static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
 
+static bool SetMapSpeed(const char *v) {
+  bool off;
+  if (Qol_ParseBool(v, &off) && !off) {  // Off = the game's speed
+    g_qol.map_speed = 1;
+    return true;
+  }
+  char *end;
+  long n = strtol(v, &end, 10);
+  if (end == v || *end || n < 1 || n > 4)
+    return false;
+  g_qol.map_speed = (uint8_t)n;
+  return true;
+}
+
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
   { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
@@ -50,6 +64,7 @@ static const QolKey kQolKeys[] = {
   { "SkipTally", "skip-tally", true, SetSkipTally },
   { "SkipIntro", "skip-intro", true, SetSkipIntro },
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
+  { "MapSpeed", "map-speed", false, SetMapSpeed },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

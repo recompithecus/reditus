@@ -23,6 +23,7 @@ typedef struct QolConfig {
   bool skip_tally;  // SkipTally: the goal sequence ends right after the tape
   bool skip_intro;       // SkipIntro: no Nintendo Presents wait, no intro scene in a new game
   bool skip_seen_messages;  // SkipSeenMessages: a message read before closes on its own
+  uint8_t map_speed;  // MapSpeed: 1 (the game's) to 4 times the overworld walking speed
 } QolConfig;
 
 extern QolConfig g_qol;

@@ -75,6 +75,10 @@ bool SmwQol_WantMineOnly(void) {
   return shape || (g_qol.save_every_exit && SmwQolSave_WantMineOnly());
 }
 
+int SmwQol_ExtraFrames(void) {
+  return SmwQolMapSpeed_ExtraFrames();
+}
+
 void SmwQol_BeforeFrame(void) {
   if (g_qol.continue_latest)
     SmwQolContinue_BeforeFrame();

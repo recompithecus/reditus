@@ -39,6 +39,8 @@ bool SmwQolTally_WantFastForward(void);
 void SmwQolTally_AfterFrame(void);
 void SmwQol_OnFileChosen(uint8 file, bool has_save);  // file select
 void SmwQol_OnErase(uint8 file);  // the game erased this file
+// Game frames the frontend runs unseen before the next one (MapSpeed).
+int SmwQol_ExtraFrames(void);
 
 // --- shared between the smw_qol*.c files ---
 
@@ -72,5 +74,7 @@ void SmwQolMessages_TestAid(void);
 void SmwQolMessages_AfterFrame(void);
 void SmwQolMessages_OnFileChosen(uint8 file, bool has_save);
 void SmwQolMessages_OnErase(uint8 file);
+// Faster map walking (smw_qol_mapspeed.c).
+int SmwQolMapSpeed_ExtraFrames(void);
 
 #endif  // SMW_SMW_QOL_H_
