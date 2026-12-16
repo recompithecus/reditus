@@ -25,7 +25,7 @@ typedef struct {
 
 typedef struct {
   uint64_t nonce, echo;
-  uint32_t protocol, guest, delay, settings, width, height, shape;
+  uint32_t protocol, guest, delay, settings, width, height, active_width, active_height;
   uint8_t assets[32], build[32], rom[32], save[32];
   uint32_t size, offset, ready, end, stop, mismatch;
   Check checks[2];
@@ -33,7 +33,7 @@ typedef struct {
   uint8_t data[Chunk];
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
-static Packet out = {.protocol = 0x33504e52, .delay = 3};
+static Packet out = {.protocol = 0x34504e52, .delay = 3};
 static const NetplayTransport *transport;
 static void *ctx;
 static const char *address;
@@ -165,15 +165,18 @@ static void BuildIdentity(void) {
   fputc('\n', stderr);
 }
 
-// The view is immutable. Only the integer multiplier and black bars change.
-void Net_Place(ScreenShape *s, int w, int h) {
-  if (!out.width) return;
-  int x = s->picture_width = out.width, y = s->picture_height = out.height;
-  g_screen_extra_x = s->extra_x = (x - 256) / 2;
-  g_screen_extra_y = s->extra_y = (y - 224) / 2;
-  s->scale = SDL_max(1, SDL_min(w / x, h / y));
-  s->dst_x = (w - (s->dst_w = x * s->scale)) / 2;
-  s->dst_y = (h - (s->dst_h = y * s->scale)) / 2;
+// Until the initial drawable is measured, use solo Fill. Thereafter these
+// margins are exact for simulation and upper bounds only for presentation.
+int net_extra_x = kSmwScreenShapeNoCap, net_extra_y = kSmwScreenShapeNoCap;
+
+static void SealArea(const Packet *p) {
+  if (p->width < 256 || p->height < 224 || p->width > 8192 || p->height > 8192 ||
+      ((p->width | p->height) & 1) || (uint64_t)p->width * p->height > 4194304)
+    Fail("invalid view");
+  net_extra_x = ScreenShape_UnionMargin(out.width, p->width, kScreenShapeNativeWidth);
+  net_extra_y = ScreenShape_UnionMargin(out.height, p->height, kScreenShapeNativeHeight);
+  out.active_width = kScreenShapeNativeWidth + 2 * net_extra_x;
+  out.active_height = kScreenShapeNativeHeight + 2 * net_extra_y;
 }
 
 static void Identity(const Packet *p) {
@@ -183,14 +186,8 @@ static void Identity(const Packet *p) {
   if (out.settings != p->settings) Fail("game settings mismatch");
   if (out.delay != p->delay) Fail("delay mismatch");
   if (out.size != p->size) Fail("save size mismatch");
-  if (net_guest) {
-    if (p->shape > 1 || p->width < 256 || p->height < 224 || p->width > 8192 || p->height > 8192 ||
-        (p->width | p->height) & 1 || (uint64_t)p->width * p->height > 4194304) Fail("invalid view");
-    out.width = p->width;
-    out.height = p->height;
-    g_config.screen_shape = out.shape = p->shape;
-    memcpy(out.save, p->save, 32);
-  }
+  SealArea(p);
+  if (net_guest) memcpy(out.save, p->save, 32);
 }
 
 // One outstanding piece. Never send save bytes before nonce echo and identity.
@@ -276,7 +273,7 @@ static void Receive(const Packet *p) {
     else Send();
   }
   if (out.ready && p->ready) {
-    if (p->width != out.width || p->height != out.height || p->shape != out.shape ||
+    if (p->active_width != out.active_width || p->active_height != out.active_height ||
         memcmp(p->save, out.save, 32)) Fail("sealed view or save mismatch");
     connected = true;
     if (p->end > received) {
@@ -345,14 +342,14 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size) {
   if (g_sram_size <= 0) Fail("expected battery-backed SRAM");
   out.guest = net_guest;
   out.size = g_sram_size;
+  out.width = s->picture_width;
+  out.height = s->picture_height;
   if (!net_guest) {
-    out.width = s->picture_width;
-    out.height = s->picture_height;
-    out.shape = g_config.screen_shape;
     out.offset = UINT32_MAX;
     Hash(g_sram, out.size, out.save);
   }
   if (solo) {
+    SealArea(&out);
     stream = fopen(getenv("SMW_NET_REPLAY"), "r");
     if (!stream) Fail("cannot open solo input stream");
   } else {
@@ -370,8 +367,9 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size) {
     out.end = received = out.delay;
     Wait(true);
   }
-  fprintf(stderr, "netplay: %s delay=%u shape=%u view=%ux%u save=%u\n",
-          solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.shape, out.width, out.height, out.size);
+  fprintf(stderr, "netplay: %s delay=%u view=%ux%u active=%ux%u save=%u\n",
+          solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.width, out.height,
+          out.active_width, out.active_height, out.size);
 }
 
 bool Net_CanCatchUp(void) {
