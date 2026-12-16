@@ -39,6 +39,11 @@ int Collect_DrawCount(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMar
 void Collect_DrawPips(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMarks *m, int slots, int bright);
 
 void SmwCollect_DrawChecklist(struct Ppu *ppu, Canvas *c);
+int SmwCollect_HudBottom(void);
+// Layer 1's scroll in level pixels. The PPU's scroll registers keep 10 bits (they wrap
+// at 1024); the camera ($1A/$1C) gives the rest.
+int Collect_Layer1X(struct Ppu *ppu);
+int Collect_Layer1Y(struct Ppu *ppu);
 void SmwCollect_DrawBanner(Canvas *c, struct Ppu *ppu, int view_x, int view_y);
 void Collect_Put(Canvas *c, int x, int y, uint32 rgb, int alpha);
 uint32 Collect_ToRgb(uint16 c, int bright);

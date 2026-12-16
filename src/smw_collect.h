@@ -9,15 +9,17 @@
 #include "collect.h"
 
 struct Ppu;
+struct Canvas;
 
 enum {
   kCollectCoins_Off = 0,     // no per-coin memory
   kCollectCoins_Vanilla = 1, // remember coins (marks, HUD, banner), coins appear as usual
   kCollectCoins_Ghost = 2,   // remembered coins stay taken and show as ghosts
   kCollectCoins_Hidden = 3,  // remembered coins stay taken and are not drawn
+  kCollectCoins_Found = 4,   // remembered coins stay in the level, grabbable, drawn as "found" (spike)
 };
 
-// Parses Off / Vanilla / Ghost / Hidden (any case).
+// Parses Off / Vanilla / Ghost / Hidden / Found (any case).
 bool SmwCollect_ParseCoinsMode(const char *s, uint8 *out);
 
 // After the config is read: loads the sidecar (saves/<title>.collect).
@@ -109,6 +111,12 @@ void SmwCollect_ChecklistAddProvider(int (*lines)(char out[][32], int max));
 // publish("collectibles", json), beside the log file (same JSON, without the "[frame] "
 // prefix). NULL turns it off.
 void SmwCollect_SetTrackerPublisher(void (*publish)(const char *topic, const char *json));
+
+// Found coins (smw_collect_found.c, spike): the look of a remembered coin that stays in
+// the level (style A silver, B hollow with sparkles, C silver with grab feedback).
+void SmwCollect_FoundBeforeFrame(void);
+void SmwCollect_FoundTaken(int room_index);
+void SmwCollect_DrawFound(struct Canvas *c, struct Ppu *ppu, int view_x, int view_y);
 
 // The checklist overlay (smw_collect_list.c): its levels in order; returns the count.
 bool SmwCollect_ChecklistOpen(void);

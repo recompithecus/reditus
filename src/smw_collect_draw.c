@@ -93,6 +93,27 @@ void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16
 static int g_hud_bottom;
 static long g_ghost_rows_clipped;
 
+static int FullScroll(int reg, int camera) {
+  int v = (camera & ~1023) | (reg & 1023);
+  if (v - camera > 512)
+    v -= 1024;
+  else if (camera - v > 512)
+    v += 1024;
+  return v;
+}
+
+int Collect_Layer1X(Ppu *ppu) {
+  return FullScroll(ppu->hScroll[0], mirror_current_layer1_xpos);
+}
+
+int Collect_Layer1Y(Ppu *ppu) {
+  return FullScroll(ppu->vScroll[0], mirror_current_layer1_ypos);
+}
+
+int SmwCollect_HudBottom(void) {
+  return g_hud_bottom;
+}
+
 void SmwCollect_SetHudBottom(int row) {
   static int noclip = -1;  // SMW_COLLECT_NO_HUD_CLIP=1: the old behaviour, for before/after shots
   if (noclip < 0)
@@ -140,8 +161,8 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     if (r->state[i] != kRoomCoin_Removed && !(probe && r->state[i] == kRoomCoin_Present))
       continue;
     // BG line L (1-based) shows layer row vScroll + L; canvas row 0 is line 1.
-    int sx = view_x + r->x[i] - ppu->hScroll[0];
-    int sy = view_y + r->y[i] - ppu->vScroll[0] - 1;
+    int sx = view_x + r->x[i] - Collect_Layer1X(ppu);
+    int sy = view_y + r->y[i] - Collect_Layer1Y(ppu) - 1;
     if (sx < -16 || sy < -32 || sx >= c->w || sy >= c->h)
       continue;
     for (int half = 0; half < 2; half++) {
@@ -361,8 +382,10 @@ void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int vie
   CachePalettes(ppu);
   uint8 mode = misc_game_mode;
   if (mode >= 0x12 && mode <= 0x14) {
-    if (RoomStillLoaded())
+    if (RoomStillLoaded()) {
       DrawGhosts(&c, ppu, view_x, view_y);
+      SmwCollect_DrawFound(&c, ppu, view_x, view_y);
+    }
     ProbeGhostClip(&c, ppu, view_x);
     DrawHud(&c, ppu, view_x, view_y);
   } else if (mode >= 0x0c && mode <= 0x0e) {

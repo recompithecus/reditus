@@ -42,8 +42,8 @@ enum { kMaxPatches = 64, kTileBlank = 0x25, kTileCoinTop = 0x2d };
 static struct { int n; uint32 addr[kMaxPatches]; uint8 val[kMaxPatches]; } g_patch;
 
 bool SmwCollect_ParseCoinsMode(const char *s, uint8 *out) {
-  static const char *const kNames[] = { "Off", "Vanilla", "Ghost", "Hidden" };
-  for (int i = 0; i < 4; i++) {
+  static const char *const kNames[] = { "Off", "Vanilla", "Ghost", "Hidden", "Found" };
+  for (int i = 0; i < 5; i++) {
     const char *a = s, *b = kNames[i];
     while (*a && *b && (*a | 32) == (*b | 32))
       a++, b++;
@@ -181,7 +181,8 @@ static void AidPlace(int x, int y) {
 
 static int AidNextCoin(void) {
   for (int i = 0; i < g_collect_room.count; i++)
-    if (g_collect_room.state[i] == kRoomCoin_Present && g_ram[g_collect_room.addr[i]] == kTileCoinTop)
+    if ((g_collect_room.state[i] == kRoomCoin_Present || g_collect_room.state[i] == kRoomCoin_Remembered) &&
+        g_ram[g_collect_room.addr[i]] == kTileCoinTop)
       return i;
   return -1;
 }
@@ -306,8 +307,10 @@ static void TestTouchCoins(void) {
 }
 
 void SmwCollect_BeforeFrame(void) {
-  if (SmwCollect_Active())
+  if (SmwCollect_Active()) {
     TestTouchCoins();
+    SmwCollect_FoundBeforeFrame();
+  }
   for (int i = 0; i < g_patch.n; i++) {
     g_ram[g_patch.addr[i]] = g_patch.val[i];
     RtlRecordPatchByte(&g_ram[g_patch.addr[i]], 1);
@@ -349,11 +352,28 @@ static void OnRoomLoaded(bool is_replay) {
   int t = ow_level_number_lo;
   if (t >= kCollectTranslevels)
     return;
+  // Found: where the game's all-coins flag ($1F2F) keeps the level's dragon coin objects
+  // from being placed, put this room's catalog coins back into Map16 (both tiles), so a
+  // found coin is a real coin every run.
+  if (g_config.collect_coins == kCollectCoins_Found && Collect_Bit(flag_collected5_yoshi_coins, t) &&
+      g_collect_info_ready && !is_replay) {
+    const CollectLevelInfo *info = &g_collect_info[t];
+    for (int i = 0; i < info->coin_count && scan.coins < kCollectLevelCoinsMax; i++) {
+      uint16 a = info->coins[i].addr;
+      if (info->coins[i].room != g_loaded_level || g_ram[a] != kTileBlank || g_ram[0x10000 + a] != 0 ||
+          g_ram[a + 16u] != kTileBlank || g_ram[0x10000 + a + 16u] != 0)
+        continue;
+      QueuePatch(a, kTileCoinTop);
+      QueuePatch(a + 16u, kTileCoinTop + 1);
+      scan.coin_addr[scan.coins++] = a;
+    }
+  }
   SetRoomCoins(&scan, t, g_loaded_level);
   SmwCollectRoom *r = &g_collect_room;
   for (int i = 0; i < r->count; i++) {
     CollectCoin c = { (uint8_t)t, r->room, r->addr[i] };
-    if (!Collect_Has(&g_collect_live, c))
+    bool found_level = g_config.collect_coins == kCollectCoins_Found && Collect_Bit(flag_collected5_yoshi_coins, t);
+    if (!Collect_Has(&g_collect_live, c) && !found_level)
       continue;
     if (RemovesCoins()) {
       r->state[i] = kRoomCoin_Removed;
@@ -444,6 +464,8 @@ static void DetectTaken(void) {
   for (int i = 0; i < r->count; i++) {
     if (r->state[i] == kRoomCoin_Removed || r->state[i] == kRoomCoin_Taken || g_ram[r->addr[i]] == kTileCoinTop)
       continue;
+    if (r->state[i] == kRoomCoin_Remembered)
+      SmwCollect_FoundTaken(i);
     r->state[i] = kRoomCoin_Taken;
     g_aid_taken++;
     CollectCoin c = { r->translevel, r->room, r->addr[i] };
