@@ -24,7 +24,8 @@ Each machine runs the game, including co-op, independently. Use local **Player 1
 | Extend Y, no sprite limits, new renderer | Conservatively sealed. |
 | Rewind, Continue, SkipSeenMessages, MapSpeed | Disabled; map speed fixed to 1. |
 | Companion port, writes and settings | Disabled, including reads. |
-| Collectibles, checklist, play time, achievements | Disabled. No sidecar-dependent rules. Only host may access `.collect`, `.qol` and SRAM. The host sends the complete initial SRAM with size and SHA-256; guest applies it in memory before boot. No sidecar transfer. |
+| Collectibles | Host-only, opt in with `--collect-coins Vanilla --collect-banner On --collect-hud On`. The host can also draw Marks. Ghost, Hidden and Found requests become Vanilla: no tile removal, respawn, or game counter patches. Each newly observed coin or map exit is written to the host `.collect` without forcing a game save. `exit XX` records an observed overworld event number (hex), never an instruction to unlock an exit. Existing file-slot and erase rules apply. |
+| Checklist, tracker, play time, achievements | Disabled. No sidecar-dependent rules. Only host may access `.collect`, `.qol` and SRAM. The host sends the complete initial SRAM with size and SHA-256; guest applies it in memory before boot. No sidecar transfer. |
 | State slots, replay keys, autosave, playthrough recording, turbo, cheats, emulator pause, native toggle | Disabled. In-game Start is a normal delayed input, not a local simulation pause. |
 | Options | Press X while standing on the map or in the game's pause. The menu consumes only this peer's pad before transmission. Simulation continues. CRT, HUD/hide groups, volumes and mono are session-local. Other rows remain visible but cannot be changed. No ini write. |
 | Smooth motion, window, CRT, HUD style, audio | Local presentation. Choose motion at launch. Volume keys and window commands are local. |

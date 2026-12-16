@@ -12,6 +12,7 @@
 #include "coop.h"
 #include "screen_shape.h"
 #include "smw_qol.h"
+#include "smw_collect.h"
 #include "smw_screen_shape.h"
 
 // Both supported targets are little endian with the same wire layout. No
@@ -103,8 +104,13 @@ void Net_Config(void) {
     if (!strncmp(*e, "SMW_TEST_", 9)) Fail("test aids disabled");
   g_coop_enabled = true;
   g_config.autosave = g_config.save_playthrough = false;
-  g_config.collect_coins = 0;
-  g_config.collect_banner = g_config.collect_hud = g_config.collect_marks = false;
+  // Sidecar state may affect local pixels but never which objects spawn.
+  if (net_guest) {
+    g_config.collect_coins = kCollectCoins_Off;
+    g_config.collect_banner = g_config.collect_hud = g_config.collect_marks = false;
+  } else if (g_config.collect_coins != kCollectCoins_Off) {
+    g_config.collect_coins = kCollectCoins_Vanilla;
+  }
   g_config.collect_checklist = g_config.collect_tracker = false;
   g_qol.rewind = g_qol.continue_latest = g_qol.skip_seen_messages = false;
   g_qol.companion_port = g_qol.companion_writes = g_qol.companion_settings = false;

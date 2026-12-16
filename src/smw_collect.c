@@ -96,6 +96,9 @@ void SmwCollect_Init(const char *title) {
   if (!SmwCollect_Active())
     return;
   if (net_guest) return;
+  // Build the read-only lookup tables in the existing sandbox before
+  // handshake. Never run its room loader during a shared step.
+  if (net_active) SmwCollect_BuildCatalog();
   FILE *f = fopen(g_path, "rb");
   if (!f)
     return;
@@ -310,6 +313,7 @@ static void TestTouchCoins(void) {
 }
 
 void SmwCollect_BeforeFrame(void) {
+  if (net_active) return;  // no test aids, Map16 patches or counter writes
   if (SmwCollect_Active()) {
     TestTouchCoins();
     SmwCollect_FoundBeforeFrame();
@@ -355,6 +359,11 @@ static void OnRoomLoaded(bool is_replay) {
   int t = ow_level_number_lo;
   if (t >= kCollectTranslevels)
     return;
+  if (net_active) {
+    SetRoomCoins(&scan, t, g_loaded_level);
+    g_prev_counter = counter_yoshi_coins_collected;
+    return;  // do not enqueue patches, even if settings change
+  }
   // Found: where the game's all-coins flag ($1F2F) keeps the level's dragon coin objects
   // from being placed, put this room's catalog coins back into Map16 (both tiles), so a
   // found coin is a real coin every run.
@@ -472,17 +481,32 @@ static void DetectTaken(void) {
     r->state[i] = kRoomCoin_Taken;
     g_aid_taken++;
     CollectCoin c = { r->translevel, r->room, r->addr[i] };
-    Collect_Add(&g_collect_live, c);
+    if (Collect_Add(&g_collect_live, c) && net_active)
+      SmwCollect_OnSave(g_collect_live_file);  // sidecar only, never SRAM
     if (getenv("SMW_COLLECT_LOG"))
       fprintf(stderr, "collect: f=%d taken %02X %03X %04X (level now %d remembered)\n", snes_frame_counter,
               c.translevel, c.room, c.addr, RememberedInLevel(c.translevel));
   }
 }
 
+// Observe only actual exit events, not unrelated bits in $1F02. The
+// sidecar is a record, not a source for the overworld or event flags.
+static void ObserveExits(void) {
+  bool changed = false;
+  for (int i = 0; i < kCollectTranslevels; i++) {
+    const CollectLevelInfo *level = &g_collect_info[i];
+    if (level->has_normal_exit)
+      changed |= Collect_RecordExit(&g_collect_live, ow_event_flags, level->event);
+    if (level->has_secret_exit)
+      changed |= Collect_RecordExit(&g_collect_live, ow_event_flags, level->event + 1);
+  }
+  if (changed) SmwCollect_OnSave(g_collect_live_file);
+}
+
 void SmwCollect_AfterFrame(bool is_replay) {
   if (!SmwCollect_Active())
     return;
-  if (!g_collect_info_ready)
+  if (!g_collect_info_ready && !net_active)
     SmwCollect_BuildCatalog();
   uint8 mode = misc_game_mode;
   if (mode <= 0x07) {  // title and its demo
@@ -515,6 +539,7 @@ void SmwCollect_AfterFrame(bool is_replay) {
     g_collect_room.known = false;
   }
   if (mode == 0x0e) {
+    if (net_active && g_collect_info_ready) ObserveExits();
     // The overworld's level numbers per tile ($7E:D000) exist only while it is shown.
     for (int i = 0; i < 0x800; i++)
       if (ow_level_number_of_each_tiletbl[i] < kCollectTranslevels)
