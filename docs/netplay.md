@@ -1,6 +1,6 @@
 # Two-seat lockstep (Linux spike)
 
-Use the `local/netplay` notae flake under `games/return-to-dinosaur-land/flake` with `--override-input smwsrc github:recompithecus/reditus/20c64d2159e9a890e0bad3ca851bd7d450d4a105`. It builds with `-DNETPLAY`, OpenSSL, json-c and the shared C ABI of Tailcat v0.8.0. Plain Make builds without the flag keep offline play only. Run from two independent, set-up game directories. No launcher integration.
+Use the `local/netplay` notae flake under `games/return-to-dinosaur-land/flake` with `--override-input smwsrc github:recompithecus/reditus/<full-commit>`. It builds with `-DNETPLAY`, OpenSSL, json-c and the shared C ABI of Tailcat v0.8.0. Plain Make builds without the flag keep offline play only. Run from two independent, set-up game directories. No launcher integration.
 
 ```sh
 smw --netplay host --netplay-delay 3
@@ -28,12 +28,12 @@ Each machine runs the game, including co-op, independently. Use local **Player 1
 | State slots, replay keys, autosave, playthrough recording, turbo, cheats, emulator pause, native toggle | Disabled. In-game Start is a normal delayed input, not a local simulation pause. |
 | Options | Press X while standing on the map or in the game's pause. The menu consumes only this peer's pad before transmission. Simulation continues. CRT, HUD/hide groups, volumes and mono are session-local. Other rows remain visible but cannot be changed. No ini write. |
 | Smooth motion, window, CRT, HUD style, audio | Local presentation. Choose motion at launch. Volume keys and window commands are local. |
-| Test aids | Reject `SMW_TEST_*`. A separate `-DNETPLAY_DIAGNOSTICS` build permits `SMW_NET_FLIP=N` to flip one RAM bit after step N for the fault test. |
+| Test aids | Reject `SMW_TEST_*`. A separate `-DNETPLAY_DIAGNOSTICS` build permits `SMW_NET_FLIP=N` to flip one guest score bit after step N for the fault test. |
 
 ## Protocol and checks
 
 Ported from `vegas-dream-recomp` 370e9a3, `port/recipe/`. The adapters see bounded opaque datagrams only. A worker isolates blocking Tailcat I/O from the SDL loop. Each session uses random nonces with echoes. Save transfer is sequential with offset acknowledgements. Live packets repeat the last 64 inputs, enough for both peers' maximum lead plus delay. No prediction or rollback. A missing input stalls both machines rather than dropping a logic step. Startup expires after 120 seconds; a blocked step after 10 seconds.
 
-Every 120 completed steps, compare SHA-256 of work RAM, SRAM and private co-op actor, lifecycle, held-sprite and tick state before proceeding. This is a divergence detector, not a complete emulator snapshot. Check lines report cumulative waits of at least 16 ms and their total duration. A mismatch stops play and names the checkpoint. Rejoin is deferred: existing snapshots do not save all private actor state. A safe implementation needs a versioned checkpoint, both input streams including music feedback since that checkpoint, and a verified catch-up barrier.
+Every 120 completed steps, compare SHA-256 of work RAM, SRAM and private co-op actor, lifecycle, held-sprite and tick state asynchronously. Continue admitting steps only with both inputs. Each packet carries the newest two checkpoints. Compare in sequence as soon as both digests exist. At N+120, block before taking another step if N remains missing. The peer timeout still applies. A mismatch reports both the offending checkpoint and the local stop frame. `hash_stalls` counts deadline waits, including short ones. A normal close is not a transport failure. This is a divergence detector, not a complete emulator snapshot. Check lines report cumulative waits of at least 16 ms and their total duration. A mismatch stops play and names the checkpoint. Rejoin is deferred: existing snapshots do not save all private actor state. A safe implementation needs a versioned checkpoint, both input streams including music feedback since that checkpoint, and a verified catch-up barrier.
 
 For repeatable tests log `SMW_NET_RECORD=pads SMW_RAM_HASH_LOG=hash` on each peer. Each line of `pads` contains two packed 12-bit pads and a separate audio byte in hex. From the same initial save, settings and host view run a single process without `--netplay` with `SMW_NET_REPLAY=pads SMW_RAM_HASH_LOG=solo`. Stop before EOF (EOF stops with a diagnostic). Compare hashes over the common prefix; compare checkpoint digests too. Use scratch copies of saves. Never share saves or invites as test artifacts.

@@ -1039,6 +1039,7 @@ int main(int argc, char** argv) {
 
   while (running) {
     running = PollEvents();
+    if (!running && net_active) break;
 
     if (g_paused != audiopaused) {
       audiopaused = g_paused;

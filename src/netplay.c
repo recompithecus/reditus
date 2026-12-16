@@ -17,24 +17,30 @@
 // pointers, C bools, or variable-sized fields on the wire. End is exclusive.
 enum { Window = 64, Period = 120, Chunk = 640 };
 typedef struct {
+  uint32_t at;
+  uint8_t digest[32];
+} Check;
+
+typedef struct {
   uint64_t nonce, echo;
   uint32_t protocol, guest, delay, settings, width, height, shape;
   uint8_t assets[32], executable[32], rom[32], save[32];
-  uint32_t size, offset, ready, end, check, stop;
-  uint8_t digest[32];
+  uint32_t size, offset, ready, end, stop, mismatch;
+  Check checks[2];
   uint32_t inputs[Window];
   uint8_t data[Chunk];
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
-static Packet out = {.protocol = 0x31504e52, .delay = 3};
+static Packet out = {.protocol = 0x32504e52, .delay = 3};
 static const NetplayTransport *link;
 static void *ctx;
 static const char *address;
 static bool tailcat, solo;
 static FILE *stream;
 static uint32_t frame, received, remote[Window], matched, stalls, waited;
-static uint32_t pending;
-static uint8_t pending_digest[32];
+static Check peer[2];
+static uint32_t hash_stalls;
+enum { Quit = 1, Error = 2 };
 bool net_active, net_guest;
 uint8_t net_apu;
 
@@ -47,7 +53,7 @@ static void Send(void) {
 
 void Net_Close(void) {
   if (link) {
-    out.stop = 1;
+    if (!out.stop) out.stop = Quit;
     for (int i = 0; i < 3; i++) Send();
     link->close(ctx);
     link = NULL;
@@ -57,6 +63,7 @@ void Net_Close(void) {
 }
 
 static _Noreturn void Fail(const char *why) {
+  out.stop = Error;
   fprintf(stderr, "netplay: %s at frame %u\n", why, frame);
   Net_Close();
   exit(1);
@@ -193,11 +200,46 @@ static void SyncSave(const Packet *p) {
   Send();
 }
 
+// Repeat both N and N-120 in every packet. At most two contiguous
+// checkpoints can be outstanding. A newer result never retires a gap.
 static void Compare(void) {
-  if (!pending || pending != out.check) return;
-  if (memcmp(out.digest, pending_digest, 32)) Fail("state hash mismatch");
-  matched = pending;
-  pending = 0;
+  while (frame - matched >= Period) {
+    uint32_t n = matched + Period, slot = n / Period % 2;
+    if (peer[slot].at != n) return;
+    if (memcmp(out.checks[slot].digest, peer[slot].digest, 32)) {
+      out.mismatch = n;
+      fprintf(stderr, "netplay: state hash mismatch at checkpoint %u; stopping at frame %u\n", n, frame);
+      out.stop = Error;
+      Net_Close();
+      exit(1);
+    }
+    matched = n;
+  }
+}
+
+static void ReceiveChecks(const Check checks[2]) {
+#ifdef NETPLAY_DIAGNOSTICS
+  // Drop just the first guest digest until admission blocks at step 240.
+  static uint32_t release;
+  bool hold = !net_guest && getenv("SMW_NET_HOLD_CHECK");
+  if (hold && frame == 2 * Period && !release) release = SDL_GetTicks() + 80;
+#endif
+  for (int i = 0; i < 2; i++) {
+    uint32_t n = checks[i].at;
+    if (n <= matched || n - matched > 2 * Period || n % Period || n / Period % 2 != i) continue;
+#ifdef NETPLAY_DIAGNOSTICS
+    if (hold && n == Period && (!release || !SDL_TICKS_PASSED(SDL_GetTicks(), release))) continue;
+#endif
+    peer[i] = checks[i];
+  }
+  Compare();
+}
+
+static _Noreturn void QuitSession(const char *why) {
+  fprintf(stderr, "netplay: %s at frame %u; hash_stalls=%u\n", why, frame, hash_stalls);
+  Net_Close();
+  SDL_Quit();
+  exit(0);
 }
 
 static bool connected;
@@ -223,11 +265,12 @@ static void Receive(const Packet *p) {
       if (p->end > frame + Window) Fail("input window overflow");
       for (; received < p->end; received++) remote[received % Window] = p->inputs[received % Window];
     }
-    if (p->check > matched && p->check >= pending) {
-      pending = p->check;
-      memcpy(pending_digest, p->digest, 32);
-      Compare();
-    }
+    ReceiveChecks(p->checks);
+  }
+  if (p->stop == Quit) QuitSession("peer closed normally");
+  if (p->stop && p->mismatch) {
+    fprintf(stderr, "netplay: peer detected state hash mismatch at checkpoint %u\n", p->mismatch);
+    Fail("peer stopped");
   }
   if (p->stop) Fail("peer stopped");
 }
@@ -246,7 +289,7 @@ static void Wait(bool boot) {
       if (n == sizeof p) Receive(&p);
     }
     uint32_t now = SDL_GetTicks();
-    if (boot ? connected : received > frame && matched == out.check) {
+    if (boot ? connected : received > frame && frame - matched < 2 * Period) {
       if (!boot && now - start >= 16) {
         stalls++;
         waited += now - start;
@@ -258,9 +301,12 @@ static void Wait(bool boot) {
     if (now - start > (boot ? 120000 : 10000)) Fail("peer timeout");
     if (now - last >= (boot ? 50 : 8)) { Send(); last = now; }
     input_wait += received <= frame;
-    hash_wait += matched != out.check;
+    if (frame - matched >= 2 * Period && !hash_wait++) {
+      hash_stalls++;
+      fprintf(stderr, "netplay: waiting for checkpoint %u at frame %u\n", matched + Period, frame);
+    }
     SDL_PumpEvents();
-    if (SDL_HasEvent(SDL_QUIT)) Fail("closed");
+    if (SDL_HasEvent(SDL_QUIT)) QuitSession("closed");
     SDL_Delay(1);
   }
 }
@@ -347,11 +393,12 @@ void Net_AfterFrame(void) {
   Add(g_ram, sizeof g_ram);
   Add(g_sram, g_sram_size);
   Coop_Digest(Add);
-  Finish(out.digest);
-  out.check = frame;
+  Check *check = &out.checks[frame / Period % 2];
+  Finish(check->digest);
+  check->at = frame;
   fprintf(stderr, "netplay: check %u ", frame);
-  for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", out.digest[i]);
-  fprintf(stderr, " stalls=%u wait_ms=%u\n", stalls, waited);
+  for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", check->digest[i]);
+  fprintf(stderr, " stalls=%u wait_ms=%u hash_stalls=%u matched=%u\n", stalls, waited, hash_stalls, matched);
   if (link) Send();
   Compare();
 }
