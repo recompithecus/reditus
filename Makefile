@@ -6,7 +6,7 @@ OBJS:=$(SRCS:%.c=%.o)
 
 PYTHON:=/usr/bin/env python3
 CFLAGS:=$(if $(CFLAGS),$(CFLAGS),-O2 -fno-strict-aliasing -Werror )
-CFLAGS:=${CFLAGS} $(shell sdl2-config --cflags) -DSYSTEM_VOLUME_MIXER_AVAILABLE=0 -I. -Ithird_party/rcheevos/include
+CFLAGS:=${CFLAGS} $(shell sdl2-config --cflags) -DSYSTEM_VOLUME_MIXER_AVAILABLE=0 -I. -Ithird_party/rcheevos/include -DRC_DISABLE_LUA
 
 ifeq (${OS},Windows_NT)
     WINDRES:=windres
