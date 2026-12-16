@@ -604,11 +604,15 @@ static void ResetDrawnRecord(Ppu *ppu) {
 
 // A boss-end cutscene: a picture panel (sky, hills, the castle) over black, with text under
 // it. Its layers come from VRAM, where the cutscene's stripe images put them; the panel's
-// backdrop layers repeat across the canvas as the tilemaps wrap. The text (BG3) and the
+// layers repeat across the canvas. The text (BG3) and the
 // sprites (Mario, the egg, the castle's pieces) keep the native frame, centred.
 static int CutsceneMarginTile(Ppu *ppu, int layer, int wx, int wy) {
-  (void)ppu, (void)wx, (void)wy;
-  return layer < 2 ? kPpuMarginTile_Vram : kPpuMarginTile_Empty;
+  if (layer >= 2)
+    return kPpuMarginTile_Empty;
+  // The panel is one screen of a two-screen tilemap (the other screen is empty): the
+  // margins repeat the screen the native view shows.
+  int d = (wx - ppu->hScroll[layer]) % 256;
+  return PpuVramTileEntry(ppu, layer, ppu->hScroll[layer] + (d < 0 ? d + 256 : d), wy);
 }
 
 static int BeginCutscene(Ppu *ppu, int ex, int ey, int *rows_after) {
