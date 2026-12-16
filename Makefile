@@ -37,8 +37,8 @@ tests/rewind_test: tests/rewind_test.c src/rewind.c src/rewind.h
 tests/companion_test: tests/companion_test.c src/companion_proto.c src/companion_proto.h
 	$(CC) -O2 -I. -o $@ tests/companion_test.c src/companion_proto.c
 
-tests/qol_menu_test: tests/qol_menu_test.c src/qol_menu_layout.c src/qol_menu_items.c src/ini_rewrite.c
-	$(CC) -O2 -I. -o $@ tests/qol_menu_test.c src/qol_menu_layout.c src/qol_menu_items.c src/ini_rewrite.c
+tests/qol_menu_test: tests/qol_menu_test.c src/qol_menu_layout.c src/settings_registry.c src/ini_rewrite.c
+	$(CC) -O2 -I. -o $@ tests/qol_menu_test.c src/qol_menu_layout.c src/settings_registry.c src/ini_rewrite.c
 
 tests/qol_test: tests/qol_test.c src/qol.c src/qol.h
 	$(CC) -O2 -I. -o $@ tests/qol_test.c src/qol.c

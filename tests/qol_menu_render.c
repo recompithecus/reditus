@@ -4,13 +4,13 @@
 // block (title white, labels white, values gold right-aligned, note grey, buttons blue),
 // the cursor (red) on the second row, and scroll marks when rows are hidden. Writes
 // OUTDIR/<size>-<page>.ppm.
-//   cc -I. -o qol_menu_render tests/qol_menu_render.c src/qol_menu_layout.c src/qol_menu_items.c src/screen_shape.c
+//   cc -I. -o qol_menu_render tests/qol_menu_render.c src/qol_menu_layout.c src/settings_registry.c src/screen_shape.c
 //   ./qol_menu_render OUTDIR
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "src/qol_menu_items.h"
+#include "src/settings_registry.h"
 #include "src/qol_menu_layout.h"
 #include "src/screen_shape.h"
 
@@ -42,12 +42,12 @@ static void Render(const char *dir, const char *name, int w, int h, int page) {
   g_w = w, g_h = h, g_k = s.scale, g_ox = s.dst_x, g_oy = s.dst_y;
   g_img = calloc((size_t)w * h, 3);
   Box(0, 0, s.picture_width, s.picture_height, 70, 90, 110);
-  const MenuItem *items[kMI_Count];
-  int n = Menu_PageItems(page, items, kMI_Count), lc, vc;
-  Menu_PageWidths(-1, &lc, &vc);
+  const SettingDef *items[kSet_Count];
+  int n = Settings_PageDefs(page, items, kSet_Count), lc, vc;
+  Settings_PageWidths(-1, &lc, &vc);
   char title[40];
-  snprintf(title, sizeof(title), "L  %s  R", Menu_PageName(page));
-  MenuPlan p = Menu_Plan(s.picture_width, s.picture_height, Menu_MaxRows(), lc, vc, 16, 27);
+  snprintf(title, sizeof(title), "L  %s  R", Settings_PageName(page));
+  MenuPlan p = Menu_Plan(s.picture_width, s.picture_height, Settings_MaxRows(), lc, vc, 16, 27);
   Box(p.x, p.y, p.x + p.w, p.y + p.h, 0, 0, 0);
   Text(p.x + (p.w - (int)strlen(title) * kMenuGlyph) / 2, p.title_y, title, 255, 255, 255);
   int cursor = 1, first = Menu_FirstRow(&p, cursor, n, 0);  // the page's rows in the window sized for the most
@@ -55,7 +55,7 @@ static void Render(const char *dir, const char *name, int w, int h, int page) {
     int y = p.rows_y + (i - first) * p.row_step;
     char label[64], value[16];
     snprintf(label, sizeof(label), "%.*s", p.label_chars, items[i]->label);
-    Menu_FormatValue(items[i], items[i]->count ? items[i]->count - 1 : items[i]->max, value, sizeof(value));
+    Settings_FormatValue(items[i], items[i]->count ? items[i]->count - 1 : items[i]->max, value, sizeof(value));
     Text(p.label_x, y, label, 255, 255, 255);
     int vy = p.two_line ? y + kMenuRowH : y;
     Text(p.value_right - (int)strlen(value) * kMenuGlyph, vy, value, 248, 200, 40);
@@ -88,7 +88,7 @@ int main(int argc, char **argv) {
   };
   const char *dir = argc > 1 ? argv[1] : ".";
   for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); i++)
-    for (int page = 0; page < kMenuPages; page++)
+    for (int page = 0; page < kSettingsPages; page++)
       Render(dir, kSizes[i].name, kSizes[i].w, kSizes[i].h, page);
   return 0;
 }

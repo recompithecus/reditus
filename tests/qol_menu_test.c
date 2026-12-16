@@ -1,11 +1,11 @@
-// Unit tests for the options menu's pure parts: src/qol_menu_layout.c, src/qol_menu_items.c
+// Unit tests for the options menu's pure parts: src/qol_menu_layout.c, src/settings_registry.c
 // and src/ini_rewrite.c. Build and run: make tests/qol_menu_test && ./tests/qol_menu_test
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "src/ini_rewrite.h"
-#include "src/qol_menu_items.h"
+#include "src/settings_registry.h"
 #include "src/qol_menu_layout.h"
 
 static int g_fail;
@@ -21,9 +21,9 @@ static bool FontOk(const char *s) {
 
 static void TestItems(void) {
   int total = 0;
-  for (int page = 0; page < kMenuPages; page++) {
-    const MenuItem *items[kMI_Count];
-    int n = Menu_PageItems(page, items, kMI_Count);
+  for (int page = 0; page < kSettingsPages; page++) {
+    const SettingDef *items[kSet_Count];
+    int n = Settings_PageDefs(page, items, kSet_Count);
     CHECK(n > 0);
     total += n;
     for (int i = 0; i < n; i++) {
@@ -32,17 +32,17 @@ static void TestItems(void) {
       for (int k = 0; k < items[i]->count; k++)
         CHECK(FontOk(items[i]->names[k]));
     }
-    CHECK(FontOk(Menu_PageName(page)));
+    CHECK(FontOk(Settings_PageName(page)));
   }
-  CHECK(total == kMI_Count);
-  const MenuItem *crt = Menu_Item(kMI_Crt), *music = Menu_Item(kMI_MusicVolume);
-  CHECK(Menu_Step(crt, 2, 1) == 0 && Menu_Step(crt, 0, -1) == 2);
-  CHECK(Menu_Step(music, 100, 1) == 100 && Menu_Step(music, 0, -1) == 0 && Menu_Step(music, 73, 1) == 80);
-  CHECK(Menu_Step(music, 73, -1) == 70);
+  CHECK(total == kSet_Count);
+  const SettingDef *crt = Settings_Def(kSet_Crt), *music = Settings_Def(kSet_MusicVolume);
+  CHECK(Settings_Step(crt, 2, 1) == 0 && Settings_Step(crt, 0, -1) == 2);
+  CHECK(Settings_Step(music, 100, 1) == 100 && Settings_Step(music, 0, -1) == 0 && Settings_Step(music, 73, 1) == 80);
+  CHECK(Settings_Step(music, 73, -1) == 70);
   char v[16];
-  Menu_FormatValue(crt, 1, v, sizeof(v));
+  Settings_FormatValue(crt, 1, v, sizeof(v));
   CHECK(!strcmp(v, "SCANLINES"));
-  Menu_IniValue(crt, 1, v, sizeof(v));
+  Settings_IniValue(crt, 1, v, sizeof(v));
   CHECK(!strcmp(v, "Scanlines"));
 }
 
@@ -51,10 +51,10 @@ static void TestItems(void) {
 static void TestLayout(void) {
   for (int w = 256; w <= 1024; w += 7)
     for (int h = 224; h <= 1024; h += 11)
-      for (int page = 0; page < kMenuPages; page++) {
-        const MenuItem *items[kMI_Count];
-        int n = Menu_PageItems(page, items, kMI_Count), lc, vc;
-        Menu_PageWidths(page, &lc, &vc);
+      for (int page = 0; page < kSettingsPages; page++) {
+        const SettingDef *items[kSet_Count];
+        int n = Settings_PageDefs(page, items, kSet_Count), lc, vc;
+        Settings_PageWidths(page, &lc, &vc);
         MenuPlan p = Menu_Plan(w, h, n, lc, vc, 16, 27);
         CHECK(p.x >= kMenuMargin && p.y >= kMenuMargin && p.x + p.w <= w - kMenuMargin + 1 &&
               p.y + p.h <= h - kMenuMargin + 1);
@@ -70,11 +70,37 @@ static void TestLayout(void) {
       }
   // Wide enough: one row per setting; the native width with a long value (SCANLINES): two.
   int lc, vc;
-  Menu_PageWidths(kMenuPagePicture, &lc, &vc);
+  Settings_PageWidths(kSettingsPagePicture, &lc, &vc);
   CHECK(!Menu_Plan(480, 270, 12, lc, vc, 16, 27).two_line);
   CHECK(Menu_Plan(256, 224, 12, lc, vc, 16, 27).two_line);
-  Menu_PageWidths(kMenuPagePlay, &lc, &vc);
+  Settings_PageWidths(kSettingsPagePlay, &lc, &vc);
   CHECK(!Menu_Plan(256, 224, 10, lc, vc, 16, 27).two_line);
+}
+
+static void TestRegistry(void) {
+  char key[64];
+  for (int i = 0; i < kSet_Count; i++) {  // every key name is unique and finds its setting
+    const SettingDef *it = Settings_Def((SettingId)i);
+    Settings_KeyName(it, key, sizeof(key));
+    CHECK(Settings_Find(key) == it);
+    int v;
+    char text[32];
+    Settings_IniValue(it, it->def, text, sizeof(text));
+    CHECK(Settings_ParseValue(it, text, &v) && v == it->def);
+  }
+  CHECK(Settings_Find("enhancements.crt") == Settings_Def(kSet_Crt));
+  CHECK(Settings_Find("Enhancements.HudHide.Score") == Settings_Def(kSet_HideScore));
+  CHECK(!Settings_Find("Enhancements.Mana"));
+  int v = -1;
+  CHECK(Settings_ParseValue(Settings_Def(kSet_Crt), "scanlines", &v) && v == 1);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_Retry), "true", &v) && v == 1);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_Coins), "Ghost", &v) && v == 2);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_MusicVolume), "70", &v) && v == 70);
+  CHECK(!Settings_ParseValue(Settings_Def(kSet_MusicVolume), "170", &v));
+  CHECK(!Settings_ParseValue(Settings_Def(kSet_Crt), "sepia", &v));
+  CHECK(!strcmp(Settings_TypeName(Settings_Def(kSet_Retry)), "bool") &&
+        !strcmp(Settings_TypeName(Settings_Def(kSet_Crt)), "enum") &&
+        !strcmp(Settings_TypeName(Settings_Def(kSet_MapSpeed)), "int"));
 }
 
 static void TestIni(void) {
@@ -98,6 +124,7 @@ static void TestIni(void) {
 
 int main(void) {
   TestItems();
+  TestRegistry();
   TestLayout();
   TestIni();
   printf("%s\n", g_fail ? "qol_menu_test: FAILED" : "qol_menu_test: ok");

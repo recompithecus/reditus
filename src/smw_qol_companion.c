@@ -22,6 +22,7 @@
 #include "companion_port.h"
 #include "common_rtl.h"
 #include "smw_collect.h"
+#include "smw_settings.h"
 #include "variables.h"
 
 enum {
@@ -109,12 +110,26 @@ static bool WriteMem(uint32_t addr, const uint8_t *src, uint32_t len) {
   return true;
 }
 
+static size_t SettingsList(char *out, size_t cap) { return Settings_SchemaJson(out, cap); }
+static size_t SettingsGet(const char *key, char *out, size_t cap) { return Settings_ValuesJson(key, out, cap); }
+static bool SettingsSet(const char *key, const char *value, const char **why) {
+  return Settings_SetText(key, value, kSettingSource_Port, why);
+}
+
+// Every settings change, from any source, as a "settings" event to subscribed clients.
+static void PublishSetting(const SettingEvent *e, void *ctx) {
+  char json[512];
+  if (Settings_EventJson(e, json, sizeof(json)))
+    CompanionPort_Publish("settings", json);
+}
+
 void SmwQolCompanion_Start(const char *title) {
   snprintf(g_title, sizeof(g_title), "%s", title);
   static char game_json[128];
   snprintf(game_json, sizeof(game_json), "{\"title\":\"%s\",\"wram\":%d,\"sram\":%d,\"sram_size\":%d}", g_title,
            kWramBase, kSramBase, g_sram_size);
-  CompanionGame g = { &ReadMem, &State, &UnlockWrites, &WriteMem, game_json, g_qol.companion_writes };
+  CompanionGame g = { &ReadMem, &State, &UnlockWrites, &WriteMem, &SettingsList, &SettingsGet, &SettingsSet,
+                      game_json, g_qol.companion_writes, g_qol.companion_settings };
   char path[200];
   const char *rt = getenv("XDG_RUNTIME_DIR");
   if (rt && rt[0] == '/') {
@@ -124,8 +139,10 @@ void SmwQolCompanion_Start(const char *title) {
   } else {
     snprintf(path, sizeof(path), "saves/%s-companion.sock", g_title);
   }
-  if (CompanionPort_Start(&g, path))
+  if (CompanionPort_Start(&g, path)) {
     SmwCollect_SetTrackerPublisher(&CompanionPort_Publish);  // the tracker is a client of the port
+    Settings_Subscribe(&PublishSetting, NULL);
+  }
 }
 
 static void Between(void *ctx) {
