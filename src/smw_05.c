@@ -1,5 +1,6 @@
 #include "consts.h"
 #include "funcs.h"
+#include "smw_test_level.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -2398,6 +2399,7 @@ bool LoadLevel() {  // 05d796
       v2 -= 0x24;
     r14w = (ow_players_map[(uint8)v1] != 0) << 8 | v2;
     r14w = LmHook_LoadLevelInfo_C(r14w);
+    r14w = SmwTest_LevelOverride(r14w);
   }
   
   SmwCollect_OnLoadLevel(r14w);
