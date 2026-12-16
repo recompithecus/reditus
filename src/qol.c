@@ -233,9 +233,12 @@ QolRect Qol_ToastPlan(int cw, int ch, int chars) {
   r.y = ch - kQolToastInset - r.h;
   if (r.y < 0) r.y = 0;
   return r;
+}
+
 uint8_t Qol_HudHidden(void) {
   static const uint8_t kByMode[3] = { 0, kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins, kQolHud_All };
   return (g_qol.hud < 3 ? kByMode[g_qol.hud] : 0) | g_qol.hud_hide;
+}
 
 uint16_t Qol_VolumeGain(uint8_t percent) {
   return percent >= 100 ? 256 : (uint16_t)(percent * 256 / 100);
@@ -246,8 +249,6 @@ void Qol_MixMono(int16_t *s, int frames) {
     int m = (s[2 * i] + s[2 * i + 1]) >> 1;
     s[2 * i] = s[2 * i + 1] = (int16_t)m;
   }
-
-static const QolKey kQolKeys[] = {
 }
 
 // --- sidecar ---
