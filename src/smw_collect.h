@@ -42,6 +42,8 @@ bool SmwCollect_FilterFrame(uint32 inputs);
 // Before the PPU draws the frame: leaves the game's dragon coin icons out of the
 // status bar when the HUD count replaces them (put back by SmwCollect_Draw).
 void SmwCollect_BeforeDraw(struct Ppu *ppu);
+// Canvas rows the status bar covers this frame (0: none); ghosts stay below them.
+void SmwCollect_SetHudBottom(int row);
 // Draws ghosts, the HUD row, the banner coins and the checklist over the finished frame.
 // canvas: the picture's top-left pixel; (view_x, view_y): the native view's corner in it.
 void SmwCollect_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);
@@ -50,6 +52,7 @@ void SmwCollect_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, 
 
 typedef struct SmwCollectRoom {
   bool known;
+  uint8 layout[4];   // level mode, screens, layout flags, LM height / 16 when it loaded
   uint8 translevel;
   uint16 room;
   int count;

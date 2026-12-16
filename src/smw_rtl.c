@@ -85,6 +85,7 @@ void SmwDrawPpuFrame(void) {
   SimpleHdma_Init(&hdma_chans[2], &dma->channel[7]);
 
   int trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
+  int status_trigger = trigger;  // the status bar's last line + 1 (the IRQ split), for the collectibles
 
   // Screen shape: rows run from 1 - rows to 224 + rows. The status bar (BG3 above the
   // IRQ split) moves up by `rows` so it stays at the top of the canvas; HDMA only runs
@@ -127,6 +128,8 @@ void SmwDrawPpuFrame(void) {
   // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
+  // The status bar covers canvas rows up to the split (moved to the top with margins).
+  SmwCollect_SetHudBottom(status_trigger < 0 ? 0 : (g_ppu->extended ? 0 : view_y) + status_trigger - 1);
   SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 

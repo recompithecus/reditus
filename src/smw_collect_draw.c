@@ -89,9 +89,24 @@ void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16
 }
 
 // One 8x8 BG1 tile (4 bpp) from a tilemap word, blended at alpha/256.
+// Canvas rows the status bar takes this frame (layer 1 is under it, so ghosts are too).
+static int g_hud_bottom;
+static long g_ghost_rows_clipped;
+
+void SmwCollect_SetHudBottom(int row) {
+  static int noclip = -1;  // SMW_COLLECT_NO_HUD_CLIP=1: the old behaviour, for before/after shots
+  if (noclip < 0)
+    noclip = getenv("SMW_COLLECT_NO_HUD_CLIP") != NULL;
+  g_hud_bottom = noclip ? 0 : row;
+}
+
 static void DrawBg1Tile(Canvas *c, Ppu *ppu, int x, int y, uint16 tw, int alpha, int bright) {
   int base = PPU_bgTileAdr(ppu, 0), tile = tw & 0x3ff, pal = (tw >> 10) & 7;
   for (int r = 0; r < 8; r++) {
+    if (y + r < g_hud_bottom) {
+      g_ghost_rows_clipped++;
+      continue;
+    }
     int row = (tw & 0x8000) ? 7 - r : r;
     uint16 w0 = ppu->vram[(base + tile * 16 + row) & 0x7fff];
     uint16 w1 = ppu->vram[(base + tile * 16 + row + 8) & 0x7fff];
@@ -138,6 +153,38 @@ static void DrawGhosts(Canvas *c, Ppu *ppu, int view_x, int view_y) {
       DrawBg1Tile(c, ppu, sx + 8, y + 8, m[3], 110, bright);
     }
   }
+}
+
+// The room the ghosts belong to is the one in RAM: the same level mode, screens, layout
+// and height as when it loaded (a room change the loader hook missed draws nothing).
+static bool RoomStillLoaded(void) {
+  const SmwCollectRoom *r = &g_collect_room;
+  return r->known && r->layout[0] == misc_level_mode_setting && r->layout[1] == misc_screens_in_lvl &&
+         r->layout[2] == misc_level_layout_flags && r->layout[3] == (uint8)(lm_level_height >> 4);
+}
+
+// SMW_COLLECT_PROBE_GHOST_HUD=1 draws a test ghost at the canvas's top-left, over the
+// status bar's rows, through the ghosts' own path: with the clip it shows only below the
+// status bar. SMW_COLLECT_NO_HUD_CLIP=1 turns the clip off (the old behaviour). With
+// SMW_COLLECT_LOG, the rows clipped are logged every 600 frames.
+static void ProbeGhostClip(Canvas *c, Ppu *ppu, int view_x) {
+  static int probe = -1;
+  if (probe < 0)
+    probe = getenv("SMW_COLLECT_PROBE_GHOST_HUD") != NULL;
+  if (probe) {
+    int bright = PPU_forcedBlank(ppu) ? 0 : PPU_brightness(ppu);
+    for (int half = 0; half < 2; half++) {
+      const uint16 *m = Map16Tiles(half ? kTileCoinBottom : kTileCoinTop);
+      int x = view_x + 8, y = 4 + half * 16;
+      DrawBg1Tile(c, ppu, x, y, m[0], 110, bright);
+      DrawBg1Tile(c, ppu, x, y + 8, m[1], 110, bright);
+      DrawBg1Tile(c, ppu, x + 8, y, m[2], 110, bright);
+      DrawBg1Tile(c, ppu, x + 8, y + 8, m[3], 110, bright);
+    }
+  }
+  if (getenv("SMW_COLLECT_LOG") && snes_frame_counter % 600 == 0)
+    fprintf(stderr, "collect: f=%d hud bottom %d, ghost rows clipped so far %ld\n", snes_frame_counter, g_hud_bottom,
+            g_ghost_rows_clipped);
 }
 
 // Coin pips for one level: lit coins for collected ones, dim coins for missing ones.
@@ -314,7 +361,9 @@ void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int vie
   CachePalettes(ppu);
   uint8 mode = misc_game_mode;
   if (mode >= 0x12 && mode <= 0x14) {
-    DrawGhosts(&c, ppu, view_x, view_y);
+    if (RoomStillLoaded())
+      DrawGhosts(&c, ppu, view_x, view_y);
+    ProbeGhostClip(&c, ppu, view_x);
     DrawHud(&c, ppu, view_x, view_y);
   } else if (mode >= 0x0c && mode <= 0x0e) {
     DrawMapStars(&c, ppu, view_x, view_y);
