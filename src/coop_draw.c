@@ -110,7 +110,14 @@ static void Indicator(Canvas *c, Ppu *ppu, int x, int y, int bright) {
     for (int j = -r; j <= r; j++)
       Collect_Put(c, cx + (dy ? j : dx * (11 + i)), cy + (dy ? dy * (11 + i) : j), abs(j) == r ? 0xffffff : 0, 256);
   }
-  DrawPiece(c, ppu, (Piece){0, 0, 16, 0, 0}, cx - 8, cy - 8, bright, 0);
+  // The small pose splits its cap and face across the two dynamic tiles.
+  uint32 image[16][16] = {0};
+  Canvas icon = { (uint8 *)image, sizeof(image[0]), 16, 16 };
+  DrawPiece(&icon, ppu, (Piece){0, -12, 16, 0, 0}, 0, 0, bright, 0);
+  DrawPiece(&icon, ppu, (Piece){0, 4, 16, 0, 2}, 0, 0, bright, 0);
+  for (int v = 0; v < 16; ++v)
+    for (int u = 0; u < 16; ++u)
+      Collect_Put(c, cx - 8 + u, cy - 8 + v, image[v][u], 256);
 }
 
 static void Orb(Canvas *c, int x, int y, int bright) {
