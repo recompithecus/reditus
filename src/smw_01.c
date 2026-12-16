@@ -3714,6 +3714,7 @@ void SubOffscreen_Bank01_01AC33(uint8 k, uint8 r3) {  // 01ac33
 }
 
 void SubOffscreen_Bank01_EraseSprite(uint8 k) {  // 01ac80
+  SmwProbeErase(k);  // SMW_PROBE_ERASE
   if (spr_spriteid[k] == 31) {
     sprites_sprite_to_respawn = spr_spriteid[k];
     timer_respawn_sprite = -1;

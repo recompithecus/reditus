@@ -5432,6 +5432,7 @@ LABEL_10:
 }
 
 void SubOffscreen_Bank02_EraseSprite(uint8 k) {  // 02d07a
+  SmwProbeErase(k);  // SMW_PROBE_ERASE
   if (spr_current_status[k] >= 8) {
     uint8 v1 = spr_load_status_table_index[k];
     if (v1 != 0xFF)

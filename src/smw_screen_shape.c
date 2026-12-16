@@ -882,3 +882,16 @@ void SmwMarginSetHi(uint8 *hi, uint8 lo, uint16 near) {
   int d = (int8)(uint8)(lo - (uint8)near);  // -128..127 from near, by the low bytes
   *hi = (uint8)((uint16)(near + d) >> 8);
 }
+
+void SmwProbeErase(uint8 k) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_ERASE") != NULL;
+  if (!enabled)
+    return;
+  int rx = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos), ry = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
+  int l = SmwSpriteMarginLeft(), r = SmwSpriteMarginRight();
+  fprintf(stderr, "erase f=%d slot=%d id=%02x world=%d,%d rel=%d,%d picture=%d..%d%s\n", snes_frame_counter, k,
+          spr_spriteid[k], GetSprXPos(k), GetSprYPos(k), rx, ry, -l, 256 + r,
+          rx + 16 > -l && rx < 256 + r ? " INSIDE" : "");
+}

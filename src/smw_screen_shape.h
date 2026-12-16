@@ -39,6 +39,9 @@ uint16 SmwMarginSpawnX(uint16 rel);
 // tile at X relative to the camera is inside the picture, and its OAM X and high bit.
 // With no margin this is the game's own on-screen test (0 <= rel < 256).
 bool SmwPictureOamX(uint16 rel, uint8 *oam_x, uint8 *hi_bit);
+// SMW_PROBE_ERASE: log a normal sprite erased by an off-screen check, with its position
+// against the picture's edges.
+void SmwProbeErase(uint8 k);
 // While the sprite margins are live: *hi = the high byte that puts (hi, lo) nearest to
 // `near`. Sparkles, glitter and egg shells spawn with low bytes only. No margin: no write.
 void SmwMarginSetHi(uint8 *hi, uint8 lo, uint16 near);
