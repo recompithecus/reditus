@@ -39,7 +39,7 @@ static void TestCoding(void) {
   CHECK(Rewind_ApplyXor(a, kSize, buf, n) && memcmp(a, c, kSize) == 0);
   // Malformed: truncated, or a run past the end.
   CHECK(!Rewind_ApplyXor(a, kSize, buf, n - 1) || n < 2);
-  uint8_t bad[] = { 0xff, 0xff, 0x03, 0x01, 0x00 };
+  uint8_t bad[] = { 0xff, 0xff, 0x7f, 0x01, 0x00 };  // a zero run past the end
   CHECK(!Rewind_ApplyXor(a, kSize, bad, sizeof(bad)));
 }
 

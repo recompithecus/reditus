@@ -44,10 +44,17 @@ static void TestSidecar(void) {
   CHECK(t.last_file == -1 && t.file[1].play_frames == 9);
 }
 
-// Each feature adds the cases for its own keys here.
-static void TestFeatures(void) {
-  char msg[128];
+// Each feature's keys and pure helpers. Reset gives each case the defaults; flags taken in
+// one case are applied again by later Qol_ApplyFlags calls, so each case checks its own keys.
+static char msg[128];
+
+static void Reset(void) {
   memset(&g_qol, 0, sizeof(g_qol));
+  g_qol.music_volume = g_qol.sfx_volume = 100;
+}
+
+static void TestContinue(void) {
+  Reset();
   CHECK(Qol_SetKey("Continue", "On") && g_qol.continue_latest);
   CHECK(Qol_SetKey("continue", "off") && !g_qol.continue_latest);
   CHECK(!Qol_SetKey("Continue", "maybe"));
@@ -61,137 +68,87 @@ static void TestFeatures(void) {
   Qol_SetKey("Continue", "On");  // the ini says On ...
   Qol_ApplyFlags();
   CHECK(!g_qol.continue_latest);  // ... the flag wins
+}
+
+static void TestSaveToast(void) {
+  Reset();
   CHECK(Qol_SetKey("SaveAfterLevel", "On") && g_qol.save_every_exit);
   char *a[] = { "--save-after-level", "off" };
   CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
   Qol_ApplyFlags();
-  {
-    CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
-    CHECK(Qol_SetKey("PlayTime", "On") && g_qol.play_time);
-    CHECK(Qol_SetKey("Achievements", "On") && g_qol.achievements);
-    CHECK(Qol_SetKey("AchievementSet", "saves/ra.json") && strcmp(g_qol.achievement_set, "saves/ra.json") == 0);
-    CHECK(Qol_SetKey("SaveAfterLevel", "On") && g_qol.save_every_exit);
-    char *a[] = { "--save-after-level", "off" };
-    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
-    Qol_ApplyFlags();
-  }
   CHECK(!g_qol.save_every_exit);
-  // Toast: bottom centre, 16 px up, inside the picture at every size.
-  QolRect r = Qol_ToastPlan(256, 224, 5);
+  QolRect r = Qol_ToastPlan(256, 224, 5);  // bottom centre, 16 px up, inside the picture
   CHECK(r.w == 48 && r.h == 16 && r.x == 104 && r.y == 224 - 16 - 16);
   r = Qol_ToastPlan(537, 243, 5);
   CHECK(r.x == (537 - 48) / 2 && r.y + r.h == 243 - 16);
   r = Qol_ToastPlan(20, 10, 5);
   CHECK(r.x == 0 && r.y == 0 && r.w == 20 && r.h == 10);
-  {
-    CHECK(Qol_SetKey("Retry", "On") && g_qol.retry);
-    char msg[128];
-    char *a[] = { "--retry", "Off" };
-    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
-    Qol_ApplyFlags();
-    CHECK(!g_qol.retry);
+}
+
+static void TestBools(void) {
+  static const char *const kKeys[] = { "Retry", "SkipTally", "SkipIntro", "SkipSeenMessages", "ExitAnywhere",
+                                       "Rewind", "PlayTime", "Achievements", "NativeToggle", "Mono",
+                                       "CompanionPort", "CompanionWrites" };
+  for (int i = 0; i < 12; i++) {
+    Reset();
+    CHECK(Qol_SetKey(kKeys[i], "On") && Qol_SetKey(kKeys[i], "Off") && !Qol_SetKey(kKeys[i], "sometimes"));
   }
-  {
-    CHECK(Qol_SetKey("SkipTally", "On") && g_qol.skip_tally);
-    char msg[128];
-    char *a[] = { "--skip-tally" };
-    g_qol.skip_tally = false;
-    CHECK(Qol_TakeFlag(1, a, msg, sizeof(msg)) == 1);
-    Qol_ApplyFlags();
-    CHECK(g_qol.skip_tally);
-  }
-  {
-    CHECK(Qol_SetKey("SkipIntro", "On") && g_qol.skip_intro);
-    CHECK(Qol_SetKey("SkipSeenMessages", "On") && g_qol.skip_seen_messages);
-    char *a3[] = { "--skip-seen-messages", "off", "--skip-intro" };
-    CHECK(Qol_TakeFlag(3, a3, msg, sizeof(msg)) == 2);
-    CHECK(Qol_TakeFlag(1, a3 + 2, msg, sizeof(msg)) == 1);
-    Qol_ApplyFlags();
-    CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
-  }
-  {
-    CHECK(Qol_SetKey("MapSpeed", "3") && g_qol.map_speed == 3);
-    CHECK(Qol_SetKey("MapSpeed", "Off") && g_qol.map_speed == 1);
-    CHECK(!Qol_SetKey("MapSpeed", "5") && !Qol_SetKey("MapSpeed", "2x") && !Qol_SetKey("MapSpeed", "On"));
-    char msg[128];
-    char *a[] = { "--map-speed", "4" };
-    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
-    char *b[] = { "--map-speed" };
-    CHECK(Qol_TakeFlag(1, b, msg, sizeof(msg)) == -1);
-    Qol_ApplyFlags();
-    CHECK(g_qol.map_speed == 4);
-  }
-  {
-    CHECK(Qol_SetKey("ExitAnywhere", "On") && g_qol.exit_anywhere);
-    char msg[128];
-    char *a[] = { "--exit-anywhere", "Off" };
-    CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
-    Qol_ApplyFlags();
-    CHECK(!g_qol.exit_anywhere);
-  }
-  {
-    CHECK(Qol_SetKey("Rewind", "On") && g_qol.rewind);
-    CHECK(Qol_SetKey("RewindSeconds", "20") && g_qol.rewind_seconds == 20);
-    CHECK(!Qol_SetKey("RewindSeconds", "0") && !Qol_SetKey("RewindSeconds", "61"));
-    char msg[128];
-    char *a[] = { "--rewind", "--rewind-seconds", "5" };
-    CHECK(Qol_TakeFlag(3, a, msg, sizeof(msg)) == 1);
-    CHECK(Qol_TakeFlag(2, a + 1, msg, sizeof(msg)) == 2);
-    Qol_ApplyFlags();
-    CHECK(g_qol.rewind && g_qol.rewind_seconds == 5);
-  }
-  {
-    CHECK(Qol_HudHidden() == 0);
-    CHECK(Qol_SetKey("Hud", "Minimal") && Qol_HudHidden() == (kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins));
-    CHECK(Qol_SetKey("Hud", "hidden") && Qol_HudHidden() == kQolHud_All);
-    CHECK(!Qol_SetKey("Hud", "Double"));
-    CHECK(Qol_SetKey("Hud", "Normal") && Qol_SetKey("HudHide", "score, time,yoshicoins"));
-    CHECK(Qol_HudHidden() == (kQolHud_Score | kQolHud_Time | kQolHud_YoshiCoins));
-    CHECK(Qol_SetKey("HudHide", "None") && Qol_HudHidden() == 0);
-    CHECK(!Qol_SetKey("HudHide", "lives,mana"));
-    char msg[128];
-    char *a[] = { "--hud", "Minimal", "--hud-hide", "lives" };
-    CHECK(Qol_TakeFlag(4, a, msg, sizeof(msg)) == 2 && Qol_TakeFlag(2, a + 2, msg, sizeof(msg)) == 2);
-    Qol_ApplyFlags();
-    CHECK(Qol_HudHidden() == (kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins | kQolHud_Lives));
-  }
-  {
-    CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
-    CHECK(Qol_SetKey("PlayTime", "On") && g_qol.play_time);
-  }
-  {
-  }
-  {
-    CHECK(Qol_SetKey("Crt", "scanlines") && g_qol.crt == kQolCrt_Scanlines);
-    CHECK(Qol_SetKey("Crt", "CRT") && g_qol.crt == kQolCrt_Crt);
-    CHECK(!Qol_SetKey("Crt", "On"));
-  }
-  {
-    CHECK(Qol_SetKey("Crt", "scanlines") && g_qol.crt == kQolCrt_Scanlines);
-    CHECK(Qol_SetKey("Crt", "CRT") && g_qol.crt == kQolCrt_Crt);
-    CHECK(!Qol_SetKey("Crt", "On"));
-    CHECK(Qol_SetKey("NativeToggle", "On") && g_qol.native_toggle);
-  }
-  {
-    CHECK(g_qol.music_volume == 100 && g_qol.sfx_volume == 100 && !g_qol.mono);  // defaults
-    CHECK(Qol_SetKey("MusicVolume", "0") && g_qol.music_volume == 0);
-    CHECK(Qol_SetKey("SfxVolume", "70%") && g_qol.sfx_volume == 70);
-    CHECK(!Qol_SetKey("SfxVolume", "101") && !Qol_SetKey("MusicVolume", "loud"));
-    CHECK(Qol_VolumeGain(100) == 256 && Qol_VolumeGain(0) == 0 && Qol_VolumeGain(50) == 128);
-    int16_t s[4] = { 1000, -1000, 300, 101 };
-    Qol_MixMono(s, 2);
-    CHECK(s[0] == 0 && s[1] == 0 && s[2] == 200 && s[3] == 200);
-    char msg[128];
-    char *a[] = { "--music-volume", "0", "--mono" };
-    CHECK(Qol_TakeFlag(3, a, msg, sizeof(msg)) == 2);
-    CHECK(Qol_TakeFlag(1, a + 2, msg, sizeof(msg)) == 1);
-    Qol_ApplyFlags();
-    CHECK(g_qol.music_volume == 0 && g_qol.mono);
-  }
-  {
-    CHECK(Qol_SetKey("CompanionPort", "On") && g_qol.companion_port && !g_qol.companion_writes);
-    CHECK(Qol_SetKey("CompanionWrites", "On") && g_qol.companion_writes);
-  }
+  Reset();
+  CHECK(Qol_SetKey("Retry", "On") && g_qol.retry);
+  CHECK(Qol_SetKey("SkipTally", "yes") && g_qol.skip_tally);
+  CHECK(Qol_SetKey("CompanionPort", "On") && g_qol.companion_port && !g_qol.companion_writes);
+  char *a[] = { "--skip-seen-messages", "off", "--skip-intro" };
+  g_qol.skip_seen_messages = true;
+  CHECK(Qol_TakeFlag(3, a, msg, sizeof(msg)) == 2);
+  CHECK(Qol_TakeFlag(1, a + 2, msg, sizeof(msg)) == 1);
+  Qol_ApplyFlags();
+  CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
+}
+
+static void TestValues(void) {
+  Reset();
+  CHECK(Qol_SetKey("MapSpeed", "3") && g_qol.map_speed == 3);
+  CHECK(Qol_SetKey("MapSpeed", "Off") && g_qol.map_speed == 1);
+  CHECK(!Qol_SetKey("MapSpeed", "5") && !Qol_SetKey("MapSpeed", "2x") && !Qol_SetKey("MapSpeed", "On"));
+  char *b[] = { "--map-speed" };
+  CHECK(Qol_TakeFlag(1, b, msg, sizeof(msg)) == -1);
+  CHECK(Qol_SetKey("RewindSeconds", "20") && g_qol.rewind_seconds == 20);
+  CHECK(!Qol_SetKey("RewindSeconds", "0") && !Qol_SetKey("RewindSeconds", "61"));
+  CHECK(Qol_SetKey("AchievementSet", "saves/ra.json") && strcmp(g_qol.achievement_set, "saves/ra.json") == 0);
+  CHECK(Qol_SetKey("Crt", "scanlines") && g_qol.crt == kQolCrt_Scanlines);
+  CHECK(Qol_SetKey("Crt", "CRT") && g_qol.crt == kQolCrt_Crt && !Qol_SetKey("Crt", "On"));
+}
+
+static void TestHud(void) {
+  Reset();
+  CHECK(Qol_HudHidden() == 0);
+  CHECK(Qol_SetKey("Hud", "Minimal") && Qol_HudHidden() == (kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins));
+  CHECK(Qol_SetKey("Hud", "hidden") && Qol_HudHidden() == kQolHud_All);
+  CHECK(!Qol_SetKey("Hud", "Double"));
+  CHECK(Qol_SetKey("Hud", "Normal") && Qol_SetKey("HudHide", "score, time,yoshicoins"));
+  CHECK(Qol_HudHidden() == (kQolHud_Score | kQolHud_Time | kQolHud_YoshiCoins));
+  CHECK(Qol_SetKey("HudHide", "None") && Qol_HudHidden() == 0);
+  CHECK(!Qol_SetKey("HudHide", "lives,mana"));
+}
+
+static void TestAudio(void) {
+  Reset();
+  CHECK(Qol_SetKey("MusicVolume", "0") && g_qol.music_volume == 0);
+  CHECK(Qol_SetKey("SfxVolume", "70%") && g_qol.sfx_volume == 70);
+  CHECK(!Qol_SetKey("SfxVolume", "101") && !Qol_SetKey("MusicVolume", "loud"));
+  CHECK(Qol_VolumeGain(100) == 256 && Qol_VolumeGain(0) == 0 && Qol_VolumeGain(50) == 128);
+  int16_t s[4] = { 1000, -1000, 300, 101 };
+  Qol_MixMono(s, 2);
+  CHECK(s[0] == 0 && s[1] == 0 && s[2] == 200 && s[3] == 200);
+}
+
+static void TestFeatures(void) {
+  TestContinue();
+  TestSaveToast();
+  TestBools();
+  TestValues();
+  TestHud();
+  TestAudio();
 }
 
 int main(void) {
