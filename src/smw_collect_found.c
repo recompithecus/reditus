@@ -113,9 +113,6 @@ static void RecolorTile(Canvas *c, Ppu *ppu, int x, int y, uint16 tw, int face, 
         continue;
       int b = (tw & 0x4000) ? i : 7 - i;
       int ci = ((w0 >> b) & 1) | ((w0 >> (8 + b)) & 1) << 1 | ((w1 >> b) & 1) << 2 | ((w1 >> (8 + b)) & 1) << 3;
-      if (getenv("SMW_COLLECT_PROBE_FOUND") && ci && snes_frame_counter % 120 == 0)
-        fprintf(stderr, "found: f=%d px %06x want %06x ci %d pal %d\n", snes_frame_counter, line[xx] & 0xffffff,
-                PpuRgb(ppu, ppu->cgram[pal * 16 + ci]), ci, pal);
       if (!ci || (line[xx] & 0xffffff) != PpuRgb(ppu, ppu->cgram[pal * 16 + ci]))
         continue;
       uint16 from = ppu->cgram[pal * 16 + ci];
@@ -146,10 +143,6 @@ void SmwCollect_DrawFound(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     int sx = view_x + r->x[i] - Collect_Layer1X(ppu), sy = view_y + r->y[i] - Collect_Layer1Y(ppu) - 1;
     if (sx < -16 || sy < -32 || sx >= c->w || sy >= c->h)
       continue;
-    if (getenv("SMW_COLLECT_PROBE_FOUND") && snes_frame_counter % 120 == 0)
-      fprintf(stderr, "found: f=%d coin %04X world %d,%d canvas %d,%d view %d,%d scroll %d,%d shift %d,%d ext %d cam %d,%d\n",
-              snes_frame_counter, r->addr[i], r->x[i], r->y[i], sx, sy, view_x, view_y, ppu->hScroll[0], ppu->vScroll[0],
-              ppu->layerShiftX[0], ppu->layerShiftY[0], ppu->extended, mirror_current_layer1_xpos, mirror_current_layer1_ypos);
     for (int half = 0; half < 2; half++) {
       const uint16 *m = half ? bottom : top;
       int y = sy + half * 16;
@@ -163,6 +156,8 @@ void SmwCollect_DrawFound(Canvas *c, Ppu *ppu, int view_x, int view_y) {
   if (g_toast.frames > 0) {
     g_toast.frames--;
     int sx = view_x + g_toast.x - Collect_Layer1X(ppu) - 12, sy = view_y + g_toast.y - Collect_Layer1Y(ppu) - 1 - 12;
+    if (sy < g_hud_rows + 2)
+      sy = g_hud_rows + 2;  // never over the status bar: just below it instead
     static const uint8 kFound[5] = { 0x0f, 0x18, 0x1e, 0x17, 0x0d };  // F O U N D in the status font
     for (int k = 0; k < 5; k++)
       Collect_DrawGlyph(c, ppu, sx + k * 8, sy, kFound[k], g_collect_pal_text, kGlyph_Normal, 15);
