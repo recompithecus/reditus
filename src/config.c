@@ -1,3 +1,4 @@
+#include "coop.h"
 #include "config.h"
 #include "qol.h"
 #include "screen_shape.h"
@@ -313,8 +314,10 @@ static int GetIniSection(const char *s) {
     return 5;
   if (StringEqualsNoCase(s, "[Collectibles]"))
     return 6;
-  if (StringEqualsNoCase(s, "[Enhancements]"))
+  if (StringEqualsNoCase(s, "[Coop]"))
     return 7;
+  if (StringEqualsNoCase(s, "[Enhancements]"))
+    return 8;
   return -1;
 }
 
@@ -469,7 +472,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 4) {
   } else if (section == 6) {
     return ConfigSetCollectible(key, value);
-  } else if (section == 7) {
+  } else if (section == 7 && StringEqualsNoCase(key, "Enabled")) {
+    return ParseBool(value, &g_coop_enabled);
+  } else if (section == 8) {
     return Qol_SetKey(key, value);
   }
   return false;

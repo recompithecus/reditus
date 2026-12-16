@@ -1,3 +1,4 @@
+#include "coop.h"
 // "More world, same pixels" for SMW levels.
 //
 // The game draws its native 256x224 view from VRAM, unchanged. Margin tiles around it
@@ -226,7 +227,10 @@ static SmwPicture ComputePicture(int ex, int ey) {
 }
 
 static void UpdateScreenKind(void) {
-  g_screen_kind = SmwScreenKind_Next(misc_game_mode, g_screen_kind);
+  SmwScreenKind kind = SmwScreenKind_Next(misc_game_mode, g_screen_kind);
+  if (kind != g_screen_kind && getenv("SMW_PROBE_SCROLL"))
+    fprintf(stderr, "screen-kind f=%d mode=%02x kind=%d\n", snes_frame_counter, misc_game_mode, kind);
+  g_screen_kind = kind;
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
@@ -555,7 +559,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   for (int i = 0; i < 3; i++)
     ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
   ppu->layerAllMargin = 0;
-  UpdateScreenKind();
+  UpdateScreenKind();  // also latched per logic step (SmwScreenShape_WantMineOnly)
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
@@ -761,11 +765,16 @@ static void ProbeDemo(void) {
 
 bool SmwScreenShape_WantMineOnly(void) {
   ProbeDemo();
+  // Called before every game logic step, drawn or not. The screen kind is latched here
+  // too: Turbo, fast-forward and rewind run steps without drawing them, and the overworld
+  // load (0x0C) lasts one step; latched only at draw time, its fade-in drew as a level
+  // (no star border, a band of level tiles at the top).
+  UpdateScreenKind();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
   bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
   g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
       level && !(misc_nmito_use_flag & 0x80);
-  return g_sprite_margins_live;
+  return Coop_Frame() || g_sprite_margins_live;
 }
 
 void SmwScreenShape_ProbeBg3(Ppu *ppu) {

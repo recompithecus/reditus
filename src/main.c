@@ -1,3 +1,4 @@
+#include "coop.h"
 #include <stdio.h>
 #include "frame_pacer.h"
 #include <stdlib.h>
@@ -622,6 +623,7 @@ static const char *ParseCommandLine(int argc, char **argv) {
   const char *screen_shape_arg = NULL, *motion_arg = NULL;
   char *collect_args[16];
   int collect_n = 0;
+  bool coop = false;
   while (argc >= 1) {
     char msg[128];
     int used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
@@ -629,6 +631,11 @@ static const char *ParseCommandLine(int argc, char **argv) {
       Die(msg);
     if (used > 0) {
       argc -= used, argv += used;
+      continue;
+    }
+    if (strcmp(argv[0], "--coop") == 0) {
+      coop = true;
+      argc--, argv++;
       continue;
     }
     if (argc < 2)
@@ -647,6 +654,7 @@ static const char *ParseCommandLine(int argc, char **argv) {
   }
   ParseConfigFile(config_file);
   Qol_ApplyFlags();
+  g_coop_enabled |= coop;
   if (screen_shape_arg) {
     ScreenShapeMode m;
     if (!ScreenShape_ParseMode(screen_shape_arg, &m))
@@ -891,6 +899,13 @@ static void RunPlainFrame(PlainLoop *loop) {
 
   loop->frame_ctr++;
   g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (loop->frame_ctr & (g_turbo ? 0xf : 0x7f)) != 0;
+  // Test aid, off unless set: SMW_TEST_NO_DRAW=A:B runs game frames A..B without drawing
+  // them, as Turbo and fast-forward do, at an exact frame.
+  static int no_draw_a = -2, no_draw_b;
+  if (no_draw_a == -2 && !(getenv("SMW_TEST_NO_DRAW") && sscanf(getenv("SMW_TEST_NO_DRAW"), "%d:%d", &no_draw_a, &no_draw_b) == 2))
+    no_draw_a = -1;
+  if (snes_frame_counter >= no_draw_a && snes_frame_counter <= no_draw_b)
+    g_snes->disableRender = true;
 
   if (!g_snes->disableRender)
     DrawPpuFrameWithPerf();
@@ -1221,6 +1236,14 @@ static void OpenOneGamepad(int i) {
 
     uint8 scan_order[3] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1 };
 
+    const char *name = SDL_GameControllerName(controller);
+    if (g_coop_enabled && name && strncmp(name, "Korri Seat P", 12) == 0) {
+      if (name[12] != '1' && name[12] != '2') {
+        SDL_GameControllerClose(controller);
+        return;
+      }
+      scan_order[0] = name[12] - '1';
+    }
     int found_idx = -1;
     for (int i = 0; i < 3; i++) {
       uint8 j = scan_order[i];
