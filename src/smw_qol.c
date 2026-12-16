@@ -33,10 +33,7 @@ void SmwQol_WriteSidecar(void) {
     fprintf(stderr, "qol: unable to replace %s\n", g_path);
 }
 
-void SmwQol_Init(const char *title) {
-  snprintf(g_path, sizeof(g_path), "saves/%s.qol", title);
-  snprintf(g_path_tmp, sizeof(g_path_tmp), "%s.tmp", g_path);
-  snprintf(g_path_bak, sizeof(g_path_bak), "%s.bak", g_path);
+static void LoadSidecar(void) {
   memset(&g_qol_save, 0, sizeof(g_qol_save));
   g_qol_save.last_file = -1;
   FILE *f = fopen(g_path, "rb");
@@ -50,6 +47,13 @@ void SmwQol_Init(const char *title) {
     fprintf(stderr, "qol: %s is not a sidecar this build reads; it stays untouched until the next save\n", g_path);
     g_qol_save.last_file = -1;
   }
+}
+
+void SmwQol_Init(const char *title) {
+  snprintf(g_path, sizeof(g_path), "saves/%s.qol", title);
+  snprintf(g_path_tmp, sizeof(g_path_tmp), "%s.tmp", g_path);
+  snprintf(g_path_bak, sizeof(g_path_bak), "%s.bak", g_path);
+  LoadSidecar();
   if (g_qol.companion_port)
     SmwQolCompanion_Start(title);
   // Lines in the collectibles' checklist (it shows them when its Checklist is on).
