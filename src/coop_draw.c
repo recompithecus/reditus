@@ -198,7 +198,7 @@ void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
     int my = steps ? (a->y - a->cam_y) - (b->y - b->cam_y) - sy : 0;
     MotionPpu_CanvasObject(mx, my, &ix, &iy);
     if (seat == 2) {
-      MotionPpu_ProbeCanvasObject("p2", a->x, a->x - a->cam_x);
+      MotionPpu_ProbeCanvasObject("p2", a->x, a->x - a->cam_x - seat_shift[0].x);
       for (int i = pose.count - 1; i >= 0; --i)
         DrawPiece(&c, ppu, pose.pieces[i], x + ix, y + iy, bright, 0);
     }
