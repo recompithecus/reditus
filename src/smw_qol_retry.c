@@ -2,10 +2,9 @@
 // midway point (whichever the game would use), with no walk back over the overworld.
 //
 // The game's own death (PlayerState09_Death) still runs: the death jump, and a life lost
-// (the game's rule). It ends by setting game mode 0x0B (fade to the overworld). At that
-// frame boundary, between two frames, Retry does what the overworld would do before the
-// player enters the same level again, in the overworld's own order, and leaves the game
-// in mode 0x0F (the mosaic fade into a level, which the overworld's level entry sets):
+// (the game's rule). It ends by setting game mode 0x0B (fade to the overworld). Let the
+// normal fade finish with the old level still intact. At the boundary before the
+// overworld load, prepare re-entry and resume at the already faded level load:
 //   GameMode0C_LoadOverworld        ClearOverworldAndCutsceneRAM, LoadOverworldLayer1AndEvents;
 //                                   players_* from player_current_*
 //   OwProcess00_OverworldEntry...   the midway point into the level's tile ($1EA2 bit 6)
@@ -25,7 +24,8 @@
 
 enum {
   kModeFadeToOverworld = 0x0b,
-  kModeFadeToLevel = 0x0f,
+  kModeLoadOverworld = 0x0c,
+  kModeLevelStart = 0x10,
   kModeInLevel = 0x14,
   kPlayerStateDeath = 9,
   kExitDeath = 0x80,
@@ -66,7 +66,7 @@ static void RestartLevel(void *ctx) {
   misc_exit_level_action = 0;
   timer_keep_game_mode_active = 2;
   io_music_ch1 = 0x80;
-  misc_game_mode = kModeFadeToLevel;
+  misc_game_mode = kModeLevelStart;
 }
 
 static void Kill(void *ctx) {
@@ -94,7 +94,7 @@ void SmwQolRetry_TestAid(void) {
 void SmwQolRetry_BeforeFrame(void) {
   uint8 prev = g_prev_mode;
   g_prev_mode = misc_game_mode;
-  if (misc_game_mode != kModeFadeToOverworld || prev != kModeInLevel)
+  if (misc_game_mode != kModeLoadOverworld || prev != kModeFadeToOverworld)
     return;
   // Only a death with lives left (not a game over, a time-up message or a pause exit) in
   // a one-player game.
