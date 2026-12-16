@@ -400,8 +400,8 @@ void SmwCollect_Draw(Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int vie
   uint8 mode = misc_game_mode;
   if (mode >= 0x12 && mode <= 0x14) {
     if (RoomStillLoaded()) {
-      DrawGhosts(&c, ppu, view_x, view_y);
-      SmwCollect_DrawFound(&c, ppu, view_x, view_y);
+      DrawGhosts(&c, ppu, view_x - ppu->layerShiftX[0], view_y - ppu->layerShiftY[0]);
+      SmwCollect_DrawFound(&c, ppu, view_x - ppu->layerShiftX[0], view_y - ppu->layerShiftY[0]);
     }
     ProbeGhostClip(&c, ppu, view_x);
     DrawHud(&c, ppu, view_x, view_y);

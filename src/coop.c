@@ -3,6 +3,7 @@
 #include <string.h>
 #include "coop.h"
 #include "recovery.h"
+#include "netplay.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "smw_screen_shape.h"
@@ -126,8 +127,8 @@ static void Float(void) {
   int leader = (int16)OtherX(), top = (int16)OtherY();
   int bob = abs((t % 32) - 16) / 4 - 2;
   int dest = leader + 24 * recovery.side;
-  int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
-  int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
+  int left = mirror_current_layer1_xpos - SmwSharedPicture().left;
+  int right = mirror_current_layer1_xpos + 256 + SmwSharedPicture().right;
   if (dest < left + 8) dest = left + 8;
   if (dest > right - 24) dest = right - 24;
   int x = Flight(t, recovery.x, dest);
@@ -138,7 +139,7 @@ static void Float(void) {
   bool action = second ? (io_controller_press1_copyp2 | io_controller_press2_copyp2) & 0xc0 :
                          (io_controller_press1 | io_controller_press2) & 0xc0;
   int sy = y - mirror_current_layer1_ypos + 20;
-  bool visible = x >= left && x + 16 <= right && sy >= -SmwSpriteMarginTop() && sy < 224 + SmwSpriteMarginBottom();
+  bool visible = x >= left && x + 16 <= right && sy >= -SmwSharedPicture().top && sy < 224 + SmwSharedPicture().bottom;
   // Check the leader against the previous bubble too: the new target follows
   // every step, so running back into it must not just push it away.
   // The leader can touch the rim by moving back from the resting gap.
@@ -158,8 +159,8 @@ static void Float(void) {
 static void CatchUp(void) {
   // The native camera has a dead zone. Measure the available space *after*
   // its edge slide rather than assuming identical margins on both sides.
-  int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
-  int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
+  int left = mirror_current_layer1_xpos - SmwSharedPicture().left;
+  int right = mirror_current_layer1_xpos + 256 + SmwSharedPicture().right;
   if (wait[0] || wait[1] || flag_sprites_locked || recovery.seat)
     return;
   // A runner at the movement stop cannot cross the clipping plane. Pull
@@ -179,10 +180,10 @@ static void CatchUp(void) {
       Exchange();
     }
     int x = (int16)player_xpos, y = (int16)(player_ypos - mirror_current_layer1_ypos);
-    bool outside = x + 16 <= left || x >= right || y + 32 < -SmwSpriteMarginTop() || y >= 224 + SmwSpriteMarginBottom();
+    bool outside = x + 16 <= left || x >= right || y + 32 < -SmwSharedPicture().top || y >= 224 + SmwSharedPicture().bottom;
     recovery.outside[i] = outside ? recovery.outside[i] + 1 : 0;
     outside = g_coop_warp ? (x < left + 3 || x > right - 19 || y < -30) :
-              (recovery.outside[i] >= 120 || y < -30 - SmwSpriteMarginTop());
+              (recovery.outside[i] >= 120 || y < -30 - SmwSharedPicture().top);
     if (outside && !player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
       if (trace) fprintf(stderr, "catch %u p%d x=%d bounds=%d:%d partner=%d\n", tick, i+1, x, left, right, OtherX());
       Bubble();
@@ -193,10 +194,36 @@ static void CatchUp(void) {
   }
 }
 
+// Both peers advance BOTH cameras. No local resolution or seat choice in
+// the simulation; only presentation selects one. Never move the streamer.
+static CoopView views[2];
+CoopView Coop_View(int seat) {
+  return views[seat];
+}
+
+static void FollowSeats(void) {
+  int w, h;
+  if (!net_active || !SmwLevelExtent(&w, &h)) return;
+  for (int i = 0; i < 2; i++) {
+    CoopView *v = &views[i];
+    int x = (int16)(i ? OtherX() : player_xpos);
+    int y = (int16)(i ? OtherY() : player_ypos);
+    if (wait[i] || (i && outlet.delay)) continue;
+    v->x = FollowAxis(v->x, x, player_relative_position_needed_to_scroll_screen,
+                      6, 6, 16, 224, w - 256);
+    // On horizontal levels the standard vertical scroll waits for a
+    // landing. Keep ordinary jumps steady, but follow high flights.
+    bool air = i ? partner.bytes[0x72] : player_in_air_flag;
+    int up = air && !flag_scroll_up_to_player ? 0 : 3;
+    v->y = FollowAxis(v->y, y, 112, up, 5, 32, 192, h - 224);
+  }
+}
+
 static void BeginPair(void) {
   trace = getenv("SMW_COOP_TRACE") != NULL;
   live = true;
   tick = 0;
+  views[0] = views[1] = (CoopView){mirror_current_layer1_xpos, mirror_current_layer1_ypos};
   memset(&recovery, 0, sizeof recovery);
   memset(held_by, 0, sizeof held_by);
   wait[0] = wait[1] = 0;
@@ -232,6 +259,7 @@ void Coop_Camera(void) {
     return;
   }
   ++tick;
+  FollowSeats();
   Coop_Probe(tick, OtherX(), OtherY(), partner.bytes[0x19], Coop_Reserve(), partner.bytes[0x187a]);
   if (Emerging()) {
     HandleStandardLevelCameraScroll();
@@ -264,10 +292,10 @@ bool Coop_WideBoundary(void) {
   if (!live || flag_side_exits)
     return false;
   int x = (int16)(player_xpos - mirror_current_layer1_xpos);
-  if (x < 8 - SmwSpriteMarginLeft() || (int16)player_xpos < 8)
+  if (x < 8 - SmwSharedPicture().left || (int16)player_xpos < 8)
     player_blocked_flags |= 2;
   int width = (misc_level_layout_flags & 1) ? 512 : camera_last_screen_horiz * 256;
-  if (x > 232 + SmwSpriteMarginRight() || (width && (int16)player_xpos > width - 24))
+  if (x > 232 + SmwSharedPicture().right || (width && (int16)player_xpos > width - 24))
     player_blocked_flags |= 1;
   return true;
 }
@@ -490,5 +518,6 @@ void Coop_Digest(void (*add)(const void *, size_t)) {
   add(&tick, sizeof tick);
   add(&recovery, sizeof recovery);
   add(&outlet, sizeof outlet);
+  add(views, sizeof views);
 }
 #endif

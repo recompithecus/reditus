@@ -3,6 +3,12 @@
 #include "src/recovery.h"
 
 int main(void) {
+  assert(FollowAxis(100, 212, 112, 6, 6, 24, 240, 500) == 100);
+  assert(FollowAxis(100, 255, 112, 6, 6, 24, 240, 500) == 106);
+  assert(FollowAxis(100, 134, 112, 6, 6, 24, 240, 500) == 94);
+  assert(FollowAxis(100, 380, 112, 6, 6, 24, 240, 500) == 140);
+  assert(FollowAxis(100, 0, 112, 6, 6, 24, 240, 500) == 0);
+  assert(FollowAxis(500, 748, 112, 6, 6, 24, 240, 500) == 500);
   assert(Flight(0, 10, 250) == 10);
   assert(Flight(30, 10, 250) == 130);
   assert(Flight(60, 10, 250) == 250);
