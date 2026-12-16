@@ -538,6 +538,12 @@ void SmwScreenShape_EndFrame(Ppu *ppu) {
   int rx[80], ry[80];
   int n = ProbeCollectObjects(rx, ry, 80);
   for (int i = 0; i < 128; i++) {
+    // Owned tiles far from their owner: likely drawn by another object inside its bracket.
+    const OamOwner *ow = OamOwner_Get(i);
+    if (ow->valid && ppu->objHintX[i] != kPpuNoObjHint && i != 56 &&
+        (abs(ppu->objHintX[i] - ow->x) > 96 || abs(ppu->objHintY[i] - ow->y) > 96))
+      fprintf(stderr, "ghost-far f=%d oam=%d tile=%d,%d owner=%d,%d\n", snes_frame_counter, i, ppu->objHintX[i],
+              ppu->objHintY[i], ow->x, ow->y);
     // Visible tiles with no owner: drawn only in the native view now.
     if (ppu->objHintX[i] == kPpuNoObjHint && (ppu->oam[i * 2] >> 8) != 0xf0)
       fprintf(stderr, "ghost-noowner f=%d oam=%d x9=%d y8=%d tile=%04x owner=%d:%d,%d\n", snes_frame_counter, i,
