@@ -42,6 +42,7 @@ static bool SetSkipTally(const char *v) { return SetBool(&g_qol.skip_tally, v); 
 
 static bool SetSkipIntro(const char *v) { return SetBool(&g_qol.skip_intro, v); }
 static bool SetSkipSeenMessages(const char *v) { return SetBool(&g_qol.skip_seen_messages, v); }
+static bool SetPlayTime(const char *v) { return SetBool(&g_qol.play_time, v); }
 
 static bool SetMapSpeed(const char *v) {
   bool off;
@@ -114,12 +115,15 @@ static const QolKey kQolKeys[] = {
   { "SkipTally", "skip-tally", true, SetSkipTally },
   { "SkipIntro", "skip-intro", true, SetSkipIntro },
   { "SkipSeenMessages", "skip-seen-messages", true, SetSkipSeenMessages },
+
+static const QolKey kQolKeys[] = {
   { "MapSpeed", "map-speed", false, SetMapSpeed },
   { "ExitAnywhere", "exit-anywhere", true, SetExitAnywhere },
   { "Rewind", "rewind", true, SetRewind },
   { "RewindSeconds", "rewind-seconds", false, SetRewindSeconds },
   { "Hud", "hud", false, SetHud },
   { "HudHide", "hud-hide", false, SetHudHide },
+  { "PlayTime", "play-time", true, SetPlayTime },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

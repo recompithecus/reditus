@@ -145,6 +145,10 @@ static void TestFeatures(void) {
     Qol_ApplyFlags();
     CHECK(Qol_HudHidden() == (kQolHud_Bonus | kQolHud_Score | kQolHud_YoshiCoins | kQolHud_Lives));
   }
+  {
+    CHECK(!g_qol.skip_seen_messages && g_qol.skip_intro);
+    CHECK(Qol_SetKey("PlayTime", "On") && g_qol.play_time);
+  }
 }
 
 int main(void) {

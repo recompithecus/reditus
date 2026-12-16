@@ -107,21 +107,27 @@ void SmwQol_AfterFrame(bool is_replay) {
     SmwQolMessages_AfterFrame();
   if (g_qol.rewind)
     SmwQolRewind_AfterFrame();
+  if (g_qol.play_time)
+    SmwQolPlayTime_AfterFrame();
 }
 
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
   Canvas c = { canvas, pitch, cw, ch };
   SmwQolToast_Draw(ppu, &c);
+  if (g_qol.play_time)
+    SmwQolPlayTime_Draw(ppu, &c, view_x, view_y);
 }
 
 // True when any [Enhancements] setting that keeps sidecar state is on.
 static bool KeepsSidecar(void) {
-  return g_qol.continue_latest || g_qol.skip_seen_messages;
+  return g_qol.continue_latest || g_qol.skip_seen_messages || g_qol.play_time;
 }
 
 void SmwQol_OnFileChosen(uint8 file, bool has_save) {
   if (g_qol.skip_seen_messages)
     SmwQolMessages_OnFileChosen(file, has_save);
+  if (g_qol.play_time)
+    SmwQolPlayTime_OnFileChosen(file, has_save);
 }
 
 void SmwQol_OnErase(uint8 file) {

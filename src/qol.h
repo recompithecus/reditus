@@ -42,6 +42,7 @@ typedef struct QolConfig {
   uint8_t rewind_seconds;   // RewindSeconds: how far back (1-60, 10 when unset)
   uint8_t hud;       // Hud: Normal, Minimal (lives, item box, time, coins) or Hidden
   uint8_t hud_hide;  // HudHide: groups hidden on top of Hud (kQolHud_* bits)
+  bool play_time;        // PlayTime: count play time per save file, show it in the file select
 } QolConfig;
 
 extern QolConfig g_qol;
