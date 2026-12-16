@@ -76,6 +76,11 @@ void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, i
 // and fills the body grey: an empty slot with the glyph's own shape, opaque, so it also
 // covers a glyph the game drew there.
 void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright) {
+  Collect_DrawGlyphAlpha(c, ppu, x, y, tile, pal, style, bright, 256);
+}
+
+void Collect_DrawGlyphAlpha(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright,
+                            int alpha) {
   int base = PPU_bgTileAdr(ppu, 2);
   for (int r = 0; r < 8; r++) {
     uint16 w = ppu->vram[(base + tile * 8 + r) & 0x7fff];
@@ -87,7 +92,7 @@ void Collect_DrawGlyph(Canvas *c, Ppu *ppu, int x, int y, int tile, const uint16
       uint16 col = pal[ci];
       if (style == kGlyph_Dim)
         col = ci == 1 ? pal[1] : ci == 2 ? 0x1084 : 0x2529;
-      Collect_Put(c, x + i, y + r, Collect_ToRgb(col, bright), 256);
+      Collect_Put(c, x + i, y + r, Collect_ToRgb(col, bright), alpha);
     }
   }
 }
