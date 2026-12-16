@@ -33,7 +33,7 @@ typedef struct {
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
 static Packet out = {.protocol = 0x33504e52, .delay = 3};
-static const NetplayTransport *link;
+static const NetplayTransport *transport;
 static void *ctx;
 static const char *address;
 static bool tailcat, solo;
@@ -46,18 +46,18 @@ bool net_active, net_guest;
 uint8_t net_apu;
 
 static void Send(void) {
-  if ((net_guest || out.echo) && !link->send(ctx, (const uint8_t *)&out, sizeof out)) {
+  if ((net_guest || out.echo) && !transport->send(ctx, (const uint8_t *)&out, sizeof out)) {
     fprintf(stderr, "netplay: transport send failed\n");
     exit(1);
   }
 }
 
 void Net_Close(void) {
-  if (link) {
+  if (transport) {
     if (!out.stop) out.stop = Quit;
     for (int i = 0; i < 3; i++) Send();
-    link->close(ctx);
-    link = NULL;
+    transport->close(ctx);
+    transport = NULL;
   }
   if (stream) fclose(stream);
   stream = NULL;
@@ -292,10 +292,10 @@ static void Wait(bool boot) {
   uint32_t input_wait = 0, hash_wait = 0;
   Send();
   for (;;) {
-    if (!link->poll(ctx)) Fail("transport lost");
+    if (!transport->poll(ctx)) Fail("transport lost");
     for (int i = 0; i < Window; i++) {
       Packet p;
-      int n = link->receive(ctx, (uint8_t *)&p, sizeof p);
+      int n = transport->receive(ctx, (uint8_t *)&p, sizeof p);
       if (n < 0) Fail("transport receive failed");
       if (!n) break;
       if (n == sizeof p) Receive(&p);
@@ -358,8 +358,8 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size) {
     BuildIdentity();
     Hash(rom, size, out.rom);
     if (RAND_bytes((uint8_t *)&out.nonce, sizeof out.nonce) != 1 || !out.nonce) Fail("nonce failed");
-    link = tailcat ? netplay_tailcat(&ctx) : netplay_udp(&ctx);
-    if (!link || !link->open(ctx) || !link->connect(ctx, !net_guest, net_guest ? address : "27886"))
+    transport = tailcat ? netplay_tailcat(&ctx) : netplay_udp(&ctx);
+    if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, net_guest ? address : "27886"))
       Fail("cannot start transport");
     out.end = received = out.delay;
     Wait(true);
@@ -411,7 +411,7 @@ void Net_AfterFrame(void) {
   fprintf(stderr, "netplay: check %u ", frame);
   for (int i = 0; i < 32; i++) fprintf(stderr, "%02x", check->digest[i]);
   fprintf(stderr, " stalls=%u wait_ms=%u hash_stalls=%u matched=%u\n", stalls, waited, hash_stalls, matched);
-  if (link) Send();
+  if (transport) Send();
   Compare();
 }
 #endif
