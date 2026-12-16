@@ -41,6 +41,9 @@ void Collect_Put(Canvas *c, int x, int y, uint32 rgb, int alpha) {
   if (x < 0 || y < 0 || x >= c->w || y >= c->h)
     return;
   uint32 *p = (uint32 *)(c->p + (ptrdiff_t)y * c->pitch + (ptrdiff_t)x * 4);
+  // Drawn over the picture: with motion interpolation it stays still on in-between
+  // pictures, whatever moved under it (a caller that moves it marks it again after).
+  MotionPpu_MarkCanvasPixel(false, x, y);
   if (alpha >= 256) {
     *p = rgb;
     return;
