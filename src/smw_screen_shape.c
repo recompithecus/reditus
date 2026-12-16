@@ -522,8 +522,9 @@ static void ProbeYoshi(Ppu *ppu) {
     if (spr_spriteid[k] != id || !spr_current_status[k])
       continue;
     int rx = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos), ry = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos);
-    fprintf(stderr, "yoshi f=%d slot=%d id=%02x st=%d c2=%d 1534=%02x ram=%d,%d ride=%d tiles:", snes_frame_counter, k, id,
-            spr_current_status[k], spr_table00c2[k], spr_table1534[k], rx, ry, player_riding_yoshi_flag);
+    fprintf(stderr, "yoshi f=%d slot=%d id=%02x st=%d c2=%d 1534=%02x world=%d,%d ram=%d,%d ride=%d tiles:", snes_frame_counter,
+            k, id, spr_current_status[k], spr_table00c2[k], spr_table1534[k], GetSprXPos(k), GetSprYPos(k), rx, ry,
+            player_riding_yoshi_flag);
     for (int i = 0; i < 128; i++) {
       int y8 = ppu->oam[i * 2] >> 8, x8 = ppu->oam[i * 2] & 0xff;
       int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
