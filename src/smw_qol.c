@@ -85,10 +85,15 @@ void SmwQol_BeforeFrame(void) {
     SmwQolRetry_BeforeFrame();
 }
 
+bool SmwQol_WantFastForward(void) {
+  return g_qol.skip_tally && SmwQolTally_WantFastForward();
+}
+
 void SmwQol_AfterFrame(bool is_replay) {
   if (g_qol.continue_latest)
     SmwQolContinue_AfterFrame();
   SmwQolToast_Tick();
+  SmwQolTally_AfterFrame();
 }
 
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {

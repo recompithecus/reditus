@@ -30,6 +30,11 @@ void SmwQol_OnSave(uint8 file);  // SaveGame wrote this file to SRAM
 // pixel, cw x ch; (view_x, view_y): the native view's corner in it).
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);
 bool SmwQol_SaveEveryExit(void);  // OwProcess02_HandleLevelBeaten: treat this exit as a save tile
+// True while the frontend should run the game's frames back to back, unseen (SkipTally,
+// smw_qol_tally.c).
+bool SmwQol_WantFastForward(void);
+bool SmwQolTally_WantFastForward(void);
+void SmwQolTally_AfterFrame(void);
 
 // --- shared between the smw_qol*.c files ---
 

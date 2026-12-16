@@ -38,10 +38,13 @@ static bool SetContinue(const char *v) { return SetBool(&g_qol.continue_latest, 
 static bool SetSaveEveryExit(const char *v) { return SetBool(&g_qol.save_every_exit, v); }
 static bool SetRetry(const char *v) { return SetBool(&g_qol.retry, v); }
 
+static bool SetSkipTally(const char *v) { return SetBool(&g_qol.skip_tally, v); }
+
 static const QolKey kQolKeys[] = {
   { "Continue", "continue", true, SetContinue },
   { "SaveAfterLevel", "save-after-level", true, SetSaveEveryExit },
   { "Retry", "retry", true, SetRetry },
+  { "SkipTally", "skip-tally", true, SetSkipTally },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

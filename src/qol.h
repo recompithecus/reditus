@@ -20,6 +20,7 @@ typedef struct QolConfig {
   bool continue_latest;  // Continue: start in the newest save
   bool save_every_exit;  // SaveAfterLevel: save after every cleared exit, no prompt
   bool retry;  // Retry: a death restarts the level at once
+  bool skip_tally;  // SkipTally: the goal sequence ends right after the tape
 } QolConfig;
 
 extern QolConfig g_qol;

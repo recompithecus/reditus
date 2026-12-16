@@ -81,6 +81,15 @@ static void TestFeatures(void) {
     Qol_ApplyFlags();
     CHECK(!g_qol.retry);
   }
+  {
+    CHECK(Qol_SetKey("SkipTally", "On") && g_qol.skip_tally);
+    char msg[128];
+    char *a[] = { "--skip-tally" };
+    g_qol.skip_tally = false;
+    CHECK(Qol_TakeFlag(1, a, msg, sizeof(msg)) == 1);
+    Qol_ApplyFlags();
+    CHECK(g_qol.skip_tally);
+  }
 }
 
 int main(void) {
