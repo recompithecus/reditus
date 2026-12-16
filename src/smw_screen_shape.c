@@ -565,6 +565,24 @@ static void ResetDrawnRecord(Ppu *ppu) {
   }
 }
 
+// SMW_PROBE_KIND=1: the screen kind, game mode and PPU mode whenever one changes, and
+// every 60 frames (which screens keep the native frame, and why).
+static void ProbeKind(Ppu *ppu) {
+  static int enabled = -1, last = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_PROBE_KIND") != NULL;
+  if (!enabled)
+    return;
+  int key = g_screen_kind | misc_game_mode << 4 | PPU_mode(ppu) << 12 | (misc_nmito_use_flag & 0xc1) << 16;
+  if (key == last && snes_frame_counter % 60)
+    return;
+  last = key;
+  fprintf(stderr, "kind f=%d gm=%02x kind=%d ppumode=%d nmito=%02x levelmode=%02x tm=%02x ts=%02x cam=%d,%d\n",
+          snes_frame_counter, misc_game_mode, g_screen_kind, PPU_mode(ppu), misc_nmito_use_flag,
+          misc_level_mode_setting, ppu->screenEnabled[0], ppu->screenEnabled[1], mirror_current_layer1_xpos,
+          mirror_current_layer1_ypos);
+}
+
 int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ResetDrawnRecord(ppu);
   ppu->extended = false;
@@ -578,6 +596,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     ppu->layerShiftX[i] = ppu->layerShiftY[i] = 0;
   ppu->layerAllMargin = 0;
   UpdateScreenKind();  // also latched per logic step (SmwScreenShape_WantMineOnly)
+  ProbeKind(ppu);
   if (!SmwScreenShape_WantMargins(ppu))
     return 0;
   int ex = g_screen_extra_x, ey = g_screen_extra_y;
