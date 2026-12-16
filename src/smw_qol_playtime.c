@@ -1,7 +1,7 @@
 // Play time (PlayTime): per save file, counted in game frames while the game is played
 // (on the map or in a level, not paused, not in the title or the file select), kept in
 // the sidecar, and shown in the file select beside each file as hours and minutes
-// ("2H05M"), in the game's font.
+// ("2H05", the 5 columns left of the line), in the game's font.
 //
 // The count is in the sidecar's "time" line of the file, written when the game saves the
 // file and every minute of play (so a quit loses at most a minute). A file with no save
@@ -26,10 +26,11 @@ enum {
   kFramesPerMinute = 3606,  // 60.0988 frames a second
 };
 
-// Where each file's line is in the file select (BG3 tile rows of the native view) and
-// the column the time starts at (after the exit count).
-static const uint8 kFileRow[kQolFiles] = { 8, 10, 12 };
-enum { kTimeCol = 20 };
+// Where each file's line is in the file select (BG3 tile rows of the native view,
+// measured: "MARIO A ... 1" at row 15, B 17, C 19; "EMPTY" ends at column 26) and the
+// column the time starts at, after the exit count or EMPTY.
+static const uint8 kFileRow[kQolFiles] = { 15, 17, 19 };
+enum { kTimeCol = 27 };
 
 static int g_file = -1;
 static int g_unsaved;
@@ -78,7 +79,7 @@ void SmwQolPlayTime_Draw(struct Ppu *ppu, Canvas *c, int view_x, int view_y) {
     if (minutes >= 100 * 60)
       snprintf(text, sizeof(text), "99H+");
     else
-      snprintf(text, sizeof(text), "%dH%02dM", (int)(minutes / 60), (int)(minutes % 60));
+      snprintf(text, sizeof(text), "%dH%02d", (int)(minutes / 60), (int)(minutes % 60));
     for (int i = 0; text[i]; i++)
       Collect_DrawGlyph(c, ppu, view_x + (kTimeCol + i) * 8, view_y + kFileRow[f] * 8, FontTile(text[i]), kWhite,
                         kGlyph_Normal, 15);
