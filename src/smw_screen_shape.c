@@ -133,6 +133,8 @@ static int Layer3Tile(Ppu *ppu, int wx, int wy) {
 static int SmwMarginTile(Ppu *ppu, int layer, int wx, int wy) {
   if (layer == 2)
     return Layer3Tile(ppu, wx, wy);
+  if (ppu->bg3ClipToView && (misc_nmito_use_flag & 0x80))
+    return kPpuMarginTile_Empty;  // a boss room's status bar lines: its BG1 rows there hold other things
   if (layer > 2)
     return kPpuMarginTile_Vram;
   const LayerSource *src = &g_layer[layer];
