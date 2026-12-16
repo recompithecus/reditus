@@ -1,3 +1,4 @@
+#include "netplay.h"
 #include "coop.h"
 // "More world, same pixels" for SMW levels.
 //
@@ -203,7 +204,8 @@ static int16 ClampI16(int v) {
 // ---------------------------------------------------------------------------------------
 // The picture: the native view plus margins. Near a level bound the margins go
 // asymmetric so the picture slides against the bound and always shows level
-// (ScreenShape_PlaceMargin). Rendering and sprite activation use the same picture.
+// (ScreenShape_PlaceMargin). Rendering and simulation clamp independently around
+// the same unmodified native camera. Only simulation sees the whole union.
 
 typedef struct SmwPicture {
   int left, right, top, bottom;  // margin columns / rows around the native view
@@ -873,9 +875,12 @@ static bool SpriteMarginsLive(void) {
   return g_sprite_margins_live;
 }
 
+static int ActiveX(void) { return net_active ? net_extra_x : g_screen_extra_x; }
+static int ActiveY(void) { return net_active ? net_extra_y : g_screen_extra_y; }
+
 static SmwPicture SpritePicture(void) {
   SmwPicture none = { 0, 0, 0, 0 };
-  return SpriteMarginsLive() ? ComputePicture(g_screen_extra_x, g_screen_extra_y) : none;
+  return SpriteMarginsLive() ? ComputePicture(ActiveX(), ActiveY()) : none;
 }
 
 int SmwSpriteMarginLeft(void) { return SpritePicture().left; }
@@ -926,7 +931,7 @@ bool SmwScreenShape_WantMineOnly(void) {
   UpdateScreenKind();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
   bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
-  g_sprite_margins_live = (g_screen_extra_x > 0 || g_screen_extra_y > 0) &&
+  g_sprite_margins_live = (ActiveX() > 0 || ActiveY() > 0) &&
       level && !(misc_nmito_use_flag & 0x80);
   return Coop_Frame() || g_sprite_margins_live;
 }

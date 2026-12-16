@@ -214,9 +214,9 @@ static void UpdateScreenShape(void) {
   if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED)
     w = h = 0;
   bool smw = g_rtl_game_info->game_id == kGameID_SMW;
-  ScreenShape_Solve(w, h, smw ? kSmwScreenShapeNoCap : 0, smw ? kSmwScreenShapeNoCap : 0,
+  int cap = smw ? kSmwScreenShapeNoCap : 0;
+  ScreenShape_Solve(w, h, net_active ? net_extra_x : cap, net_active ? net_extra_y : cap,
                     (ScreenShapeMode)g_config.screen_shape, &g_shape);
-  if (net_active) Net_Place(&g_shape, w, h);
   g_snes_width = g_shape.picture_width;
   g_snes_height = g_shape.picture_height;
   g_present_rect = (SDL_Rect){ g_shape.dst_x, g_shape.dst_y, g_shape.dst_w, g_shape.dst_h };
