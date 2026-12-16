@@ -515,10 +515,14 @@ static void ProbeYoshi(Ppu *ppu) {
             spr_table00c2[k], rx, ry, player_riding_yoshi_flag);
     for (int i = 0; i < 128; i++) {
       int y8 = ppu->oam[i * 2] >> 8, x8 = ppu->oam[i * 2] & 0xff;
-      if (y8 == 0xf0 || ppu->objHintX[i] == kPpuNoObjHint || abs(ppu->objHintX[i] - rx) > 40 || abs(ppu->objHintY[i] - ry) > 48)
-        continue;
       int hi = (ppu->highOam[i >> 2] >> ((i & 3) * 2)) & 1;
-      fprintf(stderr, " %d:snes=%d,%d drawn=%d,%d", i, hi ? x8 - 256 : x8, y8, ppu->objDrawnX[i], ppu->objHintY[i]);
+      int sx = hi ? x8 - 256 : x8;  // the SNES's reading; near Yoshi by the low bytes too
+      bool near_low = ((x8 - rx) & 0xff) < 40 || ((rx - x8) & 0xff) < 40;
+      if (y8 == 0xf0 || abs(((y8 - ry + 128) & 0xff) - 128) > 48 || !near_low)
+        continue;
+      const OamOwner *o = OamOwner_Get(i);
+      fprintf(stderr, " %d:snes=%d,%d hint=%d,%d drawn=%d owner=%d:%d,%d", i, sx, y8, ppu->objHintX[i], ppu->objHintY[i],
+              ppu->objDrawnX[i], o->valid, o->x, o->y);
     }
     fprintf(stderr, "\n");
   }
