@@ -7,6 +7,7 @@
 #include "common_rtl.h"
 #include "smw_rtl.h"
 #include "smw_screen_shape.h"
+#include "smw_collect_draw.h"
 #include "variables.h"
 
 QolSave g_qol_save;
@@ -71,17 +72,25 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {
 
 bool SmwQol_WantMineOnly(void) {
   bool shape = SmwScreenShape_WantMineOnly();  // latched every frame: always ask it
-  return shape;
+  return shape || (g_qol.save_every_exit && SmwQolSave_WantMineOnly());
 }
 
 void SmwQol_BeforeFrame(void) {
   if (g_qol.continue_latest)
     SmwQolContinue_BeforeFrame();
+  if (g_qol.save_every_exit)
+    SmwQolSave_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {
   if (g_qol.continue_latest)
     SmwQolContinue_AfterFrame();
+  SmwQolToast_Tick();
+}
+
+void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
+  Canvas c = { canvas, pitch, cw, ch };
+  SmwQolToast_Draw(ppu, &c);
 }
 
 // True when any [Enhancements] setting that keeps sidecar state is on.

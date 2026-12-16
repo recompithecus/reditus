@@ -61,6 +61,18 @@ static void TestFeatures(void) {
   Qol_SetKey("Continue", "On");  // the ini says On ...
   Qol_ApplyFlags();
   CHECK(!g_qol.continue_latest);  // ... the flag wins
+  CHECK(Qol_SetKey("SaveAfterLevel", "On") && g_qol.save_every_exit);
+  char *a[] = { "--save-after-level", "off" };
+  CHECK(Qol_TakeFlag(2, a, msg, sizeof(msg)) == 2);
+  Qol_ApplyFlags();
+  CHECK(!g_qol.save_every_exit);
+  // Toast: bottom centre, 16 px up, inside the picture at every size.
+  QolRect r = Qol_ToastPlan(256, 224, 5);
+  CHECK(r.w == 48 && r.h == 16 && r.x == 104 && r.y == 224 - 16 - 16);
+  r = Qol_ToastPlan(537, 243, 5);
+  CHECK(r.x == (537 - 48) / 2 && r.y + r.h == 243 - 16);
+  r = Qol_ToastPlan(20, 10, 5);
+  CHECK(r.x == 0 && r.y == 0 && r.w == 20 && r.h == 10);
 }
 
 int main(void) {

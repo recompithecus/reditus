@@ -1,4 +1,5 @@
 #include "consts.h"
+#include "smw_qol.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -754,7 +755,9 @@ void OwProcess02_HandleLevelBeaten() {  // 048f87
     }
   }
 
-  while (a != kOwTriggerSaveTiles_048F7F[v0]) {
+  // Enhancement SaveAfterLevel: every cleared exit fills the save buffer as a save tile does.
+  bool save_every_exit = SmwQol_SaveEveryExit();
+  while (!save_every_exit && a != kOwTriggerSaveTiles_048F7F[v0]) {
     if ((--v0 & 0x80) != 0)
       goto LABEL_10;
   }

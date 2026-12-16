@@ -26,6 +26,10 @@ void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
 // Game hooks (C side).
 void SmwQol_OnSave(uint8 file);  // SaveGame wrote this file to SRAM
+// Draws the enhancements' overlays over the finished frame (canvas: the picture's top-left
+// pixel, cw x ch; (view_x, view_y): the native view's corner in it).
+void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);
+bool SmwQol_SaveEveryExit(void);  // OwProcess02_HandleLevelBeaten: treat this exit as a save tile
 
 // --- shared between the smw_qol*.c files ---
 
@@ -38,5 +42,15 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 void SmwQolContinue_BeforeFrame(void);
 void SmwQolContinue_AfterFrame(void);
 int SmwQolContinue_NewestFile(void);
+// Toast (smw_qol_toast.c).
+struct Canvas;
+void SmwQolToast_Show(const char *text);
+void SmwQolToast_Tick(void);
+bool SmwQolToast_Visible(void);
+void SmwQolToast_Draw(struct Ppu *ppu, struct Canvas *c);
+
+// Save after every exit (smw_qol_save.c).
+bool SmwQolSave_WantMineOnly(void);
+void SmwQolSave_BeforeFrame(void);
 
 #endif  // SMW_SMW_QOL_H_
