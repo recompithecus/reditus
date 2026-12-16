@@ -234,6 +234,7 @@ static void Receive(const Packet *p) {
 
 static void Wait(bool boot) {
   uint32_t start = SDL_GetTicks(), last = start;
+  uint32_t input_wait = 0, hash_wait = 0;
   Send();
   for (;;) {
     if (!link->poll(ctx)) Fail("transport lost");
@@ -246,11 +247,18 @@ static void Wait(bool boot) {
     }
     uint32_t now = SDL_GetTicks();
     if (boot ? connected : received > frame && matched == out.check) {
-      if (!boot && now - start >= 16) { stalls++; waited += now - start; }
+      if (!boot && now - start >= 16) {
+        stalls++;
+        waited += now - start;
+        fprintf(stderr, "netplay: wait frame=%u ms=%u input_polls=%u hash_polls=%u\n",
+                frame, now - start, input_wait, hash_wait);
+      }
       return;
     }
     if (now - start > (boot ? 120000 : 10000)) Fail("peer timeout");
     if (now - last >= (boot ? 50 : 8)) { Send(); last = now; }
+    input_wait += received <= frame;
+    hash_wait += matched != out.check;
     SDL_PumpEvents();
     if (SDL_HasEvent(SDL_QUIT)) Fail("closed");
     SDL_Delay(1);
@@ -326,12 +334,15 @@ void Net_AfterFrame(void) {
   ++frame;
 #ifdef NETPLAY_DIAGNOSTICS
   const char *fault = getenv("SMW_NET_FLIP");
-  if (fault && frame == strtoul(fault, NULL, 10)) {
-    g_ram[0x1fffe] ^= 1;
-    fprintf(stderr, "netplay: diagnostic RAM bit flip frame %u\n", frame);
+  if (net_guest && fault && frame == strtoul(fault, NULL, 10)) {
+    g_ram[0xf34] ^= 1;  // player_mario_score_lo: persists during idle level play
+    fprintf(stderr, "netplay: guest score bit flip frame=%u score_lo=%u\n", frame, g_ram[0xf34]);
   }
 #endif
   if (frame % Period) return;
+#ifdef NETPLAY_DIAGNOSTICS
+  fprintf(stderr, "netplay: score frame=%u score_lo=%u\n", frame, g_ram[0xf34]);
+#endif
   Begin();
   Add(g_ram, sizeof g_ram);
   Add(g_sram, g_sram_size);
