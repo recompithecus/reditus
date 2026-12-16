@@ -34,7 +34,12 @@ typedef struct QolKey {
   bool (*set)(const char *v);
 } QolKey;
 
+static bool SetCompanionPort(const char *v) { return SetBool(&g_qol.companion_port, v); }
+static bool SetCompanionWrites(const char *v) { return SetBool(&g_qol.companion_writes, v); }
+
 static const QolKey kQolKeys[] = {
+  { "CompanionPort", "companion-port", true, SetCompanionPort },
+  { "CompanionWrites", "companion-writes", true, SetCompanionWrites },
   { NULL },
 };
 enum { kQolKeyCount = sizeof(kQolKeys) / sizeof(kQolKeys[0]) - 1 };

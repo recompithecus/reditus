@@ -46,6 +46,9 @@ static void TestSidecar(void) {
 
 // Each feature adds the cases for its own keys here.
 static void TestFeatures(void) {
+  memset(&g_qol, 0, sizeof(g_qol));
+  CHECK(Qol_SetKey("CompanionPort", "On") && g_qol.companion_port && !g_qol.companion_writes);
+  CHECK(Qol_SetKey("CompanionWrites", "On") && g_qol.companion_writes);
 }
 
 int main(void) {

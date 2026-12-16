@@ -32,4 +32,8 @@ void SmwQol_WriteSidecar(void);
 // Runs fn on RAM between frames and records the changed bytes (see above).
 void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 
+// Companion port (smw_qol_companion.c).
+void SmwQolCompanion_Start(const char *title);
+void SmwQolCompanion_BeforeFrame(void);
+
 #endif  // SMW_SMW_QOL_H_

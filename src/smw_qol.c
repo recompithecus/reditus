@@ -37,6 +37,8 @@ void SmwQol_Init(const char *title) {
   snprintf(g_path_bak, sizeof(g_path_bak), "%s.bak", g_path);
   memset(&g_qol_save, 0, sizeof(g_qol_save));
   g_qol_save.last_file = -1;
+  if (g_qol.companion_port)
+    SmwQolCompanion_Start(title);
   FILE *f = fopen(g_path, "rb");
   if (!f)
     return;
@@ -75,6 +77,8 @@ bool SmwQol_WantMineOnly(void) {
 }
 
 void SmwQol_BeforeFrame(void) {
+  if (g_qol.companion_port)
+    SmwQolCompanion_BeforeFrame();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {

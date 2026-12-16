@@ -17,7 +17,8 @@ enum {
 };
 
 typedef struct QolConfig {
-  bool unused;  // each feature adds its settings here
+  bool companion_port;    // CompanionPort: serve a second-screen companion on a local socket
+  bool companion_writes;  // CompanionWrites: allow a companion to write after it asks
 } QolConfig;
 
 extern QolConfig g_qol;
