@@ -1,7 +1,7 @@
 // Test aids for reaching boss rooms and castle scenes. Off unless set.
 //
-// SMW_TEST_LEVEL=N (hex level number, as Lunar Magic numbers them): the next level entered
-// from the overworld loads level N instead. C code only: run without the ROM cross-check
+// SMW_TEST_LEVEL=N (hex level number, as Lunar Magic numbers them): the first level entered
+// from the overworld (game mode 11) loads level N instead. C code only: run without the ROM cross-check
 // (the ROM loads the map's level), then save a snapshot in the room for checked runs.
 // SMW_TEST_LIST_LEVELS=1: at the first level load, prints every level's header mode, its
 // special flags and the first sprites of its sprite list, then goes on.
@@ -41,7 +41,7 @@ uint16 SmwTest_LevelOverride(uint16 level) {
     listed = 1, ListLevels();
   static int used;
   const char *v = getenv("SMW_TEST_LEVEL");
-  if (used || !v)
+  if (used || !v || misc_game_mode != 0x11)  // not the title's own level (loaded in game mode 03)
     return level;
   used = 1;
   uint16 n = (uint16)strtol(v, NULL, 16);
