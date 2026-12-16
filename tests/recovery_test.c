@@ -19,5 +19,8 @@ int main(void) {
       assert(cy - 16 >= 44 && cy + 16 < h);
     }
   }
+  assert(ShowPartner(1, 0, 2) && !ShowPartner(1, 0, 1));
+  assert(ShowPartner(1, 1, 1) && !ShowPartner(1, 1, 2));
+  assert(ShowPartner(0, 0, 1) && ShowPartner(0, 0, 2));
   puts("recovery: ok");
 }

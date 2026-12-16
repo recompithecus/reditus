@@ -91,6 +91,7 @@ static void Bubble(void) {
   recovery.outside[second] = 0;
   recovery.y = (int16)player_ypos;
   recovery.seat = second + 1;
+  recovery.leader = 0;
   recovery.age = 0;
   if (trace) fprintf(stderr, "bubble %u p%d start=%d,%d leader=%d,%d\n", tick, second+1, recovery.x, recovery.y, OtherX(), OtherY());
   Join(recovery.x, recovery.y, player_current_power_up, player_current_item_box, 0);
@@ -119,7 +120,8 @@ static void Float(void) {
   bool visible = x >= left && x + 16 <= right && sy >= -SmwSpriteMarginTop() && sy < 224 + SmwSpriteMarginBottom();
   // Check the leader against the previous bubble too: the new target follows
   // every step, so running back into it must not just push it away.
-  bool touch = abs(leader - recovery.x) < 16 && abs(top - recovery.y) < 23;
+  // The leader can touch the rim by moving back from the resting gap.
+  bool touch = abs(leader - recovery.x) < 24 && abs(top - recovery.y) < 26;
   if (t >= 60) { recovery.x = x; recovery.y = y; }
   if (visible && ((action && dx <= 32 && dy <= 32) || (t > 10 && ((dx < 16 && dy < 23) || (t > 60 && touch))))) {
     recovery.popped = recovery.seat;

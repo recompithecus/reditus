@@ -114,7 +114,7 @@ typedef struct { int frame, fade, x, y, dx, dy; } Marker;
 static Marker markers[2];
 
 static void Indicator(Canvas *c, Ppu *ppu, int seat, int x, int y, int bright) {
-  if (!g_coop_markers || (net_active && seat == (net_guest ? 1 : 2))) return;
+  if (!g_coop_markers || !ShowPartner(net_active, net_guest, seat)) return;
   Marker *m = &markers[seat - 1];
   int dx = x < 0 ? -1 : x >= c->w;
   int dy = y < 0 ? -1 : y >= c->h;
