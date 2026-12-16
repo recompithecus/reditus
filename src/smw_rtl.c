@@ -7,6 +7,8 @@
 #include "src/funcs.h"
 #include "smw_screen_shape.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
+#include "qol_present.h"
 #include <limits.h>
 
 const uint8 *ptr_layer1_data;
@@ -96,6 +98,13 @@ void SmwDrawPpuFrame(void) {
   uint8 *canvas = g_ppu->renderBuffer - (ptrdiff_t)g_screen_extra_y * pitch - g_screen_extra_x * 4;
   int rows_after;
   int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
+  // Native frame toggle: the status bar in its own place, as the 256x224 view shows it
+  // (screen shape docks its groups to the picture's edges, outside that view).
+  if (QolPresent_NativeShown()) {
+    for (int g = 0; g < g_ppu->hudGroupCount; g++)
+      g_ppu->hudGroups[g].shift = 0;
+    g_ppu->objOffsetX[56] = 0;
+  }
   int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
   int bg3_row = g_ppu->extended ? SmwScreenShape_Bg3RowOffset() : 0;
   g_ppu->bg3LineOffset = shift + bg3_row;
@@ -103,6 +112,7 @@ void SmwDrawPpuFrame(void) {
   int first = 1 - rows, last = 224 + rows_after;
   int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
 
+  SmwQolHud_BeforeDraw(g_ppu);  // before the collectibles' HUD, put back after it
   SmwCollect_BeforeDraw(g_ppu);
   ppu_runLine(g_ppu, 0);
   SmwHdmaLine(hdma_chans);
@@ -129,8 +139,11 @@ void SmwDrawPpuFrame(void) {
   // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
   int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
   int view_y = g_ppu->extended ? rows : g_screen_extra_y;
+  QolPresent_SetNativeView(view_x, view_y);  // the native frame toggle shows this view
   Coop_Render(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
   SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
+  SmwQolHud_AfterDraw(g_ppu);
+  SmwQol_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 
 void SmwRunOneFrameOfGame(void) {

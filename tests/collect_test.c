@@ -45,7 +45,11 @@ static void TestRoundTrip(void) {
   EXPECT(n > 0 && strlen(g_buf) == n);
   EXPECT(strncmp(g_buf, "smw-collect 1\n", 14) == 0);
   EXPECT(Collect_Parse(g_buf, &g_b));
-  EXPECT(memcmp(&g_a, &g_b, sizeof(g_a)) == 0);
+  for (int i = 0; i < kCollectFiles; i++) {  // field by field: CollectCoin has padding
+    EXPECT(g_a.file[i].count == g_b.file[i].count);
+    for (int j = 0; j < g_a.file[i].count; j++)
+      EXPECT(Collect_Same(g_a.file[i].coins[j], g_b.file[i].coins[j]));
+  }
   // Too small a buffer writes nothing.
   EXPECT(Collect_Serialize(&g_a, g_buf, 20) == 0);
 }
@@ -224,7 +228,46 @@ static void TestBannerPlan(void) {
   EXPECT(!b.split && b.block_x == 42);
 }
 
+static int ProvideTwo(char out[][kCollectLineChars], int max) {
+  int n = 0;
+  if (n < max) snprintf(out[n++], kCollectLineChars, "PLAYED 2H05M");
+  if (n < max) snprintf(out[n++], kCollectLineChars, "ACHIEVEMENTS 1 OF 3");
+  return n;
+}
+static int ProvideTooMany(char out[][kCollectLineChars], int max) {
+  for (int i = 0; i < max; i++)
+    memset(out[i], 'X', kCollectLineChars);  // no NUL: the gatherer ends the line
+  return max + 5;
+}
+static int ProvideNegative(char out[][kCollectLineChars], int max) {
+  (void)out, (void)max;
+  return -3;
+}
+
+static void TestProviders(void) {
+  static char out[8][kCollectLineChars];
+  CollectLinesFunc *ps[] = { ProvideTwo, NULL, ProvideNegative, ProvideTooMany };
+  int n = Collect_GatherLines(ps, 4, out, 8);
+  EXPECT(n == 8);  // 2 + 0 + 0 + the 6 lines left
+  EXPECT(!strcmp(out[0], "PLAYED 2H05M") && !strcmp(out[1], "ACHIEVEMENTS 1 OF 3"));
+  EXPECT(strlen(out[7]) == kCollectLineChars - 1);
+  EXPECT(Collect_GatherLines(ps, 4, out, 0) == 0);
+  CollectLinesFunc *two[] = { ProvideTwo, ProvideTwo };
+  EXPECT(Collect_GatherLines(two, 2, out, 3) == 3);  // the second gets the one row left
+
+  static char in[3][kCollectLineChars] = { "ALL FIVE COINS IN YOSHI'S ISLE", "", "SUPERCALIFRAGILISTICEXPIALIDOC" };
+  static char w[16][kCollectLineChars];
+  n = Collect_WrapLines(in, 3, 31, w, 16);
+  EXPECT(n == 3 && !strcmp(w[0], "ALL FIVE COINS IN YOSHI'S ISLE") && w[1][0] == 0);
+  n = Collect_WrapLines(in, 3, 10, w, 16);  // a 10-tile row: words wrap, a long word is cut
+  EXPECT(!strcmp(w[0], "ALL FIVE") && !strcmp(w[1], "COINS IN") && !strcmp(w[2], "YOSHI'S") && !strcmp(w[3], "ISLE"));
+  EXPECT(n == 8 && w[4][0] == 0 && !strcmp(w[5], "SUPERCALIF") && !strcmp(w[7], "EXPIALIDOC"));
+  EXPECT(Collect_WrapLines(in, 3, 10, w, 2) == 2);  // never past max
+  EXPECT(Collect_WrapLines(in, 3, 0, w, 16) == 0);
+}
+
 int main(void) {
+  TestProviders();
   TestChecklistPlanFits();
   TestChecklistPaging();
   TestBannerPlan();

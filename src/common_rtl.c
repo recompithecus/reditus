@@ -5,6 +5,7 @@
 #include "util.h"
 #include "config.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
 #include "snes/snes.h"
 #include <SDL.h>
 
@@ -478,6 +479,7 @@ bool RtlRunFrame(uint32 inputs) {
         StateRecorder_RecordPatchByte(&state_recorder, &g_ram[kSmwRam_my_flags], 1);
       }
       SmwCollect_BeforeFrame();
+      SmwQol_BeforeFrame();
     }
   }
   g_snes->input1_currentState = inputs & 0xfff;
@@ -507,8 +509,10 @@ bool RtlRunFrame(uint32 inputs) {
   RtlRunFrameCompare();
   g_perf_game_ticks = SDL_GetPerformanceCounter() - perf_t0;
   RtlLogRamHash(is_replay);
-  if (game_id == kGameID_SMW)
+  if (game_id == kGameID_SMW) {
     SmwCollect_AfterFrame(is_replay);
+    SmwQol_AfterFrame(is_replay);
+  }
 
   snes_frame_counter++;
 
@@ -538,6 +542,28 @@ static void RtlLoadFromFile(FILE *f, bool replay) {
   StateRecorder_Load(&state_recorder, f, replay);
   ppu_copy(g_my_ppu, g_snes->ppu);
 
+  RtlApuUnlock();
+}
+
+// The whole game state (the snapshot format's state part, without the replay log) into
+// `out` (its buffer is reused), and back. The Rewind enhancement keeps these.
+void RtlSaveState(ByteArray *out) {
+  SaveFuncState st = { { &saveFunc } };
+  st.array = *out;
+  st.array.size = 0;
+  RtlApuLock();
+  RtlSaveMusicStateToRam_Locked();
+  SaveSnesState(&st.base);
+  RtlApuUnlock();
+  *out = st.array;
+}
+
+void RtlLoadState(const uint8 *data, size_t size) {
+  RtlApuLock();
+  LoadFuncState st = { { &loadFunc }, (uint8 *)data, (uint8 *)data, (uint8 *)data + size };
+  LoadSnesState(&st.base);
+  ppu_copy(g_my_ppu, g_snes->ppu);
+  RtlRestoreMusicAfterLoad_Locked(false);
   RtlApuUnlock();
 }
 
@@ -849,9 +875,13 @@ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels) {
       dsp_getSamples(g_snes->apu->dsp, audio_buffer, samples);
     }
   } else {
+    if (game_id == kGameID_SMW)
+      SmwQolAudio_BeforeSamples(g_spc_player);  // music / effect volumes
     g_spc_player->gen_samples(g_spc_player);
     dsp_getSamples(g_spc_player->dsp, audio_buffer, samples);
   }
+  if (g_qol.mono)
+    Qol_MixMono(audio_buffer, samples);
 
   RtlApuUnlock();
 }

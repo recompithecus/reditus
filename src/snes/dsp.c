@@ -60,9 +60,16 @@ static void dsp_decodeBrr(Dsp* dsp, int ch);
 static int16_t dsp_getSample(Dsp* dsp, int ch, int sampleNum, int offset);
 static void dsp_handleNoise(Dsp* dsp);
 
+// One voice's output at its volume, then the frontend's gain for it (256 = unchanged).
+#define DSP_VOICE_OUT(dsp, i, vol) \
+  ((dsp)->voiceGain[i] == 256 ? ((dsp)->channel[i].sampleOut * (dsp)->channel[i].vol) >> 6 \
+   : ((((dsp)->channel[i].sampleOut * (dsp)->channel[i].vol) >> 6) * (dsp)->voiceGain[i]) >> 8)
+
 Dsp* dsp_init(uint8_t *ram) {
   Dsp* dsp = malloc(sizeof(Dsp));
   dsp->apu_ram = ram;
+  for (int i = 0; i < 8; i++)
+    dsp->voiceGain[i] = 256;
   return dsp;
 }
 
@@ -134,8 +141,8 @@ void dsp_cycle(Dsp* dsp) {
   int totalR = 0;
   for(int i = 0; i < 8; i++) {
     dsp_cycleChannel(dsp, i);
-    totalL += (dsp->channel[i].sampleOut * dsp->channel[i].volumeL) >> 6;
-    totalR += (dsp->channel[i].sampleOut * dsp->channel[i].volumeR) >> 6;
+    totalL += DSP_VOICE_OUT(dsp, i, volumeL);
+    totalR += DSP_VOICE_OUT(dsp, i, volumeR);
     totalL = totalL < -0x8000 ? -0x8000 : (totalL > 0x7fff ? 0x7fff : totalL); // clamp 16-bit
     totalR = totalR < -0x8000 ? -0x8000 : (totalR > 0x7fff ? 0x7fff : totalR); // clamp 16-bit
   }
@@ -192,8 +199,8 @@ static void dsp_handleEcho(Dsp* dsp, int* outputL, int* outputR) {
   int inL = 0, inR = 0;
   for(int i = 0; i < 8; i++) {
     if(dsp->channel[i].echoEnable) {
-      inL += (dsp->channel[i].sampleOut * dsp->channel[i].volumeL) >> 6;
-      inR += (dsp->channel[i].sampleOut * dsp->channel[i].volumeR) >> 6;
+      inL += DSP_VOICE_OUT(dsp, i, volumeL);
+      inR += DSP_VOICE_OUT(dsp, i, volumeR);
       inL = inL < -0x8000 ? -0x8000 : (inL > 0x7fff ? 0x7fff : inL); // clamp 16-bit
       inR = inR < -0x8000 ? -0x8000 : (inR > 0x7fff ? 0x7fff : inR); // clamp 16-bit
     }

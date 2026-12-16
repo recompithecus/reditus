@@ -2,6 +2,7 @@
 #include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"

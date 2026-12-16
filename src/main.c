@@ -31,6 +31,8 @@
 #include "motion_ppu.h"
 #include "smw_motion.h"
 #include "smw_collect.h"
+#include "smw_qol.h"
+#include "qol_present.h"
 
 #include "snes/snes.h"
 #ifdef __SWITCH__
@@ -105,6 +107,7 @@ static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
+static bool g_rewind_held;  // the Rewind button is down (Rewind enhancement)
 // MotionInterpolation = On and the renderer supports it (motion_interp.h).
 static bool g_motion_on;
 // Joypad buttons pressed since the last logic step (motion interpolation latches them, so
@@ -458,15 +461,20 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
   }
 }
 
+static MotionPicture CurrentMotionPicture(void);
+
 static void SdlRenderer_EndDraw(void) {
   //  uint64 before = SDL_GetPerformanceCounter();
   SDL_UnlockTexture(g_texture);
   //  uint64 after = SDL_GetPerformanceCounter();
   //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
   //  printf("%f ms\n", v * 1000);
+  MotionPicture pic = CurrentMotionPicture();
+  QolPresent_Before(g_renderer, &pic);  // enhancement picture options (CRT)
   SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
   SDL_RenderClear(g_renderer);
   SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, &g_present_rect);
+  QolPresent_After(g_renderer, &pic);
   SDL_RenderPresent(g_renderer); // vsyncs to 60 FPS?
 }
 
@@ -487,6 +495,10 @@ static uint32 PlainInputs(void) {
     g_gamepad[1].axis_buttons = 0;
   return g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
 }
+
+// Enhancement extra frames (MapSpeed): game frames run unseen before the next one, with
+// the same input, while the game side asks for them.
+static void RunExtraFrames(uint32 inputs, uint32 *frame_ctr);
 
 // SMW_RAM_HASH_LOG=FILE: one line per logic step, "frame fnv1a64-of-RAM replaying", to
 // check that presentation never changes the game's state (replaying = 1 while a replay
@@ -530,6 +542,7 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
     uint64 a = SDL_GetPerformanceCounter();
     uint32 inputs = PlainInputs() | g_input_latched;
     g_input_latched = 0;
+    RunExtraFrames(inputs, frame_ctr);
     is_replay = RtlRunFrame(inputs | GetActiveControllers());
     RamHashLog_Step(is_replay);
     (*frame_ctr)++;
@@ -583,6 +596,7 @@ static bool StartMotionInterp(SDL_Window *window) {
   double hz = SDL_GetCurrentDisplayMode(display < 0 ? 0 : display, &mode) == 0 ? mode.refresh_rate : 0;
   fprintf(stderr, "Motion interpolation on: display %d Hz, logic %.4f Hz\n", (int)hz, kMotionLogicHz);
   MotionPpu_SetCanvas(&g_canvas);
+  MotionInterp_SetPresentHooks(&QolPresent_Before, &QolPresent_After);
   return MotionInterp_Init(g_renderer, hz);
 }
 
@@ -595,8 +609,8 @@ void MkDir(const char *s) {
 }
 
 // Command line: [--config FILE] [--debug] [--screen-shape MODE] [--motion-interpolation
-// MODE] [ROM]. Reads the config (FILE, or smw.ini found near the working folder). Returns
-// the ROM path, or NULL.
+// MODE] [--<enhancement> [VALUE] (qol.c)] [ROM]. Reads the config (FILE, or smw.ini found
+// near the working folder). Returns the ROM path, or NULL.
 static const char *ParseCommandLine(int argc, char **argv) {
   argc--, argv++;
   const char *config_file = NULL;
@@ -617,7 +631,15 @@ static const char *ParseCommandLine(int argc, char **argv) {
   char *collect_args[16];
   int collect_n = 0;
   bool coop = false;
-  while (argc) {
+  while (argc >= 1) {
+    char msg[128];
+    int used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
+    if (used < 0)
+      Die(msg);
+    if (used > 0) {
+      argc -= used, argv += used;
+      continue;
+    }
     if (strcmp(argv[0], "--coop") == 0) {
       coop = true;
       argc--, argv++;
@@ -638,6 +660,7 @@ static const char *ParseCommandLine(int argc, char **argv) {
     argc -= 2, argv += 2;
   }
   ParseConfigFile(config_file);
+  Qol_ApplyFlags();
   g_coop_enabled |= coop;
   if (screen_shape_arg) {
     ScreenShapeMode m;
@@ -700,7 +723,8 @@ static bool StartSnes(const char *rom_path) {
 
   Snes *snes = SnesInit(kRom, kRom_SIZE);
   if (snes && g_rtl_game_info->game_id == kGameID_SMW) {
-    g_rtl_want_mine_only = &SmwScreenShape_WantMineOnly;
+    g_rtl_want_mine_only = &SmwQol_WantMineOnly;  // screen shape's choice, then the enhancements'
+    SmwQol_Init(g_rtl_game_info->title);
     MotionPpu_SetOwnerFunc(&SmwMotion_Owners);
     SmwCollect_Init(g_rtl_game_info->title);
   }
@@ -810,12 +834,58 @@ static bool PollEvents(void) {
   return running;
 }
 
+// Enhancement fast-forward (SkipTally): while the game asks for it, run its frames back to
+// back with no picture and no pacing (at most kMaxFastForward per call), then snap the
+// motion interpolation to the new picture.
+static void RunFastForward(uint32 *frame_ctr) {
+  enum { kMaxFastForward = 2000 };
+  for (int n = 0; n < kMaxFastForward && SmwQol_WantFastForward(); n++) {
+    RamHashLog_Step(RtlRunFrame(PlainInputs() | GetActiveControllers()));
+    (*frame_ctr)++;
+  }
+  if (g_motion_on) {
+    MotionInterp_Reset();
+    MotionInterp_StateRestored();  // the steps before it are not this picture's neighbours
+  }
+}
+
+static void RunExtraFrames(uint32 inputs, uint32 *frame_ctr) {
+  if (g_rtl_game_info->game_id != kGameID_SMW)
+    return;
+  for (int n = SmwQol_ExtraFrames(); n > 0 && SmwQol_ExtraFrames() > 0; n--) {
+    RamHashLog_Step(RtlRunFrame(inputs | GetActiveControllers()));
+    (*frame_ctr)++;
+  }
+}
+
 typedef struct PlainLoop {
   FramePacer pacer;
   uint32 frame_ctr;
   bool has_bug_in_title;
   uint8 last_is_replay;
+  bool rewinding;
 } PlainLoop;
+
+// Rewind enhancement: while the button is held, each shown frame is the state before (the
+// game does not run); letting go resumes from it.
+static bool RunRewindFrame(PlainLoop *loop) {
+  bool want = g_qol.rewind && g_rewind_held && g_rtl_game_info->game_id == kGameID_SMW;
+  if (!want) {
+    if (loop->rewinding)
+      SmwQolRewind_Resume();
+    loop->rewinding = false;
+    return false;
+  }
+  loop->rewinding = true;
+  if (g_motion_on)
+    MotionInterp_Reset();  // snap to the loaded picture
+  if (SmwQolRewind_StepBack() && g_motion_on)
+    MotionInterp_StateRestored();
+  DrawPpuFrameWithPerf();
+  if (!g_config.disable_frame_delay)
+    FramePacer_Wait(&loop->pacer);
+  return true;
+}
 
 // One frame of the 60 fps loop: input, one logic step, the picture, then the pacer.
 static void RunPlainFrame(PlainLoop *loop) {
@@ -823,6 +893,7 @@ static void RunPlainFrame(PlainLoop *loop) {
   uint64 frame_log_start = SDL_GetPerformanceCounter();
   g_frame_log_render_ms = g_frame_log_present_ms = 0;
   g_apu_lock_wait_ticks = 0;
+  RunExtraFrames(inputs, &loop->frame_ctr);
   uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
   loop->last_is_replay = is_replay;
   RamHashLog_Step(is_replay);
@@ -965,6 +1036,14 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    if (RunRewindFrame(&loop))
+      continue;
+
+    if (g_rtl_game_info->game_id == kGameID_SMW && SmwQol_WantFastForward()) {
+      RunFastForward(&loop.frame_ctr);
+      FramePacer_Reset(&loop.pacer);
+    }
+
     // Motion interpolation presents every refresh; turbo and turbo replays keep the plain path.
     if (g_motion_on && !g_turbo && !(loop.last_is_replay && g_replay_turbo)) {
       loop.last_is_replay = MotionRefresh(&loop.frame_ctr);
@@ -1066,6 +1145,10 @@ static void HandleCommand(uint32 j, bool pressed) {
     g_turbo = pressed;
     return;
   }
+  if (j == kKeys_Rewind) {
+    g_rewind_held = pressed;
+    return;
+  }
 
   if (!pressed)
     return;
@@ -1121,6 +1204,7 @@ static void HandleCommand(uint32 j, bool pressed) {
       printf("New renderer = %x\n", g_ppu_render_flags & kPpuRenderFlags_NewRenderer);
       g_new_ppu = (g_ppu_render_flags & kPpuRenderFlags_NewRenderer) != 0;
       break;
+    case kKeys_NativeFrame: QolPresent_ToggleNative(); break;
     case kKeys_VolumeUp:
     case kKeys_VolumeDown: HandleVolumeAdjustment(j == kKeys_VolumeUp ? 1 : -1); break;
     default: assert(0);

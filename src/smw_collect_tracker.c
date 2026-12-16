@@ -58,18 +58,26 @@ static size_t LevelJson(char *p, size_t cap, int t) {
   return snprintf_n > 0 && (size_t)snprintf_n < cap ? (size_t)snprintf_n : 0;
 }
 
+static void (*g_publish)(const char *topic, const char *json);
+
+void SmwCollect_SetTrackerPublisher(void (*publish)(const char *topic, const char *json)) {
+  g_publish = publish;
+}
+
 void SmwCollect_TrackerTick(void) {
   if (!g_config.collect_tracker || g_collect_live_file < 0 || !g_collect_info_ready || snes_frame_counter % 30)
     return;
   static FILE *f;
   static char last[16384];
   static char line[16384];
-  if (!f) {
+  static bool tried;
+  if (!tried) {
+    tried = true;
     const char *path = getenv("SMW_COLLECT_TRACKER_LOG");
     f = fopen(path ? path : "saves/smw-tracker.log", "w");
-    if (!f)
-      return;
   }
+  if (!f && !g_publish)
+    return;
   int items[kCollectTranslevels], count = SmwCollect_ChecklistItems(items);
   int found, total;
   SmwCollect_ExitTotals(&found, &total);
@@ -85,6 +93,10 @@ void SmwCollect_TrackerTick(void) {
   if (!strcmp(line, last))
     return;
   memcpy(last, line, n + 1);
-  fprintf(f, "[%d] %s\n", snes_frame_counter, line);
-  fflush(f);
+  if (f) {
+    fprintf(f, "[%d] %s\n", snes_frame_counter, line);
+    fflush(f);
+  }
+  if (g_publish)
+    g_publish("collectibles", line);
 }

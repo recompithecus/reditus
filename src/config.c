@@ -1,5 +1,6 @@
 #include "coop.h"
 #include "config.h"
+#include "qol.h"
 #include "screen_shape.h"
 #include "smw_collect.h"
 #include "types.h"
@@ -45,6 +46,11 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   _(SDLK_k), _(SDLK_l), A(SDLK_RETURN), C(SDLK_r), S(SDLK_p), _(SDLK_p), _(SDLK_TAB), _(SDLK_t), N, N, _(SDLK_f), _(SDLK_r),
   // VolumeUp VolumeDown
   0, 0,
+  // Rewind
+  _(SDLK_e),
+
+  // NativeFrame
+  _(SDLK_n),
 };
 #undef _
 #undef A
@@ -66,6 +72,8 @@ static const KeyNameId kKeyNameId[] = {
   S(CheatLife), S(CheatJump), S(ToggleWhichFrame),
   S(ClearKeyLog), S(StopReplay), S(Fullscreen), S(Reset),
   S(Pause), S(PauseDimmed), S(Turbo), S(ReplayTurbo), S(WindowBigger), S(WindowSmaller), S(VolumeUp), S(VolumeDown), S(DisplayPerf), S(ToggleRenderer),
+  S(Rewind),
+  S(NativeFrame),
 };
 #undef S
 #undef M
@@ -282,6 +290,13 @@ static void RegisterDefaultKeys(void) {
     for (int i = 0; i < countof(kDefaultGamepadCmds); i++)
       GamepadMap_Add(kDefaultGamepadCmds[i] + kGamepadBtn_Count, 0, kKeys_ControlsP2 + i);
   }
+  // Rewind: the left trigger, which the SNES pad has no button for.
+  if (!(has_assigned_joypad_controls & 4))
+    GamepadMap_Add(kGamepadBtn_L2, 0, kKeys_Rewind);
+
+  // NativeFrame: the right trigger, which the SNES pad has no button for.
+  if (!(has_assigned_joypad_controls & 8))
+    GamepadMap_Add(kGamepadBtn_R2, 0, kKeys_NativeFrame);
 }
 
 static int GetIniSection(const char *s) {
@@ -301,6 +316,8 @@ static int GetIniSection(const char *s) {
     return 6;
   if (StringEqualsNoCase(s, "[Coop]"))
     return 7;
+  if (StringEqualsNoCase(s, "[Enhancements]"))
+    return 8;
   return -1;
 }
 
@@ -352,7 +369,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       for (int i = 0; i < countof(kKeyNameId); i++) {
         if (StringEqualsNoCase(key, kKeyNameId[i].name)) {
           int id = kKeyNameId[i].id;
-          has_assigned_joypad_controls |= (id == kKeys_Controls) ? 1 : (id == kKeys_ControlsP2) ? 2 : 0;
+          has_assigned_joypad_controls |= (id == kKeys_Controls) ? 1 : (id == kKeys_ControlsP2) ? 2 :
+              (id == kKeys_Rewind) ? 4 : (id == kKeys_NativeFrame) ? 8 : 0;
           ParseGamepadArray(id == kKeys_ControlsP2 ? 1 : 0, value, kKeyNameId[i].id, kKeyNameId[i].size);
           return true;
         }
@@ -456,6 +474,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     return ConfigSetCollectible(key, value);
   } else if (section == 7 && StringEqualsNoCase(key, "Enabled")) {
     return ParseBool(value, &g_coop_enabled);
+  } else if (section == 8) {
+    return Qol_SetKey(key, value);
   }
   return false;
 }

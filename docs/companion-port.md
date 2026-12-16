@@ -1,0 +1,63 @@
+# Companion port: wire contract
+
+Proto `0`. An in-process server for a second-screen companion (a tracker, a live map), modelled on the
+companion hook built for the Metroid Dread lab (`lab/dread-second-screen`, `docs/companion-hook-contract.md`):
+same framing, same read semantics, plus game state and guarded writes. Code: `src/companion_proto.c` (format),
+`src/companion_port.c` (server), `src/smw_qol_companion.c` (the game side).
+
+## Turning it on
+
+`[Enhancements] CompanionPort = On` (or `--companion-port`). Off by default. Writes need also
+`CompanionWrites = On` and a client that asks (below). The game's stderr says
+`companion: listening on <path> (writes off|allowed after unlock)`.
+
+## The socket
+
+| Item | Value |
+|---|---|
+| Path | `$XDG_RUNTIME_DIR/reditus/<title>.sock` (`smw.sock`) when `XDG_RUNTIME_DIR` is set; the folder is made with mode 0700. Otherwise `saves/<title>-companion.sock` relative to the game's folder |
+| Type | `AF_UNIX`, `SOCK_STREAM`, file mode 0600 |
+| Who may connect | the game's own user and root (`SO_PEERCRED`); others are closed at once |
+| Clients | 8 |
+| TCP / network | none yet. Planned (portability.md): the same messages on TCP, 127.0.0.1 or the LAN, with pairing: a short code shown in the game's toast, entered once in the client, then a stored token, limited attempts. `SO_PEERCRED` cannot gate TCP, so TCP never starts without pairing |
+
+## Framing
+
+Both ways: a 4-byte little-endian length `L`, then `L` bytes of one JSON object (UTF-8). Client messages are at
+most 65,536 bytes (`too_large` closes the connection). Numbers are non-negative integers below 2^53.
+
+## Messages
+
+The server speaks first:
+
+```json
+{"type":"hello","proto":0,"runtime":{"name":"reditus"},
+ "game":{"title":"smw","wram":8257536,"sram":7340032,"sram_size":2048},
+ "caps":["read","state","subscribe","write"],"topics":["collectibles"],"writes":"locked",
+ "limits":{"max_message":65536,"max_ranges":64,"max_read_bytes":131072,"max_write_bytes":256,"max_clients":8}}
+```
+
+`caps` has `write` and `writes` is `"locked"` only with `CompanionWrites = On`; otherwise `writes` is `"off"`.
+A client that does not know `proto` disconnects. Unknown fields are ignored on both sides.
+
+Every request has a client-chosen `id`, repeated in its answer. Each request waits for the game's main thread and
+is answered between two frames; `frame` is the number of the game frame just finished, so every byte of one
+answer comes from that one frame. While the game is paused from the keyboard (snesrev's Pause), requests wait.
+
+| Request | Answer |
+|---|---|
+| `{"type":"read","id":1,"ranges":[[8261054,1],[8257536,256]]}` (1-64 ranges, 128 KiB in all; SNES bus addresses: WRAM `$7E0000-$7FFFFF`, cartridge RAM from `$700000`) | `{"type":"read","id":1,"frame":4512,"results":[{"ok":true,"data":"<base64>"},{"ok":false,"error":"unmapped"}]}` |
+| `{"type":"state","id":2}` | `{"type":"state","id":2,"frame":4512,"mode":14,"level":41,"file":0,"lives":5,"coins":3,"power":0,"exits":{"found":3,"total":59}}`: game mode `$0100`, overworld level `$13BF`, save file `$010A`, lives (shown), coins, power-up `$0019`, exits found (`$1F2E`) and the total (the collectibles' catalogue) |
+| `{"type":"unlock_writes","id":3}` | `{"type":"unlock_writes","id":3,"ok":true}`. The first unlock of a game session copies `saves/<title>.srm`, `.collect` and `.qol` to `saves/companion-backup/<unix time>/` first; a failed copy refuses (`"ok":false,"error":"backup_failed"`). Without `CompanionWrites`: `"ok":false,"error":"writes_disabled"` |
+| `{"type":"write","id":4,"writes":[[8257555,"AQI="]]}` (WRAM only, 256 bytes in all; only after this connection's unlock, else error `writes_locked`) | `{"type":"write","id":4,"frame":4513,"ok":true}` after the bytes were written between two frames. Each write is appended to `saves/companion-writes.log` (time, frame, address, bytes) and recorded in the replay log, so the ROM cross-check runs both sides from the written RAM |
+
+Errors: `{"type":"error","id":N,"error":"bad_json|bad_range|unknown_type|writes_locked|busy|too_large"}`.
+
+## Collectibles' tracker
+
+The collectibles tracker is a client of this port: the port registers `CompanionPort_Publish` with
+`SmwCollect_SetTrackerPublisher`, and with `[Collectibles] Tracker = On` each changed checklist state goes to the
+clients that sent `{"type":"subscribe","id":N,"topic":"collectibles"}` (answer
+`{"type":"subscribe","id":N,"ok":true,"topic":"collectibles"}`) as
+`{"type":"event","topic":"collectibles","data":<the tracker's JSON, as in its log line without the frame>}`.
+Up to 16 events wait per client; a slower client loses the oldest. The tracker's log file stays as it was.

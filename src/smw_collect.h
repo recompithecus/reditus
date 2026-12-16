@@ -91,6 +91,22 @@ void SmwCollect_ExitTotals(int *found, int *total);
 // Marks for one level with the current file and RAM.
 CollectMarks SmwCollect_MarksFor(int translevel);
 
+// Extension points for other modules (the dependency runs one way: they register here).
+//
+// SmwCollect_ChecklistAddProvider: `lines` is called each time the checklist opens; it
+// writes up to `max` lines (each at most 31 characters, NUL-terminated) into out and
+// returns how many it wrote. The lines show as a section at the top of the list, in the
+// game's status font (A-Z, 0-9, space and . , - ! ; lower case shows as upper case,
+// '*' as the star, anything else as a blank), wrapped at spaces to the row width and
+// paged with the levels. Up to kSmwCollectMaxProviders providers, shown in the order
+// they were added; adding the same function twice keeps one.
+enum { kSmwCollectMaxProviders = 4, kSmwCollectMaxExtraLines = 48 };
+void SmwCollect_ChecklistAddProvider(int (*lines)(char out[][32], int max));
+// SmwCollect_SetTrackerPublisher: with Tracker on, each tracker state also goes to
+// publish("collectibles", json), beside the log file (same JSON, without the "[frame] "
+// prefix). NULL turns it off.
+void SmwCollect_SetTrackerPublisher(void (*publish)(const char *topic, const char *json));
+
 // The checklist overlay (smw_collect_list.c): its levels in order; returns the count.
 bool SmwCollect_ChecklistOpen(void);
 int SmwCollect_ChecklistItems(int *items);

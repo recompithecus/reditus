@@ -113,3 +113,49 @@ CollectMarks Collect_Marks(const CollectLevelInfo *info, int translevel, const C
   m.perfect = m.coins_done && exits_done && m.moon_done && m.hidden_1up_done;
   return m;
 }
+
+int Collect_GatherLines(CollectLinesFunc *const *providers, int n, char out[][kCollectLineChars], int max) {
+  int count = 0;
+  for (int i = 0; i < n && count < max; i++) {
+    if (!providers[i])
+      continue;
+    int got = providers[i](out + count, max - count);
+    got = got < 0 ? 0 : got > max - count ? max - count : got;
+    for (int k = 0; k < got; k++)
+      out[count + k][kCollectLineChars - 1] = 0;
+    count += got;
+  }
+  return count;
+}
+
+int Collect_WrapLines(const char in[][kCollectLineChars], int n, int width, char out[][kCollectLineChars], int max) {
+  if (width < 1)
+    return 0;
+  if (width > kCollectLineChars - 1)
+    width = kCollectLineChars - 1;
+  int count = 0;
+  for (int i = 0; i < n && count < max; i++) {
+    const char *p = in[i];
+    size_t len = strnlen(p, kCollectLineChars - 1);
+    if (len == 0) {
+      out[count++][0] = 0;  // a blank line stays a blank line
+      continue;
+    }
+    while (len > 0 && count < max) {
+      size_t take = len;
+      if (take > (size_t)width) {
+        take = (size_t)width;
+        while (take > 0 && p[take] != ' ')
+          take--;
+        if (take == 0)
+          take = (size_t)width;  // one word longer than the line: cut it
+      }
+      memcpy(out[count], p, take);
+      out[count++][take] = 0;
+      p += take, len -= take;
+      while (len > 0 && *p == ' ')
+        p++, len--;
+    }
+  }
+  return count;
+}

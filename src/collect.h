@@ -88,6 +88,17 @@ typedef struct CollectMarks {
 // Bit `n` of a SNES-style bit array (bit 7 of byte 0 is entry 0).
 bool Collect_Bit(const uint8_t *bits, int n);
 
+// Lines other modules add to the checklist (play time, achievements). Each line is at
+// most kCollectLineChars - 1 characters and NUL-terminated.
+enum { kCollectLineChars = 32 };
+typedef int CollectLinesFunc(char out[][kCollectLineChars], int max);
+// Calls each provider in order with the room left in out, keeps what each returns
+// (clamped to 0..room, every line forced to end in NUL). Returns the lines kept.
+int Collect_GatherLines(CollectLinesFunc *const *providers, int n, char out[][kCollectLineChars], int max);
+// Wraps lines to `width` characters at spaces (a longer word is cut). Returns the lines
+// written to out, at most max.
+int Collect_WrapLines(const char in[][kCollectLineChars], int n, int width, char out[][kCollectLineChars], int max);
+
 CollectMarks Collect_Marks(const CollectLevelInfo *info, int translevel, const CollectFile *file,
                            const CollectGameFlags *flags);
 
