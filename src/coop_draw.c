@@ -91,6 +91,7 @@ static void DrawPiece(Canvas *c, Ppu *ppu, Piece p, int ox, int oy, int bright, 
         if (row >= 0 && row < c->h) ((uint32 *)(c->p + c->pitch * row))[x] = Collect_ToRgb(color, bright);
         continue;
       }
+      if (!palette && Coop_InsidePipe(place[0].cam_x + p.x + x, place[0].cam_y + p.y + y)) continue;
       Collect_Put(c, ox + p.x + x, oy + p.y + y, Collect_ToRgb(color, bright), 256);
       MotionPpu_MarkCanvasPixel(!palette, ox + p.x + x, oy + p.y + y);
     }

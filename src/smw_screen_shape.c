@@ -207,13 +207,11 @@ static int16 ClampI16(int v) {
 // (ScreenShape_PlaceMargin). Rendering and simulation clamp independently around
 // the same unmodified native camera. Only simulation sees the whole union.
 
-typedef struct SmwPicture {
-  int left, right, top, bottom;  // margin columns / rows around the native view
-} SmwPicture;
+
 
 // Layer 1's extent in pixels, from the level header in RAM. False when the level mode
 // has no known layout.
-static bool LevelExtent(int *w, int *h) {
+bool SmwLevelExtent(int *w, int *h) {
   if (GetLayerLayoutPtr(0, misc_level_mode_setting) == NULL)
     return false;
   if (misc_level_layout_flags & 1) {
@@ -236,13 +234,13 @@ static bool IsScene(void) {
   return g_screen_kind == kSmwScreen_Level && ((misc_nmito_use_flag & 0x80) || player_current_state == 10);
 }
 
-static SmwPicture ComputePicture(int ex, int ey) {
+static SmwPicture ComputePicture(int ex, int ey, int x, int y) {
   SmwPicture p = { ex, ex, ey, ey };
   int w, h;
-  if (!IsScene() && LevelExtent(&w, &h)) {
-    p.left = ScreenShape_PlaceMargin(ex, (int16)mirror_current_layer1_xpos, kScreenShapeNativeWidth, 0, w);
+  if (!IsScene() && SmwLevelExtent(&w, &h)) {
+    p.left = ScreenShape_PlaceMargin(ex, x, kScreenShapeNativeWidth, 0, w);
     p.right = 2 * ex - p.left;
-    p.top = ScreenShape_PlaceMargin(ey, (int16)mirror_current_layer1_ypos, kScreenShapeNativeHeight, 0, h);
+    p.top = ScreenShape_PlaceMargin(ey, y, kScreenShapeNativeHeight, 0, h);
     p.bottom = 2 * ey - p.top;
   }
   return p;
@@ -278,7 +276,7 @@ bool SmwScreenShape_IsOverworld(void) {
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
-  if (g_screen_extra_x <= 0 && g_screen_extra_y <= 0)
+  if (g_screen_extra_x <= 0 && g_screen_extra_y <= 0 && !(net_active && Coop_Active()))
     return false;
   if (g_screen_kind == kSmwScreen_Native)  // cutscenes, credits, Nintendo Presents
     return false;
@@ -703,6 +701,20 @@ static void ProbeKind(Ppu *ppu) {
           mirror_current_layer1_ypos);
 }
 
+// Reuse the margin renderer for a view outside the native tile stream.
+// Keep BG3's IRQ HUD and the reserve object docked to the local canvas.
+static void ShiftToSeat(Ppu *ppu, int dx, int dy) {
+  ppu->layerShiftX[0] = dx;
+  ppu->layerShiftY[0] = dy;
+  ppu->layerShiftX[1] += dx - ParallaxOffset(dx, flag_layer2_horiz_scroll_level_setting, false);
+  ppu->layerShiftY[1] += dy - ParallaxOffset(dy, flag_layer2_vert_scroll_level_setting, true);
+  ppu->layerAllMargin |= 3;
+  for (int i = 0; i < 128; i++) {
+    ppu->objOffsetX[i] -= dx;
+    ppu->objOffsetY[i] -= dy;
+  }
+}
+
 int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   ResetDrawnRecord(ppu);
   ppu->extended = false;
@@ -734,7 +746,14 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
     *rows_after = ey;
     return ey;
   }
-  SmwPicture pic = ComputePicture(ex, ey);
+  int cx = (int16)mirror_current_layer1_xpos, cy = (int16)mirror_current_layer1_ypos;
+  CoopView view = {cx, cy};
+  if (net_active && Coop_Active() && !IsScene()) view = Coop_View(net_guest);
+  int dx = view.x - cx, dy = view.y - cy;
+  if (net_active && Coop_Active() && getenv("SMW_PROBE_SCROLL"))
+    fprintf(stderr, "seat f=%d cam=%d,%d shared=%d,%d margins=%d,%d\n", snes_frame_counter, view.x, view.y,
+            cx, cy, SmwSpriteMarginLeft(), SmwSpriteMarginRight());
+  SmwPicture pic = ComputePicture(ex, ey, view.x, view.y);
   g_drawn_pic = pic;
   ppu->extended = true;
   ppu->extraLeftCur = ppu->extraLeftRight = (uint16)pic.left;
@@ -750,6 +769,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   if (IsScene())
     PlaceSceneTiles(ppu);
   SetParallaxShift(ppu, &pic, ex, ey);
+  if (dx || dy) ShiftToSeat(ppu, dx, dy);
   if (getenv("SMW_PROBE_SCROLL"))
     fprintf(stderr, "scroll p=%d,%d f=%d gm=%02x lm=%02x l1=%d,%d l2=%d,%d set=%d,%d pic L%d T%d shift=%d,%d hs=%d,%d l3=%d,%d hs3=%d set3=%02x noscroll3=%d tm=%02x/%02x xl=%d\n",
             player_xpos, player_ypos, snes_frame_counter, misc_game_mode, misc_level_mode_setting, mirror_current_layer1_xpos,
@@ -793,8 +813,8 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
 
   const LayerSource *l1 = &g_layer[0];
   if (l1->kind == kLayer_Level && !IsScene()) {
-    int full_x = ppu->hScroll[0] + l1->hi_x;
-    int full_y = ppu->vScroll[0] + l1->hi_y;
+    int full_x = ppu->hScroll[0] + l1->hi_x + dx;
+    int full_y = ppu->vScroll[0] + l1->hi_y + dy;
     ppu->boundLeft = ClampI16(-full_x);
     ppu->boundRight = ClampI16(l1->cols * 16 - full_x);
     ppu->boundTop = ClampI16(-full_y);
@@ -882,9 +902,28 @@ static bool SpriteMarginsLive(void) {
 static int ActiveX(void) { return net_active ? net_extra_x : g_screen_extra_x; }
 static int ActiveY(void) { return net_active ? net_extra_y : g_screen_extra_y; }
 
-static SmwPicture SpritePicture(void) {
+SmwPicture SmwSharedPicture(void) {
   SmwPicture none = { 0, 0, 0, 0 };
-  return SpriteMarginsLive() ? ComputePicture(ActiveX(), ActiveY()) : none;
+  return SpriteMarginsLive() ? ComputePicture(ActiveX(), ActiveY(), (int16)mirror_current_layer1_xpos,
+                                             (int16)mirror_current_layer1_ypos) : none;
+}
+
+// Conservative union: each seat gets the negotiated maximum extent. Keep
+// the shared camera inside, so movement boundaries never depend on this.
+static SmwPicture SpritePicture(void) {
+  SmwPicture p = SmwSharedPicture();
+  if (!net_active || !Coop_Active() || !SpriteMarginsLive() || IsScene()) return p;
+  for (int seat = 0; seat < 2; ++seat) {
+    CoopView v = Coop_View(seat);
+    SmwPicture q = ComputePicture(ActiveX(), ActiveY(), v.x, v.y);
+    int dx = v.x - (int16)mirror_current_layer1_xpos;
+    int dy = v.y - (int16)mirror_current_layer1_ypos;
+    p.left = IntMax(p.left, q.left - dx);
+    p.right = IntMax(p.right, q.right + dx);
+    p.top = IntMax(p.top, q.top - dy);
+    p.bottom = IntMax(p.bottom, q.bottom + dy);
+  }
+  return p;
 }
 
 int SmwSpriteMarginLeft(void) { return SpritePicture().left; }
@@ -935,7 +974,7 @@ bool SmwScreenShape_WantMineOnly(void) {
   UpdateScreenKind();
   // Level game modes: load (0x11), prepare (0x12), fade in (0x13), play (0x14).
   bool level = misc_game_mode >= 0x11 && misc_game_mode <= 0x14;
-  g_sprite_margins_live = (ActiveX() > 0 || ActiveY() > 0) &&
+  g_sprite_margins_live = (net_active || ActiveX() > 0 || ActiveY() > 0) &&
       level && !(misc_nmito_use_flag & 0x80);
   return Coop_Frame() || g_sprite_margins_live;
 }

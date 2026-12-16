@@ -3,11 +3,14 @@
 #include "types.h"
 struct Ppu;
 extern bool g_coop_enabled, g_coop_warp, g_coop_markers;
+bool Coop_InsidePipe(int x, int y);
 bool Coop_Falling(void);
 void Coop_World(void);
 void Coop_Score(uint8 k, uint8 amount);
 bool Coop_Frame(void);
 void Coop_Camera(void);
+typedef struct { int x, y; } CoopView;
+CoopView Coop_View(int seat);
 bool Coop_WideBoundary(void);
 void Coop_PrepareDraw(void);
 bool Coop_Waiting(void);

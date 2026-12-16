@@ -3,6 +3,7 @@
 #include <string.h>
 #include "coop.h"
 #include "recovery.h"
+#include "netplay.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "smw_screen_shape.h"
@@ -25,6 +26,27 @@ static Actor partner;
 static bool live, trace, second;
 static uint8 wait[2], held_by[12];
 static unsigned tick;
+// Queue the second exit in simulation steps, not presentation frames.
+static struct { int delay, action, x, y; } outlet;
+
+static bool Emerging(void) { return outlet.action != 0; }
+static bool PipeExit(void) {
+  return player_current_state == 7 ||
+         ((player_current_state == 5 || player_current_state == 6) && player_pipe_action >= 4);
+}
+
+// The partner is composited after the foreground. Clip to the pipe lip
+// instead of drawing through its body. Coordinates are world pixels.
+bool Coop_InsidePipe(int x, int y) {
+  switch (outlet.action) {
+  case 4: return x >= outlet.x + 2;
+  case 5: return x < outlet.x + 14;
+  case 6: return y >= outlet.y + 2;
+  case 7: return y < outlet.y + 15;
+  case 8: return x - outlet.x < y - outlet.y - 4;
+  default: return false;
+  }
+}
 static struct {
   int seat, age, side, x, y, outside[2], puff, popped, leader;
 } recovery;
@@ -55,7 +77,7 @@ int Coop_Reserve(void) { return partner.bytes[0xdc2]; }
 bool Coop_Active(void) { return live && misc_game_mode == 0x14; }
 bool Coop_Waiting(void) { return live && wait[second]; }
 bool Coop_PartnerRiding(void) { return live && !second && partner.bytes[0x187a]; }
-bool Coop_PartnerWaiting(void) { return live && wait[1]; }
+bool Coop_PartnerWaiting(void) { return live && (wait[1] || outlet.delay); }
 
 bool Coop_Frame(void) {
   if (!g_coop_enabled)
@@ -105,8 +127,8 @@ static void Float(void) {
   int leader = (int16)OtherX(), top = (int16)OtherY();
   int bob = abs((t % 32) - 16) / 4 - 2;
   int dest = leader + 24 * recovery.side;
-  int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
-  int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
+  int left = mirror_current_layer1_xpos - SmwSharedPicture().left;
+  int right = mirror_current_layer1_xpos + 256 + SmwSharedPicture().right;
   if (dest < left + 8) dest = left + 8;
   if (dest > right - 24) dest = right - 24;
   int x = Flight(t, recovery.x, dest);
@@ -117,7 +139,7 @@ static void Float(void) {
   bool action = second ? (io_controller_press1_copyp2 | io_controller_press2_copyp2) & 0xc0 :
                          (io_controller_press1 | io_controller_press2) & 0xc0;
   int sy = y - mirror_current_layer1_ypos + 20;
-  bool visible = x >= left && x + 16 <= right && sy >= -SmwSpriteMarginTop() && sy < 224 + SmwSpriteMarginBottom();
+  bool visible = x >= left && x + 16 <= right && sy >= -SmwSharedPicture().top && sy < 224 + SmwSharedPicture().bottom;
   // Check the leader against the previous bubble too: the new target follows
   // every step, so running back into it must not just push it away.
   // The leader can touch the rim by moving back from the resting gap.
@@ -137,8 +159,8 @@ static void Float(void) {
 static void CatchUp(void) {
   // The native camera has a dead zone. Measure the available space *after*
   // its edge slide rather than assuming identical margins on both sides.
-  int left = mirror_current_layer1_xpos - SmwSpriteMarginLeft();
-  int right = mirror_current_layer1_xpos + 256 + SmwSpriteMarginRight();
+  int left = mirror_current_layer1_xpos - SmwSharedPicture().left;
+  int right = mirror_current_layer1_xpos + 256 + SmwSharedPicture().right;
   if (wait[0] || wait[1] || flag_sprites_locked || recovery.seat)
     return;
   // A runner at the movement stop cannot cross the clipping plane. Pull
@@ -158,10 +180,10 @@ static void CatchUp(void) {
       Exchange();
     }
     int x = (int16)player_xpos, y = (int16)(player_ypos - mirror_current_layer1_ypos);
-    bool outside = x + 16 <= left || x >= right || y + 32 < -SmwSpriteMarginTop() || y >= 224 + SmwSpriteMarginBottom();
+    bool outside = x + 16 <= left || x >= right || y + 32 < -SmwSharedPicture().top || y >= 224 + SmwSharedPicture().bottom;
     recovery.outside[i] = outside ? recovery.outside[i] + 1 : 0;
     outside = g_coop_warp ? (x < left + 3 || x > right - 19 || y < -30) :
-              (recovery.outside[i] >= 120 || y < -30 - SmwSpriteMarginTop());
+              (recovery.outside[i] >= 120 || y < -30 - SmwSharedPicture().top);
     if (outside && !player_current_state && !player_riding_yoshi_flag && !player_carrying_something_flag2) {
       if (trace) fprintf(stderr, "catch %u p%d x=%d bounds=%d:%d partner=%d\n", tick, i+1, x, left, right, OtherX());
       Bubble();
@@ -172,28 +194,77 @@ static void CatchUp(void) {
   }
 }
 
+// Both peers advance BOTH cameras. No local resolution or seat choice in
+// the simulation; only presentation selects one. Never move the streamer.
+static CoopView views[2];
+CoopView Coop_View(int seat) {
+  return views[seat];
+}
+
+static void FollowSeats(void) {
+  int w, h;
+  if (!net_active || !SmwLevelExtent(&w, &h)) return;
+  for (int i = 0; i < 2; i++) {
+    CoopView *v = &views[i];
+    int x = (int16)(i ? OtherX() : player_xpos);
+    int y = (int16)(i ? OtherY() : player_ypos);
+    if (wait[i] || (i && outlet.delay)) continue;
+    v->x = FollowAxis(v->x, x, player_relative_position_needed_to_scroll_screen,
+                      6, 6, 16, 224, w - 256);
+    // On horizontal levels the standard vertical scroll waits for a
+    // landing. Keep ordinary jumps steady, but follow high flights.
+    bool air = i ? partner.bytes[0x72] : player_in_air_flag;
+    int up = air && !flag_scroll_up_to_player ? 0 : 3;
+    v->y = FollowAxis(v->y, y, 112, up, 5, 32, 192, h - 224);
+  }
+}
+
 static void BeginPair(void) {
   trace = getenv("SMW_COOP_TRACE") != NULL;
   live = true;
   tick = 0;
+  views[0] = views[1] = (CoopView){mirror_current_layer1_xpos, mirror_current_layer1_ypos};
   memset(&recovery, 0, sizeof recovery);
   memset(held_by, 0, sizeof held_by);
   wait[0] = wait[1] = 0;
+  memset(&outlet, 0, sizeof outlet);
+  if (PipeExit()) {
+    outlet.delay = 12;
+    // The diagonal launch is a separate state, not a pipe direction.
+    // Run it for both players so both retain its airborne speed.
+    outlet.action = player_current_state == 7 ? 8 : player_pipe_action;
+    outlet.x = player_xpos;
+    outlet.y = player_ypos;
+  }
   Exchange();
-  Join(OtherX() + (OtherX() <= 32 ? 32 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
+  if (Emerging()) {
+    Join(outlet.x, outlet.y, player_current_power_up, player_current_item_box, 0);
+    player_current_state = partner.bytes[0x71];
+    player_facing_direction = partner.bytes[0x76];
+    player_timer_pipe_warping = partner.bytes[0x88];
+    player_pipe_action = partner.bytes[0x89];
+    player_current_layer_priority = 2;
+  } else {
+    Join(OtherX() + (OtherX() <= 32 ? 32 : 0), OtherY(), player_current_power_up, player_current_item_box, 0);
+  }
   Exchange();
 }
 
 void Coop_Camera(void) {
   if (!live && g_coop_enabled && misc_game_mode == 0x14 && !misc_intro_level_flag &&
-      !player_current_state && !timer_end_level && !timer_end_level_via_keyhole)
+      (!player_current_state || PipeExit()) && !timer_end_level && !timer_end_level_via_keyhole)
     BeginPair();
   if (!live) {
     HandleStandardLevelCameraScroll();
     return;
   }
   ++tick;
+  FollowSeats();
   Coop_Probe(tick, OtherX(), OtherY(), partner.bytes[0x19], Coop_Reserve(), partner.bytes[0x187a]);
+  if (Emerging()) {
+    HandleStandardLevelCameraScroll();
+    return;
+  }
   Float();
   uint16 x = player_xpos, y = player_ypos;
   if (wait[0] || Floating(0)) {
@@ -221,10 +292,10 @@ bool Coop_WideBoundary(void) {
   if (!live || flag_side_exits)
     return false;
   int x = (int16)(player_xpos - mirror_current_layer1_xpos);
-  if (x < 8 - SmwSpriteMarginLeft() || (int16)player_xpos < 8)
+  if (x < 8 - SmwSharedPicture().left || (int16)player_xpos < 8)
     player_blocked_flags |= 2;
   int width = (misc_level_layout_flags & 1) ? 512 : camera_last_screen_horiz * 256;
-  if (x > 232 + SmwSpriteMarginRight() || (width && (int16)player_xpos > width - 24))
+  if (x > 232 + SmwSharedPicture().right || (width && (int16)player_xpos > width - 24))
     player_blocked_flags |= 1;
   return true;
 }
@@ -281,7 +352,7 @@ void Coop_PrepareDraw(void) {
   // Resolve it once outside the private body capture, as the actual rider.
   if (player_riding_yoshi_flag && yoshi_stray_yoshi_flag)
     PlayerGFXRt_01EA70();
-  if (!wait[1])
+  if (!Coop_PartnerWaiting())
     Coop_Capture();
   UpdateCurrentPlayerPositionRAM();
   Exchange();
@@ -335,6 +406,32 @@ static void FinishSecond(void) {
 void Coop_PlayerTurns(void) {
   if (!live) {
     Turn();
+    return;
+  }
+  if (Emerging()) {
+    // Only P1 controls the world lock and mount. Run P2's own pipe
+    // movement, not a second level transition or a normal player turn.
+    Turn();
+    if (misc_game_mode != 0x14 || timer_end_level || player_current_state == 9) {
+      live = false;
+      return;
+    }
+    if (outlet.delay) {
+      --outlet.delay;
+      return;
+    }
+    uint8 lock = flag_sprites_locked, mount = yoshi_in_pipe;
+    Exchange();
+    GameMode14_InLevel_HandlePlayerState();
+    if (trace) fprintf(stderr, "exit %u p2 state=%d pos=%d,%d speed=%d,%d\n", tick,
+                       player_current_state, player_xpos, player_ypos, (int8)player_xspeed, (int8)player_yspeed);
+    if (!player_current_state) {
+      outlet.action = 0;
+      timer_player_hurt = 12;
+    }
+    Exchange();
+    flag_sprites_locked = lock;
+    yoshi_in_pipe = mount;
     return;
   }
   bool decrement = !flag_sprites_locked;
@@ -397,7 +494,7 @@ void Coop_Sprite(uint8 k) {
     use_second = held_by[k];
   if (spr_spriteid[k] == 0x35 && (player_riding_yoshi_flag || partner.bytes[0x187a]))
     use_second = !player_riding_yoshi_flag;
-  use_second = !wait[1] && !Floating(1) && (wait[0] || Floating(0) || use_second);
+  use_second = !Emerging() && !wait[1] && !Floating(1) && (wait[0] || Floating(0) || use_second);
   if (use_second) Exchange();
   ProcessNormalSprites_HandleSprite(k);
   // The original sets the rider flag in the *next draw*. Keep the
@@ -420,5 +517,7 @@ void Coop_Digest(void (*add)(const void *, size_t)) {
   add(held_by, sizeof held_by);
   add(&tick, sizeof tick);
   add(&recovery, sizeof recovery);
+  add(&outlet, sizeof outlet);
+  add(views, sizeof views);
 }
 #endif

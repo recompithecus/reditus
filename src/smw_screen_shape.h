@@ -31,6 +31,9 @@ void SmwScreenShape_ProbeBg3(Ppu *ppu);
 
 // Sprites in the picture (all 0 / unchanged = upstream behaviour).
 extern int g_smw_slot_full_count;  // times a sprite found no free slot
+typedef struct { int left, right, top, bottom; } SmwPicture;
+SmwPicture SmwSharedPicture(void);
+bool SmwLevelExtent(int *w, int *h);
 int SmwSpriteMarginLeft(void);
 int SmwSpriteMarginRight(void);
 int SmwSpriteMarginTop(void);
