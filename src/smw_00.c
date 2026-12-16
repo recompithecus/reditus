@@ -1659,6 +1659,7 @@ void GameMode09_EraseFile() {  // 009b1a
         misc_which_file_to_erase >>= 1;
         if (v2) {
           SmwCollect_OnErase(i);
+          SmwQol_OnErase(i);
           uint8 v6 = i;
           HIBYTE(v3) = kSaveFileLocations_Hi[i];
           LOBYTE(v3) = kSaveFileLocations_Lo[i];
@@ -1838,6 +1839,7 @@ bool GameMode08_FileSelect_LoadFile(uint8 v0) {
   misc_current_save_file = v0;
   PairU16 v1 = BufferFileSelectText_009DB5(v0);
   SmwCollect_OnFileChosen(v0, v1.first != 0xffff);
+  SmwQol_OnFileChosen(v0, v1.first != 0xffff);
   uint16 first = v1.first;
   uint16 second = v1.second;
   if (first == 0xffff)

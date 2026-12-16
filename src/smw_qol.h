@@ -24,6 +24,8 @@ bool SmwQol_WantMineOnly(void);
 // Frame hooks (common_rtl.c). BeforeFrame runs between frames, outside replays.
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
+// True while the frontend should run the game's frames back to back, unseen (main.c).
+bool SmwQol_WantFastForward(void);
 // Game hooks (C side).
 void SmwQol_OnSave(uint8 file);  // SaveGame wrote this file to SRAM
 // Draws the enhancements' overlays over the finished frame (canvas: the picture's top-left
@@ -35,6 +37,8 @@ bool SmwQol_SaveEveryExit(void);  // OwProcess02_HandleLevelBeaten: treat this e
 bool SmwQol_WantFastForward(void);
 bool SmwQolTally_WantFastForward(void);
 void SmwQolTally_AfterFrame(void);
+void SmwQol_OnFileChosen(uint8 file, bool has_save);  // file select
+void SmwQol_OnErase(uint8 file);  // the game erased this file
 
 // --- shared between the smw_qol*.c files ---
 
@@ -60,5 +64,13 @@ void SmwQolSave_BeforeFrame(void);
 // Retry (smw_qol_retry.c).
 void SmwQolRetry_BeforeFrame(void);
 void SmwQolRetry_TestAid(void);
+
+// Skip intro and seen messages (smw_qol_messages.c).
+bool SmwQolMessages_WantFastForward(void);
+void SmwQolMessages_BeforeFrame(void);
+void SmwQolMessages_TestAid(void);
+void SmwQolMessages_AfterFrame(void);
+void SmwQolMessages_OnFileChosen(uint8 file, bool has_save);
+void SmwQolMessages_OnErase(uint8 file);
 
 #endif  // SMW_SMW_QOL_H_

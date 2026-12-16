@@ -83,9 +83,13 @@ void SmwQol_BeforeFrame(void) {
   SmwQolRetry_TestAid();
   if (g_qol.retry)
     SmwQolRetry_BeforeFrame();
+  SmwQolMessages_TestAid();
+  if (g_qol.skip_intro || g_qol.skip_seen_messages)
+    SmwQolMessages_BeforeFrame();
 }
 
 bool SmwQol_WantFastForward(void) {
+  return g_qol.skip_seen_messages && SmwQolMessages_WantFastForward();
   return g_qol.skip_tally && SmwQolTally_WantFastForward();
 }
 
@@ -94,6 +98,8 @@ void SmwQol_AfterFrame(bool is_replay) {
     SmwQolContinue_AfterFrame();
   SmwQolToast_Tick();
   SmwQolTally_AfterFrame();
+  if (g_qol.skip_seen_messages)
+    SmwQolMessages_AfterFrame();
 }
 
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
@@ -103,7 +109,22 @@ void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int 
 
 // True when any [Enhancements] setting that keeps sidecar state is on.
 static bool KeepsSidecar(void) {
+  return g_qol.continue_latest || g_qol.skip_seen_messages;
   return g_qol.continue_latest;
+}
+
+void SmwQol_OnFileChosen(uint8 file, bool has_save) {
+  if (g_qol.skip_seen_messages)
+    SmwQolMessages_OnFileChosen(file, has_save);
+}
+
+void SmwQol_OnErase(uint8 file) {
+  if (!KeepsSidecar() || file >= kQolFiles)
+    return;
+  SmwQolMessages_OnErase(file);
+  if (g_qol_save.last_file == file)
+    g_qol_save.last_file = -1;
+  SmwQol_WriteSidecar();
 }
 
 void SmwQol_OnSave(uint8 file) {

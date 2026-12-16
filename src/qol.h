@@ -21,6 +21,8 @@ typedef struct QolConfig {
   bool save_every_exit;  // SaveAfterLevel: save after every cleared exit, no prompt
   bool retry;  // Retry: a death restarts the level at once
   bool skip_tally;  // SkipTally: the goal sequence ends right after the tape
+  bool skip_intro;       // SkipIntro: no Nintendo Presents wait, no intro scene in a new game
+  bool skip_seen_messages;  // SkipSeenMessages: a message read before closes on its own
 } QolConfig;
 
 extern QolConfig g_qol;
