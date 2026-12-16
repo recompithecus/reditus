@@ -27,8 +27,24 @@ enum {
 static bool g_open;
 static uint32 g_prev, g_swallow;  // g_swallow: buttons that closed the list, held still
 static int g_cursor, g_held_frames;
-static int g_items[kCollectTranslevels], g_count;
+static int g_items[kCollectTranslevels], g_nlevels;  // the levels, in list order
 static ChecklistPlan g_plan;
+// The list: other modules' lines (wrapped to the row), a blank row after them, then the
+// levels. g_count is its length, fixed when it is drawn (the wrap follows the row width).
+static int g_count, g_extra_rows, g_cursor_level = -1;
+static CollectLinesFunc *g_providers[kSmwCollectMaxProviders];
+static int g_nproviders;
+static char g_raw[kSmwCollectMaxExtraLines][kCollectLineChars];
+static char g_wrapped[kSmwCollectMaxExtraLines][kCollectLineChars];
+static int g_nraw, g_nwrapped;
+
+void SmwCollect_ChecklistAddProvider(int (*lines)(char out[][32], int max)) {
+  for (int i = 0; i < g_nproviders; i++)
+    if (g_providers[i] == lines)
+      return;
+  if (lines && g_nproviders < kSmwCollectMaxProviders)
+    g_providers[g_nproviders++] = lines;
+}
 
 bool SmwCollect_ChecklistOpen(void) { return g_open; }
 
@@ -59,8 +75,42 @@ int SmwCollect_ChecklistItems(int *items) {
   return count;
 }
 
+// Test aid, off unless set: SMW_TEST_CHECKLIST_LINES=1 adds a provider with lines like
+// qol-b's (play time, achievements), one long enough to wrap.
+static int TestLines(char out[][kCollectLineChars], int max) {
+  static const char *const kLines[] = {
+    "PLAYED 2H05M", "ACHIEVEMENTS 2 OF 4", "* FIRST STEPS", "* ALL FIVE COINS IN YOSHI'S ISLAND 1",
+    "- SECRET EXIT FOUND", "- PERFECT WORLD",
+  };
+  int n = 0;
+  for (; n < max && n < 6; n++)
+    snprintf(out[n], kCollectLineChars, "%s", kLines[n]);
+  return n;
+}
+
 static void BuildList(void) {
-  g_count = SmwCollect_ChecklistItems(g_items);
+  static int test = -1;
+  if (test < 0 && (test = getenv("SMW_TEST_CHECKLIST_LINES") != NULL))
+    SmwCollect_ChecklistAddProvider(TestLines);
+  g_nlevels = SmwCollect_ChecklistItems(g_items);
+  g_nraw = Collect_GatherLines(g_providers, g_nproviders, g_raw, kSmwCollectMaxExtraLines);
+}
+
+// Wraps the lines to the plan's row and lays out the list; a cursor waiting on a level
+// (the list just opened) moves to that level's row.
+static void LayoutList(void) {
+  g_nwrapped = Collect_WrapLines(g_raw, g_nraw, g_plan.row_w / kCollectGlyph, g_wrapped, kSmwCollectMaxExtraLines);
+  g_extra_rows = g_nwrapped ? g_nwrapped + 1 : 0;
+  g_count = g_extra_rows + g_nlevels;
+  if (g_cursor_level >= 0) {
+    g_cursor = g_extra_rows;
+    for (int i = 0; i < g_nlevels; i++)
+      if (g_items[i] == g_cursor_level)
+        g_cursor = g_extra_rows + i;
+    g_cursor_level = -1;
+  }
+  if (g_cursor >= g_count)
+    g_cursor = g_count > 0 ? g_count - 1 : 0;
 }
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -86,11 +136,11 @@ bool SmwCollect_FilterFrame(uint32 inputs) {
     BuildList();
     g_open = true;
     g_held_frames = 0;
-    // Start on the level the player is at (the banner's on the overworld).
-    int here = misc_game_mode == 0x0e ? g_collect_banner_level : ow_level_number_lo;
-    for (int i = 0; i < g_count; i++)
-      if (g_items[i] == here)
-        g_cursor = i;
+    // Start on the level the player is at (the banner's on the overworld); the row is
+    // known once the list is laid out.
+    g_cursor_level = misc_game_mode == 0x0e ? g_collect_banner_level : ow_level_number_lo;
+    if (g_cursor_level < 0)
+      g_cursor_level = g_nlevels ? g_items[0] : 0;
     return true;
   }
   if (pressed & (kBtnSelect | kBtnB | kBtnStart | kBtnL | kBtnR)) {
@@ -115,9 +165,12 @@ bool SmwCollect_FilterFrame(uint32 inputs) {
 // Text in the status bar font: digits 0x00-0x09, letters 0x0A-0x23.
 static int DrawText(Canvas *c, Ppu *ppu, int x, int y, const char *s, int style) {
   for (; *s; s++, x += kCollectGlyph) {
-    int tile = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'A' && *s <= 'Z' ? 0x0a + *s - 'A' : -1;
-    if (*s == '*')
+    char ch = *s >= 'a' && *s <= 'z' ? (char)(*s - 'a' + 'A') : *s;
+    int tile = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'A' && ch <= 'Z' ? 0x0a + ch - 'A' : -1;
+    if (ch == '*')
       tile = kCollectTileStar;
+    else if (ch == '.' || ch == ',' || ch == '-' || ch == '!')  // status font 0x24 0x25 0x27 0x28
+      tile = ch == '.' ? 0x24 : ch == ',' ? 0x25 : ch == '-' ? 0x27 : 0x28;
     if (tile >= 0)
       Collect_DrawGlyph(c, ppu, x, y, tile, tile == kCollectTileStar ? g_collect_pal_star : g_collect_pal_text, style, 15);
   }
@@ -164,14 +217,21 @@ static void DrawRow(Canvas *c, Ppu *ppu, int x, int y, int t, bool cursor) {
   DrawMark(c, ppu, mx + 32, y, true, m.perfect, '*');
 }
 
+// A line from another module (SmwCollect_ChecklistAddProvider).
+static void DrawExtraRow(Canvas *c, Ppu *ppu, int x, int y, const char *line, bool cursor) {
+  if (cursor)
+    Collect_FillRect(c, x - 2, y - 1, x + g_plan.row_w + 2, y + kCollectGlyph + 1, 0x7fff, 70);
+  DrawText(c, ppu, x, y, line, kGlyph_Normal);
+}
+
 static void DrawHeader(Canvas *c, Ppu *ppu) {
   const ChecklistPlan *p = &g_plan;
   int exits, exits_done, perfect = 0;
   SmwCollect_ExitTotals(&exits_done, &exits);
-  for (int i = 0; i < g_count; i++)
+  for (int i = 0; i < g_nlevels; i++)
     perfect += SmwCollect_MarksFor(g_items[i]).perfect;
   char line[64];
-  snprintf(line, sizeof(line), "EXITS %d OF %d   PERFECT %d OF %d", exits_done, exits, perfect, g_count);
+  snprintf(line, sizeof(line), "EXITS %d OF %d   PERFECT %d OF %d", exits_done, exits, perfect, g_nlevels);
   DrawText(c, ppu, p->x0[0], p->header_y, line, kGlyph_Normal);
   int ly = p->header_y + kCollectRowH + 2;
   for (int col = 0; col < p->cols; col++) {
@@ -185,11 +245,16 @@ void SmwCollect_DrawChecklist(Ppu *ppu, Canvas *c) {
   g_plan = Collect_PlanChecklist(c->w, c->h);
   // A dark veil over the frozen frame; the game's own text behind it must not read.
   Collect_DimRect(c, 0, 0, c->w, c->h, 12);
+  LayoutList();
   DrawHeader(c, ppu);
   int first = Collect_ChecklistFirst(&g_plan, g_cursor, g_count);
   for (int i = first; i < g_count && i < first + g_plan.page; i++) {
     int col = (i - first) / g_plan.rows, row = (i - first) % g_plan.rows;
-    DrawRow(c, ppu, g_plan.x0[col], g_plan.y0 + row * kCollectRowH, g_items[i], i == g_cursor);
+    int x = g_plan.x0[col], y = g_plan.y0 + row * kCollectRowH;
+    if (i >= g_extra_rows)
+      DrawRow(c, ppu, x, y, g_items[i - g_extra_rows], i == g_cursor);
+    else
+      DrawExtraRow(c, ppu, x, y, i < g_nwrapped ? g_wrapped[i] : "", i == g_cursor);
   }
   // Pages: a row of small marks at the bottom, the current one lit.
   int pages = g_plan.page > 0 ? (g_count + g_plan.page - 1) / g_plan.page : 1;
