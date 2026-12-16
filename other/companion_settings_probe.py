@@ -34,24 +34,29 @@ def call(s, obj):
         return m
 
 
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.connect(sys.argv[1])
-hello = recv(s)
-print('hello caps', hello['caps'], 'settings', hello.get('settings'))
-print('subscribe', json.dumps(call(s, {'type': 'subscribe', 'id': 1, 'topic': 'settings'})))
-lst = call(s, {'type': 'settings.list', 'id': 2})['settings']
-print('list', len(lst), 'settings; first', json.dumps(lst[0]))
-for i, (k, v) in enumerate([('Enhancements.Crt', 'Scanlines'), ('Enhancements.HudHide.Score', True),
-                            ('Enhancements.HudHide.Time', True), ('Enhancements.Crt', 'Sepia'),
-                            ('Enhancements.CompanionPort', False)]):
-    print('set', k, v, '->', json.dumps(call(s, {'type': 'settings.set', 'id': 10 + i, 'key': k, 'value': v})))
-    time.sleep(0.3)
-print('get crt', json.dumps(call(s, {'type': 'settings.get', 'id': 20, 'key': 'Enhancements.Crt'})))
-s.settimeout(0.5)
-end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 6)
-while time.time() < end:
-    try:
-        m = recv(s)
-        print(time.strftime('%H:%M:%S'), m.get('type'), json.dumps(m.get('data', m)))
-    except socket.timeout:
-        pass
+def main():
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(sys.argv[1])
+    hello = recv(s)
+    print('hello caps', hello['caps'], 'settings', hello.get('settings'))
+    print('subscribe', json.dumps(call(s, {'type': 'subscribe', 'id': 1, 'topic': 'settings'})))
+    lst = call(s, {'type': 'settings.list', 'id': 2})['settings']
+    print('list', len(lst), 'settings; first', json.dumps(lst[0]))
+    for i, (k, v) in enumerate([('Enhancements.Crt', 'Scanlines'), ('Enhancements.HudHide.Score', True),
+                                ('Enhancements.HudHide.Time', True), ('Enhancements.Crt', 'Sepia'),
+                                ('Enhancements.CompanionPort', False)]):
+        print('set', k, v, '->', json.dumps(call(s, {'type': 'settings.set', 'id': 10 + i, 'key': k, 'value': v})))
+        time.sleep(0.3)
+    print('get crt', json.dumps(call(s, {'type': 'settings.get', 'id': 20, 'key': 'Enhancements.Crt'})))
+    s.settimeout(0.5)
+    end = time.time() + float(sys.argv[2] if len(sys.argv) > 2 else 6)
+    while time.time() < end:
+        try:
+            m = recv(s)
+            print(time.strftime('%H:%M:%S'), m.get('type'), json.dumps(m.get('data', m)))
+        except socket.timeout:
+            pass
+
+
+if __name__ == '__main__':
+    main()

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "smw_qol.h"
+#include "smw_settings.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
 #include "smw_collect.h"
@@ -85,6 +86,7 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {
 void SmwQol_ServicePort(void) {
   if (g_qol.companion_port)
     SmwQolCompanion_BeforeFrame();
+  Settings_Tick();
 }
 
 bool SmwQol_WantMineOnly(void) {
