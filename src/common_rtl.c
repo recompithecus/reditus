@@ -450,6 +450,10 @@ bool RtlRunFrame(uint32 inputs) {
   bool is_replay = state_recorder.replay_mode;
 
   // The collectibles checklist is open: it takes the input and the game waits.
+  // The companion port's requests, also while the game waits for a menu (a settings change
+  // from a client then shows in the open menu at once).
+  if (game_id == kGameID_SMW && !is_replay)
+    SmwQol_ServicePort();
   // The options menu first: while open it takes L and R (pages), which open the checklist.
   if (game_id == kGameID_SMW && !is_replay && SmwQolMenu_FilterFrame(inputs))
     return false;

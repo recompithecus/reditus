@@ -24,6 +24,8 @@ bool SmwQol_WantMineOnly(void);
 // Frame hooks (common_rtl.c). BeforeFrame runs between frames, outside replays.
 void SmwQol_BeforeFrame(void);
 void SmwQol_AfterFrame(bool is_replay);
+// The companion port's waiting requests (before the frame, also when the game waits).
+void SmwQol_ServicePort(void);
 // Draws the enhancements' overlays over the finished frame (canvas: the picture's top-left
 // pixel, cw x ch; (view_x, view_y): the native view's corner in it).
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y);

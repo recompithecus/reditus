@@ -82,6 +82,11 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx) {
   }
 }
 
+void SmwQol_ServicePort(void) {
+  if (g_qol.companion_port)
+    SmwQolCompanion_BeforeFrame();
+}
+
 bool SmwQol_WantMineOnly(void) {
   bool shape = SmwScreenShape_WantMineOnly();  // latched every frame: always ask it
   return shape || (g_qol.save_every_exit && SmwQolSave_WantMineOnly());
@@ -104,8 +109,6 @@ void SmwQol_BeforeFrame(void) {
     SmwQolMessages_BeforeFrame();
   if (g_qol.exit_anywhere)
     SmwQolExit_BeforeFrame();
-  if (g_qol.companion_port)
-    SmwQolCompanion_BeforeFrame();
 }
 
 bool SmwQol_WantFastForward(void) {
