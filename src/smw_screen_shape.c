@@ -240,16 +240,15 @@ static void UpdateScreenKind(void) {
 }
 
 void SmwScreenShape_Relatch(void) {
-  // A restored state may stop in a fade (odd mode), which UpdateScreenKind skips: take the
-  // scene that fade shows. Level fades out to the overworld (0x0B), the overworld fades in
-  // (0x0D) and out to a level (0x0F), a level loads (0x11) and fades in (0x13).
+  // A restored state may stop in a fade or load, which keeps the kind already showing:
+  // classify it as the screen it shows instead. A level fades out to the overworld (0x0B),
+  // loads (0x11) and fades in (0x13); the overworld fades in (0x0D) and out (0x0F).
   uint8 mode = misc_game_mode;
-  if (mode & 1) {
-    g_screen_kind = (mode == 0x0B || mode == 0x11 || mode == 0x13) ? kScreen_Level :
-                    (mode == 0x0D || mode == 0x0F) ? kScreen_Overworld : kScreen_Native;
-    return;
-  }
+  uint8 shows = (mode == 0x0B || mode == 0x11 || mode == 0x13) ? 0x14 :
+                (mode == 0x0D || mode == 0x0F) ? 0x0E : mode;
+  misc_game_mode = shows;  // UpdateScreenKind reads the mode from RAM; put it back after
   UpdateScreenKind();
+  misc_game_mode = mode;
 }
 
 bool SmwScreenShape_WantMargins(Ppu *ppu) {
