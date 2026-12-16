@@ -3,12 +3,14 @@
 // checkpoint protocol in vegas-dream-recomp 370e9a3, port/recipe/netplay.c.
 #include "netplay.h"
 #include "net_delay.h"
+#include "util.h"
 #include "netplay_build.h"
 #include "netplay_transport.h"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <SDL.h>
 #include "common_rtl.h"
+#include "variables.h"
 #include "config.h"
 #include "coop.h"
 #include "screen_shape.h"
@@ -35,11 +37,17 @@ typedef struct {
   uint8_t data[Chunk];
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
-static Packet out = {.protocol = 0x35504e52};
+static Packet out = {.protocol = 0x36504e52};
 static const NetplayTransport *transport;
 static void *ctx;
 static const char *address, *host_port;
 static bool tailcat, solo;
+static ByteArray snapshot;
+static bool (*show)(unsigned);
+static uint32_t note_until;
+static const char *note;
+const char *Net_Message(void) { return note && !SDL_TICKS_PASSED(SDL_GetTicks(), note_until) ? note : NULL; }
+unsigned Net_Progress(void) { return out.offset <= out.size && out.size ? 100 * out.offset / out.size : 0; }
 static FILE *stream;
 static uint32_t frame, received, remote[Window], matched, stalls, waited;
 static Check peer[2];
@@ -116,7 +124,7 @@ void Net_Config(void) {
   extern char **environ;
   for (char **e = environ; *e; e++)
     if (!strncmp(*e, "SMW_TEST_", 9)) Fail("test aids disabled");
-  g_coop_enabled = true;
+  g_coop_enabled = net_guest || solo;
   g_config.autosave = g_config.save_playthrough = false;
   // Sidecar state may affect local pixels but never which objects spawn.
   if (net_guest) {
@@ -230,7 +238,7 @@ static bool Measure(const Packet *p) {
       Send();
     }
   } else if (out.p95) {
-    return p->p95 == out.p95 && p->delay == out.delay && SDL_GetTicks() - show_since >= 1200;
+    return p->p95 == out.p95 && p->delay == out.delay && SDL_GetTicks() - show_since >= 480;
   } else {
     uint32_t now = SDL_GetTicks();
     if (out.sample && (p->sample != out.sample || p->stamp != out.stamp)) return false;
@@ -247,28 +255,32 @@ static bool Measure(const Packet *p) {
   return false;
 }
 
-// One outstanding piece. Never send save bytes before nonce echo and identity.
 static void SyncSave(const Packet *p) {
-  if (p->offset > out.size) Fail("invalid save offset");
+  if (p->offset > out.size) return;
   if (net_guest) {
     if (p->offset != out.offset) return;
     uint32_t n = SDL_min(Chunk, out.size - out.offset);
-    memcpy(g_sram + out.offset, p->data, n);
+    memcpy(snapshot.data + out.offset, p->data, n);
     out.offset += n;
     if (out.offset == out.size) {
       uint8_t actual[32];
-      Hash(g_sram, out.size, actual);
-      if (memcmp(actual, out.save, 32)) Fail("initial save mismatch");
+      Hash(snapshot.data, out.size, actual);
+      if (memcmp(actual, out.save, 32)) Fail("snapshot mismatch");
+      RtlLoadState(snapshot.data, snapshot.size - 4);
+      memcpy(&snes_frame_counter, snapshot.data + snapshot.size - 4, 4);
+      SmwScreenShape_Relatch();
       out.ready = 1;
     }
+    if (out.ready || !(out.offset % (Chunk * 24))) Send();
   } else {
-    if (out.offset != UINT32_MAX && p->offset < out.offset) return;
-    out.offset = p->offset;
-    if (p->ready && p->offset == out.size) out.ready = 1;
-    memset(out.data, 0, sizeof out.data);
-    memcpy(out.data, g_sram + out.offset, SDL_min(Chunk, out.size - out.offset));
+    if (p->ready && p->offset == out.size) { out.ready = 1; Send(); return; }
+    for (unsigned i = 0; i < 24; i++) {
+      out.offset = p->offset + i * Chunk;
+      if (out.offset >= out.size) break;
+      memcpy(out.data, snapshot.data + out.offset, SDL_min(Chunk, out.size - out.offset));
+      Send();
+    }
   }
-  Send();
 }
 
 // Repeat both N and N-120 in every packet. At most two contiguous
@@ -317,7 +329,7 @@ static _Noreturn void QuitSession(const char *why) {
   exit(0);
 }
 
-static bool connected;
+static bool connected, left;
 static void Receive(const Packet *p) {
   if ((p->protocol & 0xffffff) != (out.protocol & 0xffffff) || p->guest != !out.guest || !p->nonce ||
       (out.echo && out.echo != p->nonce) || (p->echo && p->echo != out.nonce)) return;
@@ -344,6 +356,7 @@ static void Receive(const Packet *p) {
     }
     ReceiveChecks(p->checks);
   }
+  if (p->stop && !net_guest) { left = true; return; }
   if (p->stop == Quit) QuitSession("peer closed normally");
   if (p->stop && p->mismatch) {
     fprintf(stderr, "netplay: peer detected state hash mismatch at checkpoint %u\n", p->mismatch);
@@ -367,6 +380,7 @@ static void Wait(bool (*present)(unsigned), uint32_t required) {
       if (n < 0) Fail("transport receive failed");
       if (!n) break;
       if (n == sizeof p) Receive(&p);
+      if (left) return;
     }
     uint32_t now = SDL_GetTicks();
     if (boot ? connected : required ? matched >= required : received > frame) {
@@ -403,7 +417,8 @@ static void Wait(bool (*present)(unsigned), uint32_t required) {
 void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(unsigned)) {
   // Present before negotiating dimensions: Wayland delivers the fullscreen
   // configure only after mapping. Each present also polls the mapped controls.
-  for (int i = 0; i < 4; i++) {
+  show = present;
+  for (int i = 0; net_guest && i < 4; i++) {
     if (!present(BootSeconds)) QuitSession("cancelled");
     SDL_Delay(15);
   }
@@ -412,9 +427,10 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
   out.size = g_sram_size;
   out.width = s->picture_width;
   out.height = s->picture_height;
-  if (!net_guest) {
-    out.offset = UINT32_MAX;
-    Hash(g_sram, out.size, out.save);
+  if (net_guest) {
+    RtlSaveState(&snapshot);
+    ByteArray_AppendData(&snapshot, (uint8 *)&snes_frame_counter, 4);
+    out.size = snapshot.size;
   }
   if (solo) {
     SealArea(&out);
@@ -433,7 +449,9 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
     const char *endpoint = net_guest ? address : (host_port ? host_port : "27886");
     if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, endpoint))
       Fail("cannot start transport");
+    if (!net_guest) { SealArea(&out); return; }
     Wait(present, 0);
+    Coop_DropIn(true);
   }
   fprintf(stderr, "netplay: %s delay=%u view=%ux%u active=%ux%u save=%u\n",
           solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.width, out.height,
@@ -444,8 +462,33 @@ bool Net_CanCatchUp(void) {
   return solo || received - frame >= 2;
 }
 
+static void Listen(void) {
+  if (left || misc_game_mode != 0x14 || player_current_state || flag_pause || SmwQolMenu_Open()) return;
+  Packet p;
+  if (transport->receive(ctx, (uint8 *)&p, sizeof p) != sizeof p || p.protocol != out.protocol || !p.guest || p.echo) return;
+  unsigned start = SDL_GetTicks();
+  RtlSaveState(&snapshot);
+  ByteArray_AppendData(&snapshot, (uint8 *)&snes_frame_counter, 4);
+  out.size = snapshot.size;
+  out.offset = UINT32_MAX;
+  Hash(snapshot.data, out.size, out.save);
+  note = "LUIGI JOINED";
+  note_until = start + 1100;
+  Receive(&p);
+  Wait(show, 0);
+  Coop_DropIn(true);
+  fprintf(stderr, "netplay: joined bytes=%u pause=%u game=%d\n", out.size, SDL_GetTicks()-start, snes_frame_counter);
+}
+
 uint32_t Net_Input(uint32_t input, uint8_t apu) {
   uint32_t pads, port;
+  if (!solo && !net_guest && !connected) {
+    Listen();
+    if (!connected) {
+      net_apu = apu;
+      return SmwQolMenu_FilterFrame(input) ? 0 : input;
+    }
+  }
   if (solo) {
     if (fscanf(stream, "%x %x", &pads, &port) != 2) Fail("end of solo input stream");
   } else {
@@ -475,6 +518,15 @@ uint32_t Net_Input(uint32_t input, uint8_t apu) {
     if (out.end == frame + delay.current)
       out.inputs[out.end++ % Window] = input | (net_guest ? 0 : apu << 12);
     Wait(NULL, 0);
+    if (left) {
+      connected = false;
+      Coop_DropIn(false);
+      note = "LUIGI LEFT";
+      note_until = SDL_GetTicks() + 1100;
+      fprintf(stderr,"netplay: left game=%d\n", snes_frame_counter);
+      net_apu = apu;
+      return input;
+    }
     uint32_t local = out.inputs[frame % Window], other = remote[frame % Window];
     uint32_t p1 = net_guest ? other : local, p2 = net_guest ? local : other;
     pads = (p1 & 4095) | (p2 & 4095) << 12;
@@ -486,6 +538,7 @@ uint32_t Net_Input(uint32_t input, uint8_t apu) {
 }
 
 void Net_AfterFrame(void) {
+  if (!solo && !connected) return;
   ++frame;
 #ifdef NETPLAY_DIAGNOSTICS
   const char *fault = getenv("SMW_NET_FLIP");

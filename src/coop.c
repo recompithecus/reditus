@@ -250,6 +250,22 @@ static void BeginPair(void) {
   Exchange();
 }
 
+void Coop_DropIn(bool join) {
+  live = second = false;
+  g_coop_enabled = join;
+  memset(&partner, 0, sizeof partner);
+  if (!join || misc_game_mode != 0x14) return;
+  BeginPair();
+  Exchange();
+  Join(OtherX() + 24, OtherY() - 24, 0, 0, 0);
+  bool warp = g_coop_warp;
+  g_coop_warp = false;
+  Bubble();
+  g_coop_warp = warp;
+  recovery.age = 60;
+  Exchange();
+}
+
 void Coop_Camera(void) {
   if (!live && g_coop_enabled && misc_game_mode == 0x14 && !misc_intro_level_flag &&
       (!player_current_state || PipeExit()) && !timer_end_level && !timer_end_level_via_keyhole)

@@ -958,6 +958,7 @@ static void RunPlainFrame(PlainLoop *loop) {
 
 #ifdef NETPLAY
 static bool PresentWait(unsigned seconds) {
+  if (!net_guest) { DrawPpuFrameWithPerf(); return true; }
   if (!PollEvents() || ((g_input_state | g_input_latched) & 1)) return false;  // mapped B
   g_input_latched = 0;
   UpdateScreenShape();

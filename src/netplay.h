@@ -15,6 +15,8 @@ extern int net_extra_x, net_extra_y;
 bool Net_CanCatchUp(void);
 bool Net_Slow(void);
 unsigned Net_Link(void);
+unsigned Net_Progress(void);
+const char *Net_Message(void);
 unsigned Net_Delay(void);
 bool Net_Command(unsigned cmd);
 uint32_t Net_Input(uint32_t inputs, uint8_t apu);
