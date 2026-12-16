@@ -42,8 +42,8 @@ print('subscribe', json.dumps(call(s, {'type': 'subscribe', 'id': 1, 'topic': 's
 lst = call(s, {'type': 'settings.list', 'id': 2})['settings']
 print('list', len(lst), 'settings; first', json.dumps(lst[0]))
 for i, (k, v) in enumerate([('Enhancements.Crt', 'Scanlines'), ('Enhancements.HudHide.Score', True),
-                            ('Enhancements.HudHide.Time', True), ('Enhancements.CompanionPort', False),
-                            ('Enhancements.Crt', 'Sepia')]):
+                            ('Enhancements.HudHide.Time', True), ('Enhancements.Crt', 'Sepia'),
+                            ('Enhancements.CompanionPort', False)]):
     print('set', k, v, '->', json.dumps(call(s, {'type': 'settings.set', 'id': 10 + i, 'key': k, 'value': v})))
     time.sleep(0.3)
 print('get crt', json.dumps(call(s, {'type': 'settings.get', 'id': 20, 'key': 'Enhancements.Crt'})))

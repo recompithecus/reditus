@@ -23,13 +23,24 @@ bool Frontend_SetMotionInterpolation(bool on);
 enum { kModeInLevel = 0x14, kMaxListeners = 4 };
 
 static bool g_dirty[kSet_Count], g_pending[kSet_Count], g_collect_at_start, g_started;
+// A change that applies at the next start: the session keeps the value it started with,
+// the change is kept here (and written to the ini) until then.
+static int g_next_start[kSet_Count];
 static struct { SettingListener *fn; void *ctx; } g_listeners[kMaxListeners];
 static int g_nlisteners;
 
 
 static int HudBit(SettingId id) { return 1 << (id - kSet_HideLives); }
 
+static int LiveValue(SettingId id);
+
 int Settings_Get(SettingId id) {
+  if (id >= 0 && id < kSet_Count && g_pending[id] && Settings_Applies(id) == kApplyNextLaunch)
+    return g_next_start[id];
+  return LiveValue(id);
+}
+
+static int LiveValue(SettingId id) {
   switch (id) {
   case kSet_SaveAfterLevel: return g_qol.save_every_exit;
   case kSet_Retry: return g_qol.retry;
@@ -200,11 +211,17 @@ bool Settings_Set(SettingId id, int value, SettingSource source) {
   int old = Settings_Get(id);
   if (old == value)
     return true;
-  Store(id, value, live);
+  SettingApply applies = live ? Settings_Applies(id) : kApplyNow;
+  if (applies == kApplyNextLaunch) {
+    g_next_start[id] = value;  // the running game keeps its value
+    g_pending[id] = value != LiveValue(id);
+  } else {
+    Store(id, value, live);
+    g_pending[id] = applies != kApplyNow;
+  }
   if (!live)
     return true;
-  SettingEvent e = { it, old, Settings_Get(id), source, Settings_Applies(id) };
-  g_pending[id] = e.applies != kApplyNow;
+  SettingEvent e = { it, old, Settings_Get(id), source, applies };
   g_dirty[id] = true;
   for (int i = 0; i < g_nlisteners; i++)
     g_listeners[i].fn(&e, g_listeners[i].ctx);
