@@ -235,7 +235,8 @@ static void UpdateScreenKind(void) {
   int kind = (mode == 0x12 || mode == 0x14) ? kScreen_Level :
              (mode == 0x0C || mode == 0x0E) ? kScreen_Overworld : kScreen_Native;
   if (kind != g_screen_kind && getenv("SMW_PROBE_SCROLL"))
-    fprintf(stderr, "screen-kind f=%d mode=%02x kind=%d\n", snes_frame_counter, mode, kind);
+    fprintf(stderr, "screen-kind f=%d mode=%02x kind=%d translevel=%02x sublevel=%03x\n", snes_frame_counter, mode, kind,
+            ow_level_number_lo, WORD(g_ram[0x10b]));
   g_screen_kind = kind;
 }
 
