@@ -239,8 +239,8 @@ void SmwScreenShape_Relatch(void) {
   // (0x0D) and out to a level (0x0F), a level loads (0x11) and fades in (0x13).
   uint8 mode = misc_game_mode;
   if (mode & 1) {
-    g_screen_kind = (mode == 0x0B || mode == 0x11 || mode == 0x13) ? kScreen_Level :
-                    (mode == 0x0D || mode == 0x0F) ? kScreen_Overworld : kScreen_Native;
+    g_screen_kind = (mode == 0x0B || mode == 0x11 || mode == 0x13) ? kSmwScreen_Level :
+                    (mode == 0x0D || mode == 0x0F) ? kSmwScreen_Overworld : kSmwScreen_Native;
     return;
   }
   UpdateScreenKind();

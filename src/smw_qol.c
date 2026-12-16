@@ -109,6 +109,7 @@ bool SmwQol_WantFastForward(void) {
 }
 
 void SmwQol_AfterStateLoad(void) {
+  SmwScreenShape_Relatch();  // the kind of screen from the loaded mode, at once
   if (g_qol.achievements)
     SmwQolAchievements_Restart();
 }
