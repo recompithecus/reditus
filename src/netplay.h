@@ -13,6 +13,8 @@ void Net_Assets(const void *data, size_t size);
 void Net_Start(struct ScreenShape *s, const void *rom, size_t size, bool (*present)(unsigned));
 extern int net_extra_x, net_extra_y;
 bool Net_CanCatchUp(void);
+// Whether the next logic step can run without waiting for the peer (never blocks).
+bool Net_StepReady(void);
 bool Net_Slow(void);
 unsigned Net_Link(void);
 unsigned Net_Delay(void);
@@ -32,6 +34,7 @@ void Coop_Digest(void (*add)(const void *, size_t));
 #define net_extra_x 0
 #define net_extra_y 0
 #define Net_CanCatchUp() true
+#define Net_StepReady() true
 #define Net_Slow() false
 #define Net_Command(cmd) true
 #define Net_Input(inputs, apu) (inputs)

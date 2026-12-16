@@ -36,6 +36,11 @@ void MotionInterp_Reset(void);
 void MotionInterp_StateRestored(void);
 // Starts a refresh: how many logic steps to run and at which alpha to draw.
 MotionTick MotionInterp_BeginRefresh(void);
+// Before logic step `done` of this refresh: false when it must not run now (netplay: the
+// peer's input is not there yet). The refresh then presents the newest step as is (the
+// clock holds, tick updated) and the step runs on a later refresh. A hold longer than
+// kMotionMaxHoldMs runs the step anyway (it waits, and times out, as before).
+bool MotionInterp_MayStep(MotionTick *tick, int done);
 // The buffer the frontend renders a logic step into (for the picture pic), and its pitch.
 uint8_t *MotionInterp_StepBuffer(const MotionPicture *pic, size_t *pitch);
 // Call after each logic step's render into MotionInterp_StepBuffer.

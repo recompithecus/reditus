@@ -43,7 +43,7 @@ typedef struct MotionClock {
   double acc;              // display time into the current logic step, ticks
   // Counters for the frame log.
   uint64_t refreshes, steps;
-  uint32_t resyncs, stalls, dropped_steps, short_presents, multiples;
+  uint32_t resyncs, stalls, dropped_steps, short_presents, multiples, holds;
 } MotionClock;
 
 void MotionClock_Init(MotionClock *c, uint64_t freq, double logic_hz, double refresh_hz);
@@ -51,6 +51,10 @@ void MotionClock_Init(MotionClock *c, uint64_t freq, double logic_hz, double ref
 void MotionClock_Reset(MotionClock *c);
 // Call once per refresh, with the counter read right after the present returned.
 MotionTick MotionClock_Advance(MotionClock *c, uint64_t now);
+// Gives back logic steps the caller did not run (their inputs were not there yet): the
+// display holds at the newest step (alpha 1) instead of catching up later, so presentation
+// time slips rather than jumps.
+void MotionClock_Hold(MotionClock *c, int unrun);
 // Refresh rate in Hz as measured (or nominal before the first measurement).
 double MotionClock_RefreshHz(const MotionClock *c);
 

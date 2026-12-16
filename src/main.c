@@ -535,7 +535,7 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
   g_snes->disableRender = false;
   uint8 is_replay = 0;
   uint64 update_ticks = 0, render_ticks = 0;
-  for (int i = 0; i < tick.steps; i++) {
+  for (int i = 0; i < tick.steps && MotionInterp_MayStep(&tick, i); i++) {
     uint64 a = SDL_GetPerformanceCounter();
     uint32 inputs = PlainInputs() | g_input_latched;
     g_input_latched = 0;

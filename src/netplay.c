@@ -354,6 +354,18 @@ static void Receive(const Packet *p) {
 
 enum { BootSeconds = 120 };
 
+// Receives what has arrived without waiting.
+static void Pump(void) {
+  if (!transport->poll(ctx)) Fail("transport lost");
+  for (int i = 0; i < Window; i++) {
+    Packet p;
+    int n = transport->receive(ctx, (uint8_t *)&p, sizeof p);
+    if (n < 0) Fail("transport receive failed");
+    if (!n) break;
+    if (n == sizeof p) Receive(&p);
+  }
+}
+
 static void Wait(bool (*present)(unsigned), uint32_t required) {
   bool boot = present != NULL;
   uint32_t start = SDL_GetTicks(), last = start;
@@ -438,6 +450,18 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
   fprintf(stderr, "netplay: %s delay=%u view=%ux%u active=%ux%u save=%u\n",
           solo ? "solo" : net_guest ? "P2" : "P1", out.delay, out.width, out.height,
           out.active_width, out.active_height, out.size);
+}
+
+bool Net_StepReady(void) {
+  if (solo || !transport)
+    return true;
+  Pump();
+  static uint32_t sent;
+  if (SDL_GetTicks() - sent >= 8) { Send(); sent = SDL_GetTicks(); }  // as Wait repeats it
+  uint32_t n = frame / Period * Period;
+  if (matched < n && frame == n + delay.current)
+    return false;  // Net_Input would wait for checkpoint n first
+  return received > frame;
 }
 
 bool Net_CanCatchUp(void) {
