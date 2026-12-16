@@ -219,20 +219,39 @@ static void Identity(const Packet *p) {
 
 // Each host probe carries its own clock reading. Accept only the first
 // matching echo; neither clock synchronisation nor UDP ordering is required.
-static uint32_t show_since;
+
 static void ChooseDelay(unsigned ms, unsigned frames) {
   out.p95 = ms;
   out.delay = delay.minimum = delay.current = frames;
   out.end = received = frames;
-  show_since = SDL_GetTicks();
+
   fprintf(stderr, "netplay: link samples=%d p95=%u ms delay=%u\n", kProbeCount, ms, frames);
   Send();
 }
 
+// Keep probes in flight together. Lost echoes are retried, never counted twice.
+static struct {
+  unsigned sent, count, stamps[kProbeCount], samples[kProbeCount];
+  uint32_t last;
+} probes;
+
+static void Probe(uint32_t now) {
+  if (!out.echo || out.p95 || now == probes.last) return;
+  unsigned i = probes.sent;
+  if (i < kProbeCount) ++probes.sent;
+  else {
+    for (i = 0; i < kProbeCount; i++)
+      if (!probes.samples[i] && now - probes.stamps[i] >= 300) break;
+    if (i == kProbeCount) return;
+  }
+  probes.last = out.stamp = probes.stamps[i] = now;
+  out.sample = i + 1;
+  Send();
+}
+
 static bool Measure(const Packet *p) {
-  static unsigned samples[kProbeCount];
+  if (out.p95) return p->p95 == out.p95 && p->delay == out.delay;
   if (net_guest) {
-    if (out.p95) return p->p95 == out.p95 && p->delay == out.delay;
     if (p->p95) {
       if (p->p95 > 120000 || p->delay != NetDelay_Min(p->p95, out.delay)) Fail("invalid negotiated delay");
       ChooseDelay(p->p95, p->delay);
@@ -241,19 +260,13 @@ static bool Measure(const Packet *p) {
       out.sample = p->sample;
       Send();
     }
-  } else if (out.p95) {
-    return p->p95 == out.p95 && p->delay == out.delay && SDL_GetTicks() - show_since >= 480;
-  } else {
-    uint32_t now = SDL_GetTicks();
-    if (out.sample && (p->sample != out.sample || p->stamp != out.stamp)) return false;
-    if (out.sample) samples[out.sample - 1] = now - out.stamp;
-    if (out.sample == kProbeCount) {
-      unsigned ms = SDL_max(1u, NetDelay_P95(samples));
+  } else if (p->sample && p->sample <= probes.sent) {
+    unsigned i = p->sample - 1;
+    if (p->stamp != probes.stamps[i] || probes.samples[i]) return false;
+    probes.samples[i] = SDL_max(1u, SDL_GetTicks() - p->stamp);
+    if (++probes.count == kProbeCount) {
+      unsigned ms = NetDelay_P95(probes.samples);
       ChooseDelay(ms, NetDelay_Min(ms, out.delay));
-    } else {
-      out.sample++;
-      out.stamp = now;
-      Send();
     }
   }
   return false;
@@ -417,6 +430,11 @@ static void Receive(const Packet *p) {
   }
   if (!p->echo) return;
   if (p->stop && !net_guest) { left = true; return; }
+  if (!net_guest && p->ready && (p->active_width != out.active_width || p->active_height != out.active_height ||
+                                memcmp(p->save, out.save, 32) || p->end > frame + Window)) {
+    left = true;
+    return;
+  }
   if (!out.ready && !p->stop && !Measure(p)) return;
   if (!out.ready && !p->stop) {
     // The first host response has no payload until it sees our echo.
@@ -468,7 +486,7 @@ static void Wait(bool (*present)(unsigned), uint32_t required) {
       }
       return;
     }
-    if (boot && !net_guest) Burst(now);
+    if (boot && !net_guest) { Probe(now); Burst(now); }
     if (!net_guest && now - start >= 3000) {
       fprintf(stderr, "netplay: guest timeout after %u ms\n", now - start);
       left = true;
@@ -531,7 +549,11 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
     const char *endpoint = net_guest ? address : (host_port ? host_port : "27886");
     if (!transport || !transport->open(ctx) || !transport->connect(ctx, !net_guest, endpoint))
       Fail("cannot start transport");
-    if (!net_guest) { initial = out; return; }
+    if (!net_guest) {
+      initial = out;
+      fprintf(stderr, "netplay: listening, solo until join\n");
+      return;
+    }
     Wait(present, 0);
   }
   fprintf(stderr, "netplay: %s delay=%u view=%ux%u active=%ux%u save=%u\n",
@@ -567,6 +589,7 @@ static void ResumeSolo(void) {
   frame = received = matched = stalls = waited = hash_stalls = last_stalls = 0;
   slow_until = change_at = target = carry = next_chunk = last_gap = last_repair = last_burst = 0;
   delay = (NetDelay){0};
+  memset(&probes, 0, sizeof probes);
   memset(remote, 0, sizeof remote);
   memset(peer, 0, sizeof peer);
   net_extra_x = net_extra_y = kSmwScreenShapeNoCap;
@@ -587,7 +610,10 @@ static void Listen(void) {
   uint32_t start = SDL_GetTicks();
   if (queued != p.nonce) { queued = p.nonce; since = start; }
   if (!SafeFrame()) {
-    if (start - since > 2000) queued = 0;
+    if (start - since >= 2000) {
+      fprintf(stderr, "netplay: no safe frame in 2 s, dropping pending join\n");
+      queued = 0;
+    }
     return;
   }
   queued = 0;
