@@ -1,4 +1,5 @@
 #include "consts.h"
+#include <stdio.h>
 #include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "funcs.h"
@@ -3079,6 +3080,10 @@ bool LoadOneSprite(const uint8 *p, uint8 k, PointU16 pt) {
       if (r5 != 123) {
       LABEL_38:
         sprites_load_status[k] = 0;
+        // SMW_PROBE_SLOTS: a level sprite could not load (every slot it may use is busy).
+        if (getenv("SMW_PROBE_SLOTS"))
+          fprintf(stderr, "slot-full f=%d sprite=%02x at %d,%d cam=%d slots=%d-%d\n", snes_frame_counter, r5,
+                  (pt.x & 0xfff0), pt.y, mirror_current_layer1_xpos, r6 + 1, r15);
         return true;
       }
       v10 = r15;
