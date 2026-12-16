@@ -96,10 +96,15 @@ static void BuildList(void) {
   g_nraw = Collect_GatherLines(g_providers, g_nproviders, g_raw, kSmwCollectMaxExtraLines);
 }
 
+static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
 // Wraps the lines to the plan's row and lays out the list; a cursor waiting on a level
 // (the list just opened) moves to that level's row.
 static void LayoutList(void) {
-  g_nwrapped = Collect_WrapLines(g_raw, g_nraw, g_plan.row_w / kCollectGlyph, g_wrapped, kSmwCollectMaxExtraLines);
+  // The section stays within the first page, so the cursor (on level rows only) can
+  // always bring it into view.
+  int room = g_plan.page - 2 < kSmwCollectMaxExtraLines ? g_plan.page - 2 : kSmwCollectMaxExtraLines;
+  g_nwrapped = Collect_WrapLines(g_raw, g_nraw, g_plan.row_w / kCollectGlyph, g_wrapped, room > 0 ? room : 0);
   g_extra_rows = g_nwrapped ? g_nwrapped + 1 : 0;
   g_count = g_extra_rows + g_nlevels;
   if (g_cursor_level >= 0) {
@@ -109,11 +114,9 @@ static void LayoutList(void) {
         g_cursor = g_extra_rows + i;
     g_cursor_level = -1;
   }
-  if (g_cursor >= g_count)
-    g_cursor = g_count > 0 ? g_count - 1 : 0;
+  // The cursor moves over level rows only; the section's lines are not actionable.
+  g_cursor = Clamp(g_cursor, g_nlevels ? g_extra_rows : 0, g_count > 0 ? g_count - 1 : 0);
 }
-
-static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 bool SmwCollect_FilterFrame(uint32 inputs) {
   inputs &= kBtnAll;
@@ -158,7 +161,7 @@ bool SmwCollect_FilterFrame(uint32 inputs) {
   if (act & kBtnDown) g_cursor++;
   if (act & kBtnLeft) g_cursor -= rows;
   if (act & kBtnRight) g_cursor += rows;
-  g_cursor = Clamp(g_cursor, 0, g_count > 0 ? g_count - 1 : 0);
+  g_cursor = Clamp(g_cursor, g_nlevels ? g_extra_rows : 0, g_count > 0 ? g_count - 1 : 0);
   return true;
 }
 
