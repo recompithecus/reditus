@@ -214,10 +214,18 @@ static bool LevelExtent(int *w, int *h) {
 
 static SmwPicture g_drawn_pic;  // the picture this frame draws (BeginFrame)
 
+// A scene: a boss room (the Mode 7 rooms and their kin, misc_nmito_use_flag bit 7) or the
+// walk to a castle or ghost house door (player state 10, the "no Yoshi" entrance). These
+// rooms are one screen with a fixed camera; the picture stays centred on it and shows
+// whatever the scene's layers hold around it, with no black past the one screen.
+static bool IsScene(void) {
+  return g_screen_kind == kSmwScreen_Level && ((misc_nmito_use_flag & 0x80) || player_current_state == 10);
+}
+
 static SmwPicture ComputePicture(int ex, int ey) {
   SmwPicture p = { ex, ex, ey, ey };
   int w, h;
-  if (LevelExtent(&w, &h)) {
+  if (!IsScene() && LevelExtent(&w, &h)) {
     p.left = ScreenShape_PlaceMargin(ex, (int16)mirror_current_layer1_xpos, kScreenShapeNativeWidth, 0, w);
     p.right = 2 * ex - p.left;
     p.top = ScreenShape_PlaceMargin(ey, (int16)mirror_current_layer1_ypos, kScreenShapeNativeHeight, 0, h);
@@ -256,7 +264,9 @@ bool SmwScreenShape_WantMargins(Ppu *ppu) {
     return false;
   if (g_screen_kind == kSmwScreen_Native)  // cutscenes, credits, Nintendo Presents
     return false;
-  if (PPU_mode(ppu) != 1 || (misc_nmito_use_flag & 0x80))  // Mode 7 bosses stay native
+  // Boss rooms draw Mode 7 below the status bar (or from the top, Bowser): the plane is
+  // drawn on into the margins. Other Mode 7 screens stay native.
+  if (PPU_mode(ppu) != 1 && !IsScene())
     return false;
   return true;
 }
@@ -573,12 +583,12 @@ static void ProbeKind(Ppu *ppu) {
     enabled = getenv("SMW_PROBE_KIND") != NULL;
   if (!enabled)
     return;
-  int key = g_screen_kind | misc_game_mode << 4 | PPU_mode(ppu) << 12 | (misc_nmito_use_flag & 0xc1) << 16;
+  int key = g_screen_kind | misc_game_mode << 4 | PPU_mode(ppu) << 12 | (misc_nmito_use_flag & 0xc1) << 16 | IsScene() << 24;
   if (key == last && snes_frame_counter % 60)
     return;
   last = key;
-  fprintf(stderr, "kind f=%d gm=%02x kind=%d ppumode=%d nmito=%02x levelmode=%02x tm=%02x ts=%02x cam=%d,%d\n",
-          snes_frame_counter, misc_game_mode, g_screen_kind, PPU_mode(ppu), misc_nmito_use_flag,
+  fprintf(stderr, "kind f=%d gm=%02x kind=%d scene=%d pstate=%d ppumode=%d nmito=%02x levelmode=%02x tm=%02x ts=%02x cam=%d,%d\n",
+          snes_frame_counter, misc_game_mode, g_screen_kind, IsScene(), player_current_state, PPU_mode(ppu), misc_nmito_use_flag,
           misc_level_mode_setting, ppu->screenEnabled[0], ppu->screenEnabled[1], mirror_current_layer1_xpos,
           mirror_current_layer1_ypos);
 }
@@ -669,7 +679,7 @@ int SmwScreenShape_BeginFrame(Ppu *ppu, int *rows_after) {
   }
 
   const LayerSource *l1 = &g_layer[0];
-  if (l1->kind == kLayer_Level) {
+  if (l1->kind == kLayer_Level && !IsScene()) {
     int full_x = ppu->hScroll[0] + l1->hi_x;
     int full_y = ppu->vScroll[0] + l1->hi_y;
     ppu->boundLeft = ClampI16(-full_x);
