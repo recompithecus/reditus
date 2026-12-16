@@ -459,9 +459,20 @@ bool Net_StepReady(void) {
   static uint32_t sent;
   if (SDL_GetTicks() - sent >= 8) { Send(); sent = SDL_GetTicks(); }  // as Wait repeats it
   uint32_t n = frame / Period * Period;
-  if (matched < n && frame == n + delay.current)
-    return false;  // Net_Input would wait for checkpoint n first
-  return received > frame;
+  // A wait the presenter holds through counts as Wait's would (the delay controller sees it).
+  static uint32_t held_since;
+  bool ready = !(matched < n && frame == n + delay.current) && received > frame;  // else Net_Input would wait
+  uint32_t now = SDL_GetTicks();
+  if (!ready && !held_since) held_since = now ? now : 1;
+  if (ready && held_since) {
+    if (now - held_since >= 16) {
+      stalls++;
+      waited += now - held_since;
+      fprintf(stderr, "netplay: wait frame=%u ms=%u held\n", frame, now - held_since);
+    }
+    held_since = 0;
+  }
+  return ready;
 }
 
 bool Net_CanCatchUp(void) {
