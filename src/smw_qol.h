@@ -36,5 +36,8 @@ void SmwQol_ApplyRecorded(void (*fn)(void *ctx), void *ctx);
 void SmwQolRewind_AfterFrame(void);
 bool SmwQolRewind_StepBack(void);
 void SmwQolRewind_Resume(void);
+// After the game state was loaded from a rewind: what follows the state (achievement
+// deltas) starts over.
+void SmwQol_AfterStateLoad(void);
 
 #endif  // SMW_SMW_QOL_H_

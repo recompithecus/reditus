@@ -80,6 +80,7 @@ bool SmwQolRewind_StepBack(void) {
   if (!s)
     return false;
   RtlLoadState(s, g_rewind.state_size);
+  SmwQol_AfterStateLoad();
   g_rewound = true;
   g_frames = 0;
   return true;
