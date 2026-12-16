@@ -182,6 +182,11 @@ static void OnEvent(const rc_runtime_event_t *e) {
     g_qol_achievement_submit(e->id, false);
 }
 
+// After a rewind: the deltas start over from the loaded state (nothing unlocks from the jump).
+void SmwQolAchievements_Restart(void) {
+  g_settle = kSettleFrames;
+}
+
 void SmwQolAchievements_AfterFrame(void) {
   if (g_file < 0)
     return;

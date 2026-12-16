@@ -103,6 +103,8 @@ bool SmwQol_WantFastForward(void) {
 }
 
 void SmwQol_AfterStateLoad(void) {
+  if (g_qol.achievements)
+    SmwQolAchievements_Restart();
 }
 
 void SmwQol_AfterFrame(bool is_replay) {

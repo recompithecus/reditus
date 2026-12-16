@@ -105,6 +105,7 @@ void SmwQolToast_Draw(struct Ppu *ppu, struct Canvas *c);
 // Achievements (smw_qol_achievements.c).
 void SmwQolAchievements_OnFileChosen(uint8 file, bool has_save);
 void SmwQolAchievements_AfterFrame(void);
+void SmwQolAchievements_Restart(void);
 int SmwQolAchievements_List(int max, const char **titles, bool *unlocked);
 
 // Save after every exit (smw_qol_save.c).
