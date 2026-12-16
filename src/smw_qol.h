@@ -120,5 +120,6 @@ void SmwQolCompanion_BeforeFrame(void);
 // After the game state was loaded from a rewind: what follows the state (achievement
 // deltas) starts over.
 void SmwQol_AfterStateLoad(void);
+void SmwQolMapSpeed_AfterFrame(void);
 
 #endif  // SMW_SMW_QOL_H_

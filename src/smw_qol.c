@@ -120,6 +120,7 @@ void SmwQol_AfterFrame(bool is_replay) {
     SmwQolPlayTime_AfterFrame();
   if (g_qol.achievements)
     SmwQolAchievements_AfterFrame();
+  SmwQolMapSpeed_AfterFrame();
 }
 
 void SmwQol_Draw(struct Ppu *ppu, uint8 *canvas, int pitch, int cw, int ch, int view_x, int view_y) {
