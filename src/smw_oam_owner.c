@@ -14,24 +14,45 @@ enum {
 };
 
 static OamOwner g_owner[128];
-static uint8 g_before_oam[kOamBytes];
-static uint8 g_before_size[128];
+// Brackets nest: the player's draw holds Yoshi's (PlayerGFXRt_01EA70 draws the stray
+// Yoshi). An entry an inner bracket claimed stays its owner's when the outer one ends.
+enum { kMaxDepth = 4 };
+typedef struct Bracket {
+  uint8 oam[kOamBytes];
+  uint8 size[128];
+  int id;
+} Bracket;
+static Bracket g_stack[kMaxDepth];
+static int g_depth, g_next_id;
+static int g_claimed_by[128];  // id of the bracket that last assigned the entry
 
 void OamOwner_Clear(void) {
   memset(g_owner, 0, sizeof(g_owner));
+  memset(g_claimed_by, 0, sizeof(g_claimed_by));
+  g_depth = 0;
 }
 
 void OamOwner_Begin(void) {
-  memcpy(g_before_oam, g_ram + 0x200, kOamBytes);
-  memcpy(g_before_size, g_ram + kSizeBufOffset, 128);
+  if (g_depth == kMaxDepth)
+    return;
+  memcpy(g_stack[g_depth].oam, g_ram + 0x200, kOamBytes);
+  memcpy(g_stack[g_depth].size, g_ram + kSizeBufOffset, 128);
+  g_stack[g_depth].id = ++g_next_id;
+  g_depth++;
 }
 
 static void EndWith(OamOwner owner) {
+  if (g_depth == 0)
+    return;
   const uint8 *oam = g_ram + 0x200, *size = g_ram + kSizeBufOffset;
+  const Bracket *s = &g_stack[--g_depth];
   for (int i = 0; i < 128; i++) {
-    if (memcmp(oam + i * 4, g_before_oam + i * 4, 4) == 0 && size[i] == g_before_size[i])
+    if (memcmp(oam + i * 4, s->oam + i * 4, 4) == 0 && size[i] == s->size[i])
       continue;
+    if (g_claimed_by[i] > s->id)
+      continue;  // an inner bracket (begun after this one) owns it
     g_owner[i] = owner;
+    g_claimed_by[i] = s->id;
   }
 }
 

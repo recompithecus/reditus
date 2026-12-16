@@ -7736,7 +7736,11 @@ void PlayerGFXRt_01EA70() {  // 01ea70
     yoshi_key_in_mouth_flag = 0;
     uint8 v0 = spr_current_slotid;
     spr_current_slotid = yoshi_stray_yoshi_flag - 1;
+    // Yoshi's tiles are drawn here, inside the player's draw: they are Yoshi's, at his
+    // position (owned by the player they decoded 256 px off once he ran 128+ px away).
+    OamOwner_Begin();
     PlayerGFXRt_01EA8F(yoshi_stray_yoshi_flag - 1);
+    OamOwner_EndAt(GetSprXPos(yoshi_stray_yoshi_flag - 1), GetSprYPos(yoshi_stray_yoshi_flag - 1));
     spr_current_slotid = v0;
   }
 }
