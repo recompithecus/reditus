@@ -52,6 +52,9 @@ bool SmwExtSpriteOamX(uint8 xlo, uint8 xhi, uint8 *oam_x, uint8 *hi_bit);
 struct HdmaPtrs;
 void SmwScreenShape_RecordIris(struct HdmaPtrs hptr, uint8 cx, uint8 cy);
 void SmwScreenShape_LineWindow(Ppu *ppu, int line);
+// After a state restore (rewind, snapshot load): recompute the screen kind from the
+// restored game mode at once, fades included, instead of at the next even mode.
+void SmwScreenShape_Relatch(void);
 // After a frame is drawn: the SMW_PROBE_GHOST report.
 void SmwScreenShape_EndFrame(Ppu *ppu);
 // Test aid, SMW_PROBE_GHOST_DUMP=DIR: when the old nearest-object decode would have put a
