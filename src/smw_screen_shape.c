@@ -133,8 +133,14 @@ static int Layer3Tile(Ppu *ppu, int wx, int wy) {
 static int SmwMarginTile(Ppu *ppu, int layer, int wx, int wy) {
   if (layer == 2)
     return Layer3Tile(ppu, wx, wy);
-  if (ppu->bg3ClipToView && (misc_nmito_use_flag & 0x80))
-    return kPpuMarginTile_Empty;  // a boss room's status bar lines: its BG1 rows there hold other things
+  if (misc_nmito_use_flag & 0x80) {
+    // A boss room's BG1 and BG2 rows hold the room only on its own lines: the status bar
+    // lines and the rows above and below the native view (a tall picture) hold other
+    // things, which the VRAM wrap would show. Across, the floor's rows repeat.
+    int line = wy - ppu->vScroll[layer] - ppu->layerShiftY[layer];
+    if (ppu->bg3ClipToView || line < 1 || line > kScreenShapeNativeHeight)
+      return kPpuMarginTile_Empty;
+  }
   if (layer > 2)
     return kPpuMarginTile_Vram;
   const LayerSource *src = &g_layer[layer];
