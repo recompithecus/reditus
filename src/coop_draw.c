@@ -133,6 +133,7 @@ static void Indicator(Canvas *c, Ppu *ppu, int seat, int x, int y, int bright) {
   }
   dx = m->dx; dy = m->dy;
   int cx = MarkerCenter(m->x, 0, c->w), cy = MarkerCenter(m->y, 44, c->h);
+  MotionPpu_ProbeCanvasPoint(seat == 1 ? "marker1" : "marker2", cx, cy);
   int alpha = 256 * m->fade / 6;
   for (int i = 0; i < 2; i++)
     Collect_FillRect(c, cx - 12 + i, cy - 12 + i, cx + 12 - i, cy + 12 - i, i ? 0 : 0x7fff, alpha);
@@ -176,24 +177,32 @@ void Coop_Render(Ppu *ppu, uint8 *buf, int pitch, int w, int h, int x, int y) {
     // over the step (level motion against the camera's), like an OAM sprite's.
     const Place *a = seat == 1 ? first : place, *b = a + 1;
     int ix = 0, iy = 0;
-    if (b->frame + 1 == a->frame)
-      MotionPpu_CanvasObject((a->x - a->cam_x) - (b->x - b->cam_x), (a->y - a->cam_y) - (b->y - b->cam_y), &ix, &iy);
-    else
-      MotionPpu_CanvasObject(1000, 0, &ix, &iy);  // no step before: where it is now
+    bool steps = b->frame + 1 == a->frame;
+    int mx = steps ? (a->x - a->cam_x) - (b->x - b->cam_x) : 1000;  // 1000: no step before, where it is now
+    int my = steps ? (a->y - a->cam_y) - (b->y - b->cam_y) : 0;
+    MotionPpu_CanvasObject(mx, my, &ix, &iy);
     if (seat == 2) {
       MotionPpu_ProbeCanvasObject("p2", a->x, a->x - a->cam_x);
       for (int i = pose.count - 1; i >= 0; --i)
         DrawPiece(&c, ppu, pose.pieces[i], x + ix, y + iy, bright, 0);
     }
-    int cx = x + a->x - a->cam_x + ix + 8, cy = y + a->y - a->cam_y + iy + 22;
+    int px = x + a->x - a->cam_x + 8, py = y + a->y - a->cam_y + 22;
+    int cx = px + ix, cy = py + iy;
+    // With motion interpolation the bubble and the puff move with their player as one
+    // object; the marker slides along its edge with him (only along it: it stays at the edge).
+    MotionPpu_OverlayFollowsObject(true);
     if (Coop_Bubble() == seat) Orb(&c, cx, cy, bright);
-    Indicator(&c, ppu, seat, cx, cy, bright);
     if (Coop_Puff(seat)) {
       int d = 25 - Coop_Puff(seat);
       for (int u = -1; u <= 1; ++u)
         for (int v = -1; v <= 1; ++v)
           if (u || v) Collect_FillRect(&c, cx + u*d - 2, cy + v*d - 2, cx + u*d + 2, cy + v*d + 2, 0x7fff, 256);
     }
+    bool off_x = px < 0 || px >= c.w, off_y = py < 0 || py >= c.h;
+    int jx = 0, jy = 0;
+    MotionPpu_CanvasObject(off_x ? 0 : mx, off_y ? 0 : my, &jx, &jy);
+    Indicator(&c, ppu, seat, px + jx, py + jy, bright);
+    MotionPpu_OverlayFollowsObject(false);
   }
   const uint16 green[4] = {0, 0, 0x220, 0x3e0};
   for (int i = 0; i < 5; ++i) {

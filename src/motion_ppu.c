@@ -597,6 +597,16 @@ void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy) {
   g_mp.cobj_sy = Round((oy - *iy) * g_mp.scale);
 }
 
+static bool g_overlay_follows;
+
+void MotionPpu_OverlayFollowsObject(bool on) {
+  g_overlay_follows = on;
+}
+
+bool MotionPpu_OverlayFollowing(void) {
+  return g_overlay_follows;
+}
+
 void MotionPpu_MarkCanvasPixel(bool object, int x, int y) {
   if (!(g_mp.mode & kShift) || !g_mp.map || !g_mp.canvas)
     return;
@@ -690,6 +700,17 @@ void MotionPpu_ProbeCanvasObject(const char *name, int level_x, int view_x) {
   int drawn = (view_x + g_mp.cobj_ix) * k + g_mp.cobj_sx;
   fprintf(stderr, "drawn-probe f=%d step=%d e=0 id=%s moved=1 wx=%d tile=%d layer0=%d rel=0\n", snes_frame_counter,
           (g_mp.mode & kRecord) != 0, name, level_x, drawn, layer0);
+}
+
+void MotionPpu_ProbeCanvasPoint(const char *name, int x, int y) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+  if (!enabled || !(g_mp.mode & kShift))
+    return;
+  int k = g_mp.scale;
+  fprintf(stderr, "point-probe f=%d step=%d id=%s x=%d y=%d\n", snes_frame_counter, (g_mp.mode & kRecord) != 0, name,
+          x * k + g_mp.cobj_sx, y * k + g_mp.cobj_sy);
 }
 
 const char *MotionPpu_SnapReason(void) {
