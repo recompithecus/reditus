@@ -129,6 +129,7 @@ static void TestRegistry(void) {
   CHECK(Settings_ParseValue(Settings_Def(kSet_Markers), "Off", &v) && v == 0);
   CHECK(Settings_ParseValue(Settings_Def(kSet_Retry), "true", &v) && v == 1);
   CHECK(Settings_ParseValue(Settings_Def(kSet_Coins), "Ghost", &v) && v == 2);
+  CHECK(Settings_ParseValue(Settings_Def(kSet_Coins), "Found", &v) && v == 4 && Settings_Def(kSet_Coins)->def == 4);
   CHECK(Settings_ParseValue(Settings_Def(kSet_MusicVolume), "70", &v) && v == 70);
   CHECK(!Settings_ParseValue(Settings_Def(kSet_MusicVolume), "170", &v));
   CHECK(!Settings_ParseValue(Settings_Def(kSet_Crt), "sepia", &v));

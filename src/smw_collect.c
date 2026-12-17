@@ -476,8 +476,6 @@ static void DetectTaken(void) {
   for (int i = 0; i < r->count; i++) {
     if (r->state[i] == kRoomCoin_Removed || r->state[i] == kRoomCoin_Taken || g_ram[r->addr[i]] == kTileCoinTop)
       continue;
-    if (r->state[i] == kRoomCoin_Remembered)
-      SmwCollect_FoundTaken(i);
     r->state[i] = kRoomCoin_Taken;
     g_aid_taken++;
     CollectCoin c = { r->translevel, r->room, r->addr[i] };

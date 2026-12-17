@@ -544,6 +544,7 @@ void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
   g_config.save_playthrough = true;
   g_config.motion_interpolation = true;
+  g_config.collect_coins = kCollectCoins_Found;
 
   g_config_path = "smw.user.ini";
   if (filename != NULL || !ParseOneConfigFile("smw.user.ini", 0)) {

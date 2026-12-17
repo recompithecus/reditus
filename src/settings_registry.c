@@ -15,8 +15,8 @@ static const char *const kCrt[] = { "OFF", "SCANLINES", "CRT" };
 static const char *const kCrtIni[] = { "Off", "Scanlines", "Crt" };
 static const char *const kHud[] = { "NORMAL", "MINIMAL", "HIDDEN" };
 static const char *const kHudIni[] = { "Normal", "Minimal", "Hidden" };
-static const char *const kCoins[] = { "OFF", "REMEMBER", "GHOST", "HIDDEN" };
-static const char *const kCoinsIni[] = { "Off", "Vanilla", "Ghost", "Hidden" };
+static const char *const kCoins[] = { "OFF", "REMEMBER", "GHOST", "HIDDEN", "FOUND" };
+static const char *const kCoinsIni[] = { "Off", "Vanilla", "Ghost", "Hidden", "Found" };
 
 #define BOOL_ITEM(id, page, label, apply, note, sec, key) \
   { id, 0, page, label, 2, kOnOff, kOnOffIni, 0, 1, 1, apply, note, sec, key }
@@ -57,7 +57,7 @@ static const SettingDef kItems[kSet_Count] = {
   BOOL_ITEM(kSet_PlayTime, kSettingsPageExtras, "PLAY TIME", kApplyNow, "SHOWN IN THE CHECKLIST.", "Enhancements", "PlayTime"),
   BOOL_ITEM(kSet_Achievements, kSettingsPageExtras, "ACHIEVEMENTS", kApplyNow, "KEPT ON THIS MACHINE ONLY.", "Enhancements", "Achievements"),
   BOOL_ITEM(kSet_Checklist, kSettingsPageExtras, "CHECKLIST", kApplyNextLaunch, "SELECT ON THE MAP.", "Collectibles", "Checklist"),
-  { kSet_Coins, 0, kSettingsPageExtras, "DRAGON COINS", 4, kCoins, kCoinsIni, 0, 3, 1, kApplyNextLevel, "TAKEN COINS STAY TAKEN.", "Collectibles", "Coins" },
+  { kSet_Coins, 4, kSettingsPageExtras, "DRAGON COINS", 5, kCoins, kCoinsIni, 0, 4, 1, kApplyNextLevel, "FOUND COINS TURN SILVER.", "Collectibles", "Coins" },
   BOOL_ITEM(kSet_Banner, kSettingsPageExtras, "COINS ON MAP BANNER", kApplyNextLaunch, "COINS BESIDE LEVEL NAME.", "Collectibles", "Banner"),
   BOOL_ITEM(kSet_CollectHud, kSettingsPageExtras, "COINS IN HUD", kApplyNextLaunch, "SHOWS WHICH ARE TAKEN.", "Collectibles", "Hud"),
   BOOL_ITEM(kSet_Marks, kSettingsPageExtras, "DONE MARKS", kApplyNextLaunch, "A STAR ON DONE LEVELS.", "Collectibles", "Marks"),
