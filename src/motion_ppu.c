@@ -35,6 +35,7 @@ typedef struct StepRecord {
   uint16_t h[kLines][kLayers], v[kLines][kLayers];
   int16_t obj_x[128], obj_y[128];    // 9-bit X (plus the docked HUD's move), 8-bit Y as in OAM
   int16_t seat_x, seat_y;            // netplay: the local camera's offset from the shared one (layer 1's shift)
+  int16_t obj_off[128];              // the screen shape's X offset in obj_x (docked HUD, netplay seat)
   uint8_t obj_big[128];
   MotionOwners owners;
 } StepRecord;
@@ -142,7 +143,8 @@ static void RecordOam(StepRecord *r, const Ppu *ppu) {
   for (int e = 0; e < 128; e++) {
     uint16_t w = ppu->oam[e * 2];
     int hi = ppu->highOam[e >> 2] >> ((e & 3) * 2);
-    r->obj_x[e] = (int16_t)(((w & 0xff) | (hi & 1) << 8) + (ext ? ppu->objOffsetX[e] : 0));
+    r->obj_off[e] = (int16_t)(ext ? ppu->objOffsetX[e] : 0);
+    r->obj_x[e] = (int16_t)(((w & 0xff) | (hi & 1) << 8) + r->obj_off[e]);
     r->obj_y[e] = (int16_t)(w >> 8);
     r->obj_big[e] = (hi >> 1) & 1;
   }
@@ -346,7 +348,8 @@ static void ShiftSprites(Ppu *ppu) {
     int y = (cur->obj_y[e] + iy) & 0xff;
     if (y == 0xf0)
       iy += iy < 0 ? 1 : -1, y = (cur->obj_y[e] + iy) & 0xff;  // 0xf0 would hide it
-    int x = (cur->obj_x[e] + ix) & 0x1ff;
+    // OAM holds the game's X: the screen shape adds its offset again when it draws.
+    int x = (cur->obj_x[e] - cur->obj_off[e] + ix) & 0x1ff;
     ppu->oam[e * 2] = (uint16_t)((x & 0xff) | y << 8);
     uint8_t *hi = &ppu->highOam[e >> 2];
     int bit = (e & 3) * 2;
