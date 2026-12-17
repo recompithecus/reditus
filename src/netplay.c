@@ -37,7 +37,7 @@ typedef struct {
   uint8_t data[Chunk];
 } Packet;
 _Static_assert(sizeof(Packet) <= NETPLAY_MAX_DATAGRAM, "packet exceeds path MTU");
-static Packet out = {.protocol = 0x37504e52};
+static Packet out = {.protocol = 0x38504e52};
 static const NetplayTransport *transport;
 static void *ctx;
 static const char *address, *host_port;
@@ -293,6 +293,7 @@ static void Capture(void) {
     ByteArray_Resize(&snapshot, 2500000);
     memset(snapshot.data + state_size, 0, snapshot.size - state_size);
   }
+  if (snapshot.size > Chunk * 4096) Fail("snapshot too large");
   out.size = snapshot.size;
   Hash(snapshot.data, out.size, out.save);
 }
@@ -312,7 +313,7 @@ static void JoinDigest(void) {
 // first gap. Repair that gap while keeping the other chunks in memory.
 enum { MaxChunks = 4096 };
 static uint8_t arrived[MaxChunks];
-static uint32_t next_chunk, last_repair, last_gap, last_burst;
+static uint32_t next_chunk, last_repair, last_burst;
 static bool sending;
 static void SendChunk(uint32_t offset) {
   if (offset >= out.size) return;
@@ -325,8 +326,23 @@ static void SendChunk(uint32_t offset) {
 static void Burst(uint32_t now) {
   if (!sending || now == last_burst || out.ready) return;
   last_burst = now;
-  for (unsigned i = 0; i < 12 && next_chunk < out.size; i++, next_chunk += Chunk)
+  unsigned burst = out.p95 > 30 ? 6 : 12;
+  for (unsigned i = 0; i < burst && next_chunk < out.size; i++, next_chunk += Chunk)
     SendChunk(next_chunk);
+}
+
+// One bit per successfully received chunk. The guest repeats the receipt
+// in ordinary handshake retries; no separate ACK stream needs reliability.
+static void Repair(const Packet *p) {
+  uint32_t now = SDL_GetTicks();
+  if (next_chunk < out.size || now - last_repair < SDL_max(12u, out.p95 / 2)) return;
+  last_repair = now;
+  unsigned count = 0;
+  for (uint32_t i = p->offset / Chunk; i * Chunk < out.size && count < 32; ++i) {
+    if (p->data[i / 8] & (1u << (i % 8))) continue;
+    SendChunk(i * Chunk);
+    ++count;
+  }
 }
 
 static void Transfer(const Packet *p) {
@@ -342,18 +358,15 @@ static void Transfer(const Packet *p) {
       Send();
     } else if (p->offset % Chunk == 0) {
       sending = true;
-      uint32_t now = SDL_GetTicks();
-      if (p->offset < next_chunk && (last_gap != p->offset || now - last_repair > 16)) {
-        SendChunk(p->offset);
-        last_gap = p->offset;
-        last_repair = now;
-      }
+      Repair(p);
     }
     return;
   }
   if (p->offset >= out.size || p->offset % Chunk || p->offset / Chunk >= MaxChunks) return;
   memcpy(snapshot.data + p->offset, p->data, SDL_min(Chunk, out.size - p->offset));
   arrived[p->offset / Chunk] = 1;
+  unsigned index = p->offset / Chunk;
+  out.data[index / 8] |= 1u << (index % 8);
   while (out.offset < out.size && arrived[out.offset / Chunk])
     out.offset += SDL_min(Chunk, out.size - out.offset);
   if (out.offset == out.size) {
@@ -369,7 +382,7 @@ static void Transfer(const Packet *p) {
     JoinDigest();
     out.ready = 1;
   }
-  if (out.ready || p->offset % (Chunk * 24) == 0 || out.offset > p->offset + Chunk) Send();
+  if (out.ready || p->offset % (Chunk * 24) == 0) Send();
 }
 
 // Repeat both N and N-120 in every packet. At most two contiguous
@@ -587,7 +600,7 @@ static void ResumeSolo(void) {
   out = initial;
   if (RAND_bytes((uint8_t *)&out.nonce, sizeof out.nonce) != 1 || !out.nonce) Fail("nonce failed");
   frame = received = matched = stalls = waited = hash_stalls = last_stalls = 0;
-  slow_until = change_at = target = carry = next_chunk = last_gap = last_repair = last_burst = 0;
+  slow_until = change_at = target = carry = next_chunk = last_repair = last_burst = 0;
   delay = (NetDelay){0};
   memset(&probes, 0, sizeof probes);
   memset(remote, 0, sizeof remote);
