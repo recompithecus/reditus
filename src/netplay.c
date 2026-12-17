@@ -587,8 +587,8 @@ void Net_Start(ScreenShape *s, const void *rom, size_t size, bool (*present)(uns
 }
 
 bool Net_StepReady(void) {
-  if (solo || !transport)
-    return true;
+  if (solo || !transport || !connected)
+    return true;  // a host playing solo while it listens never waits
   Pump();
   static uint32_t sent;
   if (SDL_GetTicks() - sent >= 8) { Send(); sent = SDL_GetTicks(); }  // as Wait repeats it
