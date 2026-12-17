@@ -372,7 +372,7 @@ static void Transfer(const Packet *p) {
   if (out.offset == out.size) {
     uint8_t actual[32];
     Hash(snapshot.data, out.size, actual);
-    if (memcmp(actual, out.save, 32)) Fail("snapshot mismatch");
+    if (memcmp(actual, out.save, 32)) Fail("snapshot checksum mismatch; join cancelled");
     RtlLoadState(snapshot.data, core_size);
     cursor = core_size;
     LoadField(&snes_frame_counter, sizeof snes_frame_counter);
@@ -640,7 +640,7 @@ static void Listen(void) {
   if (p.size != out.size) { Coop_DropIn(false); return; }
   out.offset = UINT32_MAX;
   note = "LUIGI JOINED";
-  note_until = start + 1100;
+  note_until = start + 2000;
   JoinDigest();
   Receive(&p);
   Wait(show, 0);
