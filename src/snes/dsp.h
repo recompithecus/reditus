@@ -48,6 +48,9 @@ typedef struct DspChannel {
 
 struct Dsp {
   uint8_t *apu_ram;
+  // Frontend mix per voice, 256 = as the DSP plays it (enhancement audio options). Not
+  // part of the DSP's state: never saved or loaded.
+  uint16_t voiceGain[8];
   // mirror ram
   uint8_t ram[0x80];
   // 8 channels

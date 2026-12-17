@@ -37,6 +37,8 @@ enum {
   kKeys_ToggleRenderer,
   kKeys_VolumeUp,
   kKeys_VolumeDown,
+  kKeys_Rewind,  // held: the Rewind enhancement steps back (keyboard e, pad L2 by default)
+  kKeys_NativeFrame,  // NativeToggle enhancement: wide picture / native view (keyboard n, pad R2)
   kKeys_Total,
 };
 
@@ -62,6 +64,11 @@ typedef struct Config {
   uint16 audio_samples;
   bool autosave;
   uint8 extended_aspect_ratio;
+  uint8 screen_shape;  // ScreenShapeMode: 0 = Fill, 1 = Original
+  bool motion_interpolation;  // present every refresh, blend motion between logic steps
+  // [Collectibles] (SMW): coins mode (smw_collect.h kCollectCoins_*) and feature switches.
+  uint8 collect_coins;
+  bool collect_banner, collect_hud, collect_marks, collect_checklist, collect_tracker;
   bool extend_y;
   bool no_sprite_limits;
   bool display_perf_title;
@@ -113,5 +120,6 @@ enum {
 extern Config g_config;
 
 void ParseConfigFile(const char *filename);
+bool ConfigSetCollectible(const char *key, char *value);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);

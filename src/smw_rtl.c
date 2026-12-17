@@ -1,9 +1,15 @@
+#include "coop.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include <time.h>
 #include "common_cpu_infra.h"
 #include "snes/snes.h"
 #include "src/funcs.h"
+#include "smw_screen_shape.h"
+#include "smw_collect.h"
+#include "smw_qol.h"
+#include "qol_present.h"
+#include <limits.h>
 
 const uint8 *ptr_layer1_data;
 const uint8 *ptr_layer2_data;
@@ -64,6 +70,12 @@ void UploadOAMBuffer() {  // 008449
 }
 
 
+static void SmwHdmaLine(SimpleHdma *hdma_chans) {
+  SimpleHdma_DoLine(&hdma_chans[0]);
+  SimpleHdma_DoLine(&hdma_chans[1]);
+  SimpleHdma_DoLine(&hdma_chans[2]);
+}
+
 void SmwDrawPpuFrame(void) {
   SimpleHdma hdma_chans[3];
 
@@ -77,17 +89,61 @@ void SmwDrawPpuFrame(void) {
 
   int trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
 
-  for (int i = 0; i <= 224; i++) {
-    ppu_runLine(g_ppu, i);
-    SimpleHdma_DoLine(&hdma_chans[0]);
-    SimpleHdma_DoLine(&hdma_chans[1]);
-    SimpleHdma_DoLine(&hdma_chans[2]);
-    //    dma_doHdma(snes->dma);
-    if (i == trigger) {
+  // Screen shape: rows run from 1 - rows to 224 + rows. The status bar (BG3 above the
+  // IRQ split) moves up by `rows` so it stays at the top of the canvas; HDMA only runs
+  // on the native lines.
+  SmwScreenShape_ProbeBg3(g_ppu);
+  // The frontend points renderBuffer at the native view's corner in a symmetric picture.
+  int pitch = (int)g_ppu->renderPitch;
+  uint8 *canvas = g_ppu->renderBuffer - (ptrdiff_t)g_screen_extra_y * pitch - g_screen_extra_x * 4;
+  int rows_after;
+  int rows = SmwScreenShape_BeginFrame(g_ppu, &rows_after);
+  // Native frame toggle: the status bar in its own place, as the 256x224 view shows it
+  // (screen shape docks its groups to the picture's edges, outside that view).
+  if (QolPresent_NativeShown()) {
+    for (int g = 0; g < g_ppu->hudGroupCount; g++)
+      g_ppu->hudGroups[g].shift = 0;
+    g_ppu->objOffsetX[56] = 0;
+  }
+  int shift = (g_ppu->extended && trigger >= 0) ? rows : 0;
+  int bg3_row = g_ppu->extended ? SmwScreenShape_Bg3RowOffset() : 0;
+  g_ppu->bg3LineOffset = shift + bg3_row;
+  g_ppu->bg3ClipToView = g_ppu->extended && (trigger >= 0 || SmwScreenShape_Bg3AlwaysInView());
+  int first = 1 - rows, last = 224 + rows_after;
+  int irq_line = trigger >= 0 ? trigger - shift : INT_MIN;
+
+  SmwQolHud_BeforeDraw(g_ppu);  // before the collectibles' HUD, put back after it
+  SmwCollect_BeforeDraw(g_ppu);
+  ppu_runLine(g_ppu, 0);
+  SmwHdmaLine(hdma_chans);
+  for (int c = first - 1; c <= last; c++) {
+    if (c >= first) {
+      SmwScreenShape_LineWindow(g_ppu, c);
+      if (c >= 1 && c <= 224) {
+        ppu_runLine(g_ppu, c);
+        SmwHdmaLine(hdma_chans);
+      } else {
+        ppu_runExtraLine(g_ppu, c);
+      }
+    }
+    // An IRQ due before the first drawn line fires before it.
+    if (c == irq_line || (c == first - 1 && irq_line != INT_MIN && irq_line < first)) {
       SmwVectorIRQ();
+      g_ppu->bg3LineOffset = bg3_row;
+      g_ppu->bg3ClipToView = g_ppu->extended && SmwScreenShape_Bg3AlwaysInView();
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
+      irq_line = trigger > c ? trigger : INT_MIN;
     }
   }
+  SmwScreenShape_EndFrame(g_ppu);
+  // Collectibles over the finished frame: the view's corner is where BeginFrame put it.
+  int view_x = g_ppu->extended ? g_ppu->extraLeftCur : g_screen_extra_x;
+  int view_y = g_ppu->extended ? rows : g_screen_extra_y;
+  QolPresent_SetNativeView(view_x, view_y);  // the native frame toggle shows this view
+  Coop_Render(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
+  SmwCollect_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
+  SmwQolHud_AfterDraw(g_ppu);
+  SmwQol_Draw(g_ppu, canvas, pitch, 256 + 2 * g_screen_extra_x, 224 + 2 * g_screen_extra_y, view_x, view_y);
 }
 
 void SmwRunOneFrameOfGame(void) {

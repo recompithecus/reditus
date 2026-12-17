@@ -26,15 +26,33 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256,
-  kPpuExtraLeftRight = 0,
 };
 
 typedef uint16_t PpuZbufType;
 
 typedef struct PpuPixelPrioBufs {
   // This holds the prio in the upper 8 bits and the color in the lower 8 bits.
-  PpuZbufType data[kPpuXPixels];
+  // Line x is data[x + bufOffset]; the buffers grow with the margins (PpuEnsureMargin).
+  PpuZbufType *data;
+  uint32_t size;
 } PpuPixelPrioBufs;
+
+// Supplies BG tile entries for margin pixels (outside the native 256x224 view).
+// wx, wy are the layer's PPU-space pixel coordinates (screen + scroll, unmasked).
+// Returns a tilemap entry, kPpuMarginTile_Vram to read VRAM as usual, or
+// kPpuMarginTile_Empty for a transparent tile.
+enum {
+  kPpuMarginTile_Vram = -1,
+  kPpuMarginTile_Empty = -2,
+};
+typedef int PpuMarginTileFunc(Ppu *ppu, int layer, int wx, int wy);
+
+enum { kPpuNoObjHint = -32768 };
+
+// A run of BG3 status bar columns [x0, x1) drawn `shift` pixels away (docked HUD).
+typedef struct PpuHudGroup {
+  int16_t x0, x1, shift;
+} PpuHudGroup;
 
 enum {
   kPpuRenderFlags_NewRenderer = 1,
@@ -130,12 +148,45 @@ struct Ppu {
   // pixel buffer (xbgr)
   // times 2 for even and odd frame
 
-  uint8_t extraLeftCur, extraRightCur, extraLeftRight;
+  uint16_t extraLeftCur, extraRightCur, extraLeftRight;
+  // Screen shape (wide/tall canvas). extraLeftCur columns and marginRows rows per side.
+  bool extended;             // margins are live this frame
+  bool bg3ClipToView;        // BG3 stays inside 0..255 (status bar lines)
+  int16_t marginRows;
+  int16_t bg3LineOffset;     // BG3 reads this many rows lower (moves the status bar up)
+  // Canvas pixels outside [boundLeft, boundRight) x [boundTop, boundBottom) (x canvas,
+  // y 1-based line) are past the level and go black, except status bar BG3 pixels.
+  int16_t boundLeft, boundRight, boundTop, boundBottom;
+  PpuMarginTileFunc *marginTile;
+  // Per OAM entry, the tile's real position relative to the view, decoded by the game
+  // from the object that wrote it (kPpuNoObjHint when it has none: then the tile is drawn
+  // only inside the native view). This lifts OAM's 512 px X range.
+  int16_t objHintX[128], objHintY[128];
+  int16_t objOffsetX[128], objOffsetY[128];  // moves an OAM entry (the item box item with the docked HUD)
+  // Probe record (SMW_PROBE_GHOST): the canvas X each OAM entry was drawn at this frame
+  // (kPpuNoObjHint: not drawn) and whether a later line drew it at another X.
+  int16_t objDrawnX[128];
+  bool objDrawnTwice[128];
+  // Window 1 for this line given by the game in canvas pixels (the iris across a wide
+  // picture); used instead of the 8-bit window1left/right while w1Wide is set.
+  bool w1Wide;
+  int16_t w1WideL, w1WideR;
+  PpuHudGroup hudGroups[4];
+  uint8_t hudGroupCount;
+  bool objViewOnly;  // sprites stay inside the native view (overworld)
+  // Extra scroll per BG layer on an extended frame (parallax during the picture's slide),
+  // and layers whose tiles all come from marginTile (their view is shifted off VRAM).
+  int16_t layerShiftX[3], layerShiftY[3];
+  uint8_t layerAllMargin;
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;
   PpuPixelPrioBufs bgBuffers[2];
   PpuPixelPrioBufs objBuffer;
+  // OAM entry (0..127) of each objBuffer pixel this line (motion interpolation); same
+  // size and offset as objBuffer.
+  uint8_t *objIndex;
+  int32_t bufOffset;  // line buffers hold x from -bufOffset to 256 + bufOffset
   uint32_t renderPitch;
   uint8_t *renderBuffer;
   uint8_t brightnessMult[32 + 31];
@@ -222,10 +273,21 @@ void ppu_reset(Ppu* ppu);
 bool ppu_checkOverscan(Ppu* ppu);
 void ppu_handleVblank(Ppu* ppu);
 void ppu_runLine(Ppu* ppu, int line);
+// Draws a margin line (line < 1 or line > 224) of an extended frame.
+void ppu_runExtraLine(Ppu *ppu, int line);
+// Grows the line buffers to hold `margin` pixels on each side of the 256 px view.
+void PpuEnsureMargin(Ppu *ppu, int margin);
+// The BG tilemap entry VRAM holds at PPU-space pixel (wx, wy) of a layer.
+uint16 PpuVramTileEntry(Ppu *ppu, int layer, int wx, int wy);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadInfo *sli);
 void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_flags);
+
+// When set, runs before (after = false) and after (after = true) each drawn line,
+// margin lines included (motion interpolation: motion_ppu.h).
+typedef void PpuLineHook(Ppu *ppu, int line, bool after);
+extern PpuLineHook *g_ppu_line_hook;
 
 int PpuGetCurrentRenderScale(Ppu *ppu, uint32_t render_flags);
 
