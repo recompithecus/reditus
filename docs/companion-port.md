@@ -61,3 +61,47 @@ clients that sent `{"type":"subscribe","id":N,"topic":"collectibles"}` (answer
 `{"type":"subscribe","id":N,"ok":true,"topic":"collectibles"}`) as
 `{"type":"event","topic":"collectibles","data":<the tracker's JSON, as in its log line without the frame>}`.
 Up to 16 events wait per client; a slower client loses the oldest. The tracker's log file stays as it was.
+
+## Settings
+
+The port is a client of the game's settings service (`src/smw_settings.c`), the same one the in-game options menu
+uses: one registry (`src/settings_registry.c`), one apply path, one change event. Every setting of the options menu
+(ScreenShape, MotionInterpolation and the `[Enhancements]`, `[Collectibles]` and `[Coop]` keys) is there.
+
+| Item | Rule |
+|---|---|
+| Permission | `settings.list`, `settings.get` and `subscribe settings` need nothing more than the socket. `settings.set` needs `[Enhancements] CompanionSettings = On` (hello: `"settings":"on"`, cap `"settings.set"`; otherwise `"settings":"read_only"` and error `settings_locked`). It is separate from `CompanionWrites`: a setting change is validated, a memory write is not |
+| Keys | `Section.Key`, as the ini names them: `Graphics.ScreenShape`, `Enhancements.Crt`, `Collectibles.Coins`, `Coop.Enabled`; the HUD groups are `Enhancements.HudHide.Lives` … `.YoshiCoins` (one ini key, `HudHide`, holds the seven) |
+| Values | bool: `true`/`false` (also `"On"`/`"Off"`); enum: one of `values` (any case); int: a number from `min` to `max` |
+| Applies | `now`, `next_level` (the level in play keeps the old value) or `restart`. A change that waits is `"pending":true` until then |
+| Persistence | a port change applies and sends its event at once; it is written to the config file the game read (`smw.user.ini`, `--config FILE` or `smw.ini`) when no other change came for 1 s, when the menu closes or when the game exits: one write per burst (a dragged slider), each key once with its last value, every other line kept. The menu writes when it closes |
+| Timing | requests are answered between two frames on the game's thread; a change made while the game waits (the menu open, paused) is answered and applied at once all the same, as the menu's are |
+
+Messages (one JSON object per length-prefixed frame; shown here as JSON lines):
+
+```json
+{"type":"settings.list","id":1}
+{"type":"settings.list","id":1,"settings":[{"key":"Enhancements.SaveAfterLevel","type":"bool","page":"PLAY","label":"SAVE AFTER EACH EXIT","default":false,"applies":"now"},{"key":"Enhancements.MapSpeed","type":"int","page":"PLAY","label":"MAP WALK SPEED","default":1,"min":1,"max":4,"step":1,"applies":"now"},{"key":"Enhancements.Crt","type":"enum","page":"PICTURE","label":"CRT LOOK","default":"Off","values":["Off","Scanlines","Crt"],"applies":"now"}, ...]}
+
+{"type":"settings.get","id":2,"key":"Enhancements.Crt"}
+{"type":"settings.get","id":2,"values":{"Enhancements.Crt":{"value":"Off","pending":false}}}
+{"type":"settings.get","id":3}
+{"type":"settings.get","id":3,"values":{"Enhancements.SaveAfterLevel":{"value":true,"pending":false}, ...}}
+
+{"type":"subscribe","id":4,"topic":"settings"}
+{"type":"subscribe","id":4,"ok":true,"topic":"settings"}
+
+{"type":"settings.set","id":5,"key":"Enhancements.Crt","value":"Scanlines"}
+{"type":"event","topic":"settings","data":{"key":"Enhancements.Crt","old":"Off","new":"Scanlines","source":"port","applies":"now"}}
+{"type":"settings.set","id":5,"ok":true,"frame":5120,"values":{"Enhancements.Crt":{"value":"Scanlines","pending":false}}}
+
+{"type":"settings.set","id":6,"key":"Enhancements.CompanionPort","value":false}
+{"type":"settings.set","id":6,"ok":true,"frame":5121,"values":{"Enhancements.CompanionPort":{"value":false,"pending":true}}}
+
+{"type":"settings.set","id":7,"key":"Enhancements.Crt","value":"Sepia"}
+{"type":"error","id":7,"error":"bad_value"}
+```
+
+Every change from any source (the menu, the port; the ini at start sends none) is one `settings` event with `key`,
+`old`, `new`, `source` (`menu`, `port`) and `applies`. A Korri overlay can therefore show and change the options with
+`CompanionSettings` alone, and stay in step with what the player does in the in-game menu.

@@ -1,3 +1,4 @@
+#include "netplay.h"
 // Collectibles: per-coin memory for dragon coins, kept in a sidecar file beside the
 // game's save (saves/<title>.collect; the .srm stays byte-for-byte the game's own).
 //
@@ -42,8 +43,8 @@ enum { kMaxPatches = 64, kTileBlank = 0x25, kTileCoinTop = 0x2d };
 static struct { int n; uint32 addr[kMaxPatches]; uint8 val[kMaxPatches]; } g_patch;
 
 bool SmwCollect_ParseCoinsMode(const char *s, uint8 *out) {
-  static const char *const kNames[] = { "Off", "Vanilla", "Ghost", "Hidden" };
-  for (int i = 0; i < 4; i++) {
+  static const char *const kNames[] = { "Off", "Vanilla", "Ghost", "Hidden", "Found" };
+  for (int i = 0; i < 5; i++) {
     const char *a = s, *b = kNames[i];
     while (*a && *b && (*a | 32) == (*b | 32))
       a++, b++;
@@ -68,6 +69,7 @@ static bool RemovesCoins(void) {
 }
 
 static void WriteSidecar(void) {
+  if (net_guest) return;
   static char buf[kCollectFiles * kCollectMaxCoins * 24 + 256];
   size_t n = Collect_Serialize(&g_disk, buf, sizeof(buf));
   FILE *f = n ? fopen(g_path_tmp, "wb") : NULL;
@@ -93,6 +95,10 @@ void SmwCollect_Init(const char *title) {
   memset(&g_disk, 0, sizeof(g_disk));
   if (!SmwCollect_Active())
     return;
+  if (net_guest) return;
+  // Build the read-only lookup tables in the existing sandbox before
+  // handshake. Never run its room loader during a shared step.
+  if (net_active) SmwCollect_BuildCatalog();
   FILE *f = fopen(g_path, "rb");
   if (!f)
     return;
@@ -162,7 +168,9 @@ static void PatchWord(uint32 addr, uint16 v) {
 // hundreds of pixels in one frame skips that streaming and leaves stale columns in VRAM;
 // SMW_TEST_COIN_JUMP=1, or a fourth field D-N-E-1 for one step, keeps such a jump: it reproduces the stale columns, and reaches a coin the glide cannot). Then E: 0 nothing, 1 drop him
 // below the level (the game's own death), 2 stand him on the room's first enterable pipe
-// (Map16 0x137) for 4 s for a route to press Down, 3 end the level as the goal does.
+// (Map16 0x137) for 4 s for a route to press Down, 3 end the level as the goal does, 4 go to room R given as a fifth hex
+// field (D-N-4-0-1E0) the way a screen exit does, 5 glide to just below the room's coin
+// number R (any state) and stay.
 // The writes go into the replay log like the coin patches.
 static int g_room_steps;   // rooms the aid has seen (loads and snapshot matches)
 static int g_aid_taken, g_aid_done_frame;
@@ -179,7 +187,8 @@ static void AidPlace(int x, int y) {
 
 static int AidNextCoin(void) {
   for (int i = 0; i < g_collect_room.count; i++)
-    if (g_collect_room.state[i] == kRoomCoin_Present && g_ram[g_collect_room.addr[i]] == kTileCoinTop)
+    if ((g_collect_room.state[i] == kRoomCoin_Present || g_collect_room.state[i] == kRoomCoin_Remembered) &&
+        g_ram[g_collect_room.addr[i]] == kTileCoinTop)
       return i;
   return -1;
 }
@@ -224,8 +233,9 @@ static void TestTouchCoins(void) {
   for (int i = 1; i < g_room_steps && e; i++)
     e = (e = strchr(e, '/')) ? e + 1 : NULL;
   int delay, count, end = 0;
+  unsigned goto_room = 0;
   g_aid_jump = 0;
-  if (!e || sscanf(e, "%d-%d-%d-%d", &delay, &count, &end, &g_aid_jump) < 2)
+  if (!e || sscanf(e, "%d-%d-%d-%d-%x", &delay, &count, &end, &g_aid_jump, &goto_room) < 2)
     return;
   int k = g_frames_in_room - delay;
   if (k < 0)
@@ -248,6 +258,30 @@ static void TestTouchCoins(void) {
   if (end == 1 && after == 60) {
     PatchWord(0x96, (uint16)((g_lunar_magic ? lm_level_height : 0x1b0) + 32));
     fprintf(stderr, "collect: test drop at f=%d\n", snes_frame_counter);
+  } else if (end == 4 && after == 60) {
+    // Into room R (fifth field, hex) as a screen exit from the player's screen does.
+    int s = (misc_level_layout_flags & 1) ? HIBYTE(player_ypos) : HIBYTE(player_xpos);
+    s &= 0x1f;
+    misc_subscreen_exit_entrance_number_lo[s] = goto_room & 0xff;
+    misc_subscreen_exit_properties[s] = 4 | ((goto_room >> 8) & 1);
+    counter_sublevels_entered++;
+    misc_game_mode = 15;
+    RtlRecordPatchByte(&misc_subscreen_exit_entrance_number_lo[s], 1);
+    RtlRecordPatchByte(&misc_subscreen_exit_properties[s], 1);
+    RtlRecordPatchByte(&counter_sublevels_entered, 1);
+    RtlRecordPatchByte(&misc_game_mode, 1);
+    fprintf(stderr, "collect: test go to room %03X at f=%d\n", goto_room, snes_frame_counter);
+  } else if (end == 5 && after >= 0 && (int)goto_room < g_collect_room.count) {
+    // Glide to coin R (fifth field) of the room whatever its state, and stay there.
+    int i = (int)goto_room, tx = g_collect_room.x[i], ty = g_collect_room.y[i] + 40;
+    int dx = tx - (int)player_xpos, dy = ty - (int)player_ypos;
+    if (!g_aid_jump) {
+      dx = dx > 8 ? 8 : dx < -8 ? -8 : dx;
+      dy = dy > 8 ? 8 : dy < -8 ? -8 : dy;
+    }
+    AidPlace(player_xpos + dx, player_ypos + dy);
+    player_climbing_flag = 0x1f;  // as on a vine: the camera follows him up
+    RtlRecordPatchByte(&player_climbing_flag, 1);
   } else if (end == 3 && after == 60) {
     g_ram[0x1493] = 0xff;  // timer_end_level, as SMW_TEST_GOAL_AT does
     g_ram[0x0dda] = 0xff;  // misc_music_register_backup
@@ -279,8 +313,11 @@ static void TestTouchCoins(void) {
 }
 
 void SmwCollect_BeforeFrame(void) {
-  if (SmwCollect_Active())
+  if (net_active) return;  // no test aids, Map16 patches or counter writes
+  if (SmwCollect_Active()) {
     TestTouchCoins();
+    SmwCollect_FoundBeforeFrame();
+  }
   for (int i = 0; i < g_patch.n; i++) {
     g_ram[g_patch.addr[i]] = g_patch.val[i];
     RtlRecordPatchByte(&g_ram[g_patch.addr[i]], 1);
@@ -299,13 +336,18 @@ static void SetRoomCoins(const SmwRoomScan *scan, int t, uint16 room) {
   SmwCollectRoom *r = &g_collect_room;
   memset(r, 0, sizeof(*r));
   r->known = true;
+  r->layout[0] = misc_level_mode_setting, r->layout[1] = misc_screens_in_lvl;
+  r->layout[2] = misc_level_layout_flags, r->layout[3] = (uint8)(lm_level_height >> 4);
   r->translevel = (uint8)t;
   r->room = room;
   r->count = scan->coins;
   for (int i = 0; i < scan->coins; i++) {
     int x = 0, y = 0;
     r->addr[i] = scan->coin_addr[i];
-    SmwCollect_AddrToPos(r->addr[i], &x, &y);
+    // A coin outside layer 1's screens (layer 2 level data) has no position this code
+    // knows: park it far away so nothing draws it (it was drawn at the level's corner).
+    if (!SmwCollect_AddrToPos(r->addr[i], &x, &y))
+      x = y = -30000;
     r->x[i] = (int16)x, r->y[i] = (int16)y;
   }
 }
@@ -317,11 +359,33 @@ static void OnRoomLoaded(bool is_replay) {
   int t = ow_level_number_lo;
   if (t >= kCollectTranslevels)
     return;
+  if (net_active) {
+    SetRoomCoins(&scan, t, g_loaded_level);
+    g_prev_counter = counter_yoshi_coins_collected;
+    return;  // do not enqueue patches, even if settings change
+  }
+  // Found: where the game's all-coins flag ($1F2F) keeps the level's dragon coin objects
+  // from being placed, put this room's catalog coins back into Map16 (both tiles), so a
+  // found coin is a real coin every run.
+  if (g_config.collect_coins == kCollectCoins_Found && Collect_Bit(flag_collected5_yoshi_coins, t) &&
+      g_collect_info_ready && !is_replay) {
+    const CollectLevelInfo *info = &g_collect_info[t];
+    for (int i = 0; i < info->coin_count && scan.coins < kCollectLevelCoinsMax; i++) {
+      uint16 a = info->coins[i].addr;
+      if (info->coins[i].room != g_loaded_level || g_ram[a] != kTileBlank || g_ram[0x10000 + a] != 0 ||
+          g_ram[a + 16u] != kTileBlank || g_ram[0x10000 + a + 16u] != 0)
+        continue;
+      QueuePatch(a, kTileCoinTop);
+      QueuePatch(a + 16u, kTileCoinTop + 1);
+      scan.coin_addr[scan.coins++] = a;
+    }
+  }
   SetRoomCoins(&scan, t, g_loaded_level);
   SmwCollectRoom *r = &g_collect_room;
   for (int i = 0; i < r->count; i++) {
     CollectCoin c = { (uint8_t)t, r->room, r->addr[i] };
-    if (!Collect_Has(&g_collect_live, c))
+    bool found_level = g_config.collect_coins == kCollectCoins_Found && Collect_Bit(flag_collected5_yoshi_coins, t);
+    if (!Collect_Has(&g_collect_live, c) && !found_level)
       continue;
     if (RemovesCoins()) {
       r->state[i] = kRoomCoin_Removed;
@@ -415,17 +479,32 @@ static void DetectTaken(void) {
     r->state[i] = kRoomCoin_Taken;
     g_aid_taken++;
     CollectCoin c = { r->translevel, r->room, r->addr[i] };
-    Collect_Add(&g_collect_live, c);
+    if (Collect_Add(&g_collect_live, c) && net_active)
+      SmwCollect_OnSave(g_collect_live_file);  // sidecar only, never SRAM
     if (getenv("SMW_COLLECT_LOG"))
       fprintf(stderr, "collect: f=%d taken %02X %03X %04X (level now %d remembered)\n", snes_frame_counter,
               c.translevel, c.room, c.addr, RememberedInLevel(c.translevel));
   }
 }
 
+// Observe only actual exit events, not unrelated bits in $1F02. The
+// sidecar is a record, not a source for the overworld or event flags.
+static void ObserveExits(void) {
+  bool changed = false;
+  for (int i = 0; i < kCollectTranslevels; i++) {
+    const CollectLevelInfo *level = &g_collect_info[i];
+    if (level->has_normal_exit)
+      changed |= Collect_RecordExit(&g_collect_live, ow_event_flags, level->event);
+    if (level->has_secret_exit)
+      changed |= Collect_RecordExit(&g_collect_live, ow_event_flags, level->event + 1);
+  }
+  if (changed) SmwCollect_OnSave(g_collect_live_file);
+}
+
 void SmwCollect_AfterFrame(bool is_replay) {
   if (!SmwCollect_Active())
     return;
-  if (!g_collect_info_ready)
+  if (!g_collect_info_ready && !net_active)
     SmwCollect_BuildCatalog();
   uint8 mode = misc_game_mode;
   if (mode <= 0x07) {  // title and its demo
@@ -458,6 +537,7 @@ void SmwCollect_AfterFrame(bool is_replay) {
     g_collect_room.known = false;
   }
   if (mode == 0x0e) {
+    if (net_active && g_collect_info_ready) ObserveExits();
     // The overworld's level numbers per tile ($7E:D000) exist only while it is shown.
     for (int i = 0; i < 0x800; i++)
       if (ow_level_number_of_each_tiletbl[i] < kCollectTranslevels)

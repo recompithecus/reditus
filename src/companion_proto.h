@@ -24,7 +24,10 @@ typedef enum CompanionType {
   kCompanionType_State,         // {"type":"state","id":N}
   kCompanionType_UnlockWrites,  // {"type":"unlock_writes","id":N}
   kCompanionType_Write,         // {"type":"write","id":N,"writes":[[addr,"base64"],...]}
-  kCompanionType_Subscribe,     // {"type":"subscribe","id":N,"topic":"collectibles"}
+  kCompanionType_Subscribe,     // {"type":"subscribe","id":N,"topic":"collectibles"|"settings"}
+  kCompanionType_SettingsList,  // {"type":"settings.list","id":N}
+  kCompanionType_SettingsGet,   // {"type":"settings.get","id":N[,"key":"Enhancements.Crt"]}
+  kCompanionType_SettingsSet,   // {"type":"settings.set","id":N,"key":"Enhancements.Crt","value":"Scanlines"}
 } CompanionType;
 
 typedef struct CompanionRange {
@@ -39,6 +42,8 @@ typedef struct CompanionRequest {
   CompanionRange range[kCompanionMaxRanges];
   uint8_t write_bytes[kCompanionMaxWrite];  // the data of the writes
   char topic[32];     // subscribe: the topic
+  char key[64];       // settings: the key ("" when not given)
+  char value[64];     // settings.set: the value as text (a string, a number, true or false)
   const char *error;  // when type is Bad: why
 } CompanionRequest;
 

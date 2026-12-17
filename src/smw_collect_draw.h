@@ -31,6 +31,9 @@ extern bool g_collect_on_map[kCollectTranslevels];
 extern int g_collect_banner_level;  // the level the overworld banner names, or -1
 
 void Collect_DrawGlyph(Canvas *c, struct Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style, int bright);
+// The same, blended at alpha/256 (a fade).
+void Collect_DrawGlyphAlpha(Canvas *c, struct Ppu *ppu, int x, int y, int tile, const uint16 pal[4], int style,
+                            int bright, int alpha);
 void Collect_DimRect(Canvas *c, int x0, int y0, int x1, int y1, int mul);
 void Collect_FillRect(Canvas *c, int x0, int y0, int x1, int y1, uint16 color, int alpha);
 int Collect_CountHave(const CollectMarks *m);
@@ -39,6 +42,11 @@ int Collect_DrawCount(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMar
 void Collect_DrawPips(Canvas *c, struct Ppu *ppu, int x, int y, const CollectMarks *m, int slots, int bright);
 
 void SmwCollect_DrawChecklist(struct Ppu *ppu, Canvas *c);
+int SmwCollect_HudBottom(void);
+// Layer 1's scroll in level pixels. The PPU's scroll registers keep 10 bits (they wrap
+// at 1024); the camera ($1A/$1C) gives the rest.
+int Collect_Layer1X(struct Ppu *ppu);
+int Collect_Layer1Y(struct Ppu *ppu);
 void SmwCollect_DrawBanner(Canvas *c, struct Ppu *ppu, int view_x, int view_y);
 void Collect_Put(Canvas *c, int x, int y, uint32 rgb, int alpha);
 uint32 Collect_ToRgb(uint16 c, int bright);

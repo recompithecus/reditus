@@ -54,6 +54,10 @@ bool ScreenShape_ParseMode(const char *s, ScreenShapeMode *out) {
   return false;
 }
 
+int ScreenShape_UnionMargin(int a, int b, int native) {
+  return (MaxInt(a, b) - native) / 2;
+}
+
 int ScreenShape_PlaceMargin(int extra, int cam, int view, int lo, int hi) {
   if (extra <= 0)
     return 0;

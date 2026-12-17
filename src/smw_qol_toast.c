@@ -63,12 +63,12 @@ void SmwQolToast_Draw(struct Ppu *ppu, Canvas *c) {
   int n = (int)strlen(g_text);
   QolRect r = Qol_ToastPlan(c->w, c->h, n);
   int fade = g_frames_left < kToastFadeFrames ? g_frames_left * 256 / kToastFadeFrames : 256;
-  // A dark box under the text, then the glyphs. White text: colour 3 of the font is the
-  // body, colour 1 its outline.
+  // A dark box under the text, then the glyphs, both on the same fade (the text never
+  // leaves an empty box behind). White text: colour 3 of the font is the body, colour 1
+  // its outline.
   Collect_FillRect(c, r.x, r.y, r.x + r.w, r.y + r.h, 0x0000, 160 * fade / 256);
   static const uint16 kWhite[4] = { 0, 0x0000, 0x5ef7, 0x7fff };
-  if (fade < 128)
-    return;  // the text goes before the box in the fade's second half
   for (int i = 0; i < n; i++)
-    Collect_DrawGlyph(c, ppu, r.x + kQolToastPad + i * 8, r.y + kQolToastPad, FontTile(g_text[i]), kWhite, kGlyph_Normal, 15);
+    Collect_DrawGlyphAlpha(c, ppu, r.x + kQolToastPad + i * 8, r.y + kQolToastPad, FontTile(g_text[i]), kWhite,
+                           kGlyph_Normal, 15, fade);
 }

@@ -34,6 +34,8 @@ typedef struct StepRecord {
   bool bg3_docked[kLines];           // BG3 is the status bar on this line (fixed in the canvas)
   uint16_t h[kLines][kLayers], v[kLines][kLayers];
   int16_t obj_x[128], obj_y[128];    // 9-bit X (plus the docked HUD's move), 8-bit Y as in OAM
+  int16_t seat_x, seat_y;            // netplay: the local camera's offset from the shared one (layer 1's shift)
+  int16_t obj_off[128];              // the screen shape's X offset in obj_x (docked HUD, netplay seat)
   uint8_t obj_big[128];
   MotionOwners owners;
 } StepRecord;
@@ -141,10 +143,13 @@ static void RecordOam(StepRecord *r, const Ppu *ppu) {
   for (int e = 0; e < 128; e++) {
     uint16_t w = ppu->oam[e * 2];
     int hi = ppu->highOam[e >> 2] >> ((e & 3) * 2);
-    r->obj_x[e] = (int16_t)(((w & 0xff) | (hi & 1) << 8) + (ext ? ppu->objOffsetX[e] : 0));
+    r->obj_off[e] = (int16_t)(ext ? ppu->objOffsetX[e] : 0);
+    r->obj_x[e] = (int16_t)(((w & 0xff) | (hi & 1) << 8) + r->obj_off[e]);
     r->obj_y[e] = (int16_t)(w >> 8);
     r->obj_big[e] = (hi >> 1) & 1;
   }
+  r->seat_x = (int16_t)ppu->layerShiftX[0];
+  r->seat_y = (int16_t)ppu->layerShiftY[0];
 }
 
 // ---- In-between render ----
@@ -288,13 +293,16 @@ static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, in
   bool raw = prev->obj_y[e] != 0xf0 && cur->obj_big[e] == prev->obj_big[e];
   int rx = Wrap(cur->obj_x[e] - prev->obj_x[e], 512) + g_mp.slide_x;
   int ry = Wrap(cur->obj_y[e] - prev->obj_y[e], 256);
+  // Owner positions are against the shared camera; in netplay each peer draws them against
+  // its own camera (the tiles move by the seat offset's change too).
+  int sx = -(cur->seat_x - prev->seat_x), sy = -(cur->seat_y - prev->seat_y);
   int o = cur->owners.of_entry[e];
   if (o < 0 && cur->owners.has_pos[e]) {
     // An owner without an id: its position change, if this entry had an owner before.
     if (!prev->owners.has_pos[e] || prev->owners.of_entry[e] >= 0)
       return false;
-    *dx = (int16_t)(cur->owners.pos_x[e] - prev->owners.pos_x[e]) + g_mp.slide_x;
-    *dy = (int16_t)(cur->owners.pos_y[e] - prev->owners.pos_y[e]);
+    *dx = (int16_t)(cur->owners.pos_x[e] - prev->owners.pos_x[e]) + g_mp.slide_x + sx;
+    *dy = (int16_t)(cur->owners.pos_y[e] - prev->owners.pos_y[e]) + sy;
     return true;
   }
   if (o < 0) {
@@ -312,8 +320,8 @@ static bool EntryMotion(const StepRecord *cur, const StepRecord *prev, int e, in
     const MotionOwner *b = &prev->owners.owner[i];
     if (b->id != a->id)
       continue;
-    *dx = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x;
-    *dy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y);
+    *dx = (int16_t)(a->x - b->x) - (int16_t)(cur->owners.cam_x - prev->owners.cam_x) + g_mp.slide_x + sx;
+    *dy = (int16_t)(a->y - b->y) - (int16_t)(cur->owners.cam_y - prev->owners.cam_y) + sy;
     return true;
   }
   return false;  // spawned, or its slot reused: draw it where it is now
@@ -340,7 +348,8 @@ static void ShiftSprites(Ppu *ppu) {
     int y = (cur->obj_y[e] + iy) & 0xff;
     if (y == 0xf0)
       iy += iy < 0 ? 1 : -1, y = (cur->obj_y[e] + iy) & 0xff;  // 0xf0 would hide it
-    int x = (cur->obj_x[e] + ix) & 0x1ff;
+    // OAM holds the game's X: the screen shape adds its offset again when it draws.
+    int x = (cur->obj_x[e] - cur->obj_off[e] + ix) & 0x1ff;
     ppu->oam[e * 2] = (uint16_t)((x & 0xff) | y << 8);
     uint8_t *hi = &ppu->highOam[e >> 2];
     int bit = (e & 3) * 2;
@@ -597,6 +606,16 @@ void MotionPpu_CanvasObject(int dx, int dy, int *ix, int *iy) {
   g_mp.cobj_sy = Round((oy - *iy) * g_mp.scale);
 }
 
+static bool g_overlay_follows;
+
+void MotionPpu_OverlayFollowsObject(bool on) {
+  g_overlay_follows = on;
+}
+
+bool MotionPpu_OverlayFollowing(void) {
+  return g_overlay_follows;
+}
+
 void MotionPpu_MarkCanvasPixel(bool object, int x, int y) {
   if (!(g_mp.mode & kShift) || !g_mp.map || !g_mp.canvas)
     return;
@@ -621,11 +640,33 @@ const int *MotionPpu_Debug(void) {
 // SMW_MOTION_PROBE_DRAWN=1: after each picture drawn at alpha, for each tile whose owner
 // (with an id) did not move in the level, where the tile was drawn (window pixels, X)
 // against where layer 1 put level X 0 on line 112. Constant for a level-fixed sprite.
+// Also, per owner with an id: whether all its drawn tiles got the same shift this picture
+// (one object, rigid): "rigid-probe" with the owner's id, tiles and distinct shifts.
+static void ProbeRigid(const StepRecord *cur) {
+  for (int o = 0; o < cur->owners.count; o++) {
+    int n = 0, first = 0, distinct = 0;
+    for (int e = 0; e < 128; e++) {
+      if (cur->owners.of_entry[e] != o || g_ppu->objDrawnX[e] == kPpuNoObjHint)
+        continue;
+      int s = g_mp.obj_ix[e] * g_mp.scale + g_mp.obj_sx[e];
+      if (n++ == 0)
+        first = s, distinct = 1;
+      else if (s != first)
+        distinct = 2;
+    }
+    if (n)
+      fprintf(stderr, "rigid-probe f=%d step=%d id=%x tiles=%d shift=%d %s\n", snes_frame_counter,
+              (g_mp.mode & kRecord) != 0, (unsigned)cur->owners.owner[o].id, n, first, distinct > 1 ? "SPLIT" : "one");
+  }
+}
+
 static void ProbeDrawn(void) {
   static int enabled = -1;
   if (enabled < 0)
     enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
   const StepRecord *cur = &g_mp.rec[g_mp.cur], *prev = &g_mp.rec[g_mp.cur ^ 1];
+  if (enabled && g_ppu->extended)
+    ProbeRigid(cur);
   int li = 112 + kLineBase;
   if (!enabled || !g_ppu->extended || !cur->seen[li])
     return;
@@ -668,6 +709,17 @@ void MotionPpu_ProbeCanvasObject(const char *name, int level_x, int view_x) {
   int drawn = (view_x + g_mp.cobj_ix) * k + g_mp.cobj_sx;
   fprintf(stderr, "drawn-probe f=%d step=%d e=0 id=%s moved=1 wx=%d tile=%d layer0=%d rel=0\n", snes_frame_counter,
           (g_mp.mode & kRecord) != 0, name, level_x, drawn, layer0);
+}
+
+void MotionPpu_ProbeCanvasPoint(const char *name, int x, int y) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+  if (!enabled || !(g_mp.mode & kShift))
+    return;
+  int k = g_mp.scale;
+  fprintf(stderr, "point-probe f=%d step=%d id=%s x=%d y=%d\n", snes_frame_counter, (g_mp.mode & kRecord) != 0, name,
+          x * k + g_mp.cobj_sx, y * k + g_mp.cobj_sy);
 }
 
 const char *MotionPpu_SnapReason(void) {

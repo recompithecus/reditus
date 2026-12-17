@@ -1,3 +1,4 @@
+#include "netplay.h"
 #include "motion_interp.h"
 
 #include <stdlib.h>
@@ -122,8 +123,30 @@ void MotionInterp_Reset(void) {
   g_mi.pace_window_count = 0;
 }
 
+bool MotionInterp_MayStep(MotionTick *tick, int done) {
+  enum { kMotionMaxHoldMs = 250 };
+  static uint64_t held_since;
+  if (!net_active || Net_StepReady()) {
+    held_since = 0;
+    return true;
+  }
+  uint64_t now = SDL_GetPerformanceCounter();
+  if (!held_since)
+    held_since = now;
+  if ((now - held_since) * 1000 / SDL_GetPerformanceFrequency() >= kMotionMaxHoldMs)
+    return true;
+  MotionClock_Hold(&g_mi.clock, tick->steps - done);
+  tick->steps = done;
+  tick->alpha = 1;
+  return false;
+}
+
 MotionTick MotionInterp_BeginRefresh(void) {
   uint64_t stamp = g_mi.clock.started && g_mi.last_present ? g_mi.last_present : SDL_GetPerformanceCounter();
+  // A blocking input wait is not time we can win back with a second
+  // blocking step. At 60+ Hz show the first step if no second pad is queued.
+  if (net_active)
+    g_mi.clock.max_steps = g_mi.nominal_hz >= 59 && !Net_CanCatchUp() ? 1 : 2;
   MotionTick tick = MotionClock_Advance(&g_mi.clock, stamp);
   if (tick.snap)
     g_mi.snaps++;

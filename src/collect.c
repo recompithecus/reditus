@@ -24,6 +24,14 @@ bool Collect_Add(CollectFile *f, CollectCoin c) {
 
 void Collect_Clear(CollectFile *f) {
   f->count = 0;
+  memset(f->exits, 0, sizeof f->exits);
+}
+
+bool Collect_RecordExit(CollectFile *file, const uint8_t *events, unsigned event) {
+  if (event >= sizeof file->exits * 8 || !Collect_Bit(events, event) || Collect_Bit(file->exits, event))
+    return false;
+  file->exits[event >> 3] |= 0x80 >> (event & 7);
+  return true;
 }
 
 static const char kHeader[] = "smw-collect";
@@ -40,6 +48,9 @@ size_t Collect_Serialize(const CollectSave *s, char *buf, size_t cap) {
   for (int i = 0; i < kCollectFiles; i++) {
     PUT("file %c\n", 'A' + i);
     const CollectFile *f = &s->file[i];
+    // Optional lines; older readers ignore unknown keys in v1.
+    for (unsigned event = 0; event < sizeof f->exits * 8; event++)
+      if (Collect_Bit(f->exits, event)) PUT("exit %02X\n", event);
     for (int j = 0; j < f->count; j++)
       PUT("coin %02X %03X %04X\n", f->coins[j].translevel, f->coins[j].room, f->coins[j].addr);
   }
@@ -73,6 +84,8 @@ bool Collect_Parse(const char *text, CollectSave *out) {
     unsigned t, room, addr;
     if (sscanf(line, "file %c", &letter) == 1 && letter >= 'A' && letter < 'A' + kCollectFiles) {
       file = letter - 'A';
+    } else if (file >= 0 && sscanf(line, "exit %x", &t) == 1 && t < sizeof out->file[file].exits * 8) {
+      out->file[file].exits[t >> 3] |= 0x80 >> (t & 7);
     } else if (file >= 0 && sscanf(line, "coin %x %x %x", &t, &room, &addr) == 3 &&
                t < kCollectTranslevels && room < 0x200 && addr <= 0xffff) {
       CollectCoin c = { (uint8_t)t, (uint16_t)room, (uint16_t)addr };

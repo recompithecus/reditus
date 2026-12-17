@@ -114,8 +114,16 @@ void MotionPpu_StateRestored(void);
 // Gives a canvas pixel drawn over the picture its motion: the canvas object's (object) or
 // none (a still overlay, such as a HUD glyph).
 void MotionPpu_MarkCanvasPixel(bool object, int x, int y);
+// While on, overlay pixels drawn through Collect_Put move with the canvas object (the last
+// MotionPpu_CanvasObject) instead of standing still: a bubble around the partner, a marker
+// that slides along an edge with him.
+void MotionPpu_OverlayFollowsObject(bool on);
+bool MotionPpu_OverlayFollowing(void);
 // SMW_MOTION_PROBE_DRAWN: logs where the canvas object was drawn (view x, game pixels,
 // before MotionPpu_CanvasObject's whole pixels) against layer 1, as for OAM tiles.
 void MotionPpu_ProbeCanvasObject(const char *name, int level_x, int view_x);
+// SMW_MOTION_PROBE_DRAWN: logs where a canvas point that moves with the canvas object is
+// drawn this picture (window pixels from the canvas corner, X and Y).
+void MotionPpu_ProbeCanvasPoint(const char *name, int x, int y);
 
 #endif  // SMW_MOTION_PPU_H_

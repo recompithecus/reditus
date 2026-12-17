@@ -123,6 +123,12 @@ MotionTick MotionClock_Advance(MotionClock *c, uint64_t now) {
   return (MotionTick){ .steps = steps, .alpha = alpha, .refreshes = n, .snap = false };
 }
 
+void MotionClock_Hold(MotionClock *c, int unrun) {
+  c->steps -= unrun;
+  c->holds++;
+  c->acc = c->logic_period;  // at the newest step; the next refresh moves on from there
+}
+
 double MotionClock_RefreshHz(const MotionClock *c) {
   return (double)c->freq / c->period;
 }

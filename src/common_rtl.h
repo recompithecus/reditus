@@ -131,6 +131,7 @@ void RtlRecordPatchByte(const uint8 *value, int num);
 struct ByteArray;
 void RtlSaveState(struct ByteArray *out);
 void RtlLoadState(const uint8 *data, size_t size);
+void RtlApuPlaySound(int port, uint8 value);
 void RtlWriteSram();
 void RtlSaveSnapshot(const char *filename, bool saving_with_bug);
 

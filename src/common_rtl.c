@@ -1,4 +1,6 @@
+#include "netplay.h"
 #include "common_rtl.h"
+#include "smw_test_aids.h"
 #include "smw_test_level.h"
 #include "smw_screen_shape.h"
 #include "common_cpu_infra.h"
@@ -430,6 +432,7 @@ static void RtlLogRamHash(bool is_replay) {
 }
 
 bool RtlRunFrame(uint32 inputs) {
+  if (net_active) inputs = Net_Input(inputs, net_guest ? 0 : RtlApuReadReg(2));
 
   if (g_did_finish_level_hook) {
     if (game_id == kGameID_SMW && !state_recorder.replay_mode && g_config.save_playthrough) {
@@ -451,6 +454,14 @@ bool RtlRunFrame(uint32 inputs) {
   bool is_replay = state_recorder.replay_mode;
 
   // The collectibles checklist is open: it takes the input and the game waits.
+  // The companion port's requests, also while the game waits for a menu (a settings change
+  // from a client then shows in the open menu at once).
+  if (game_id == kGameID_SMW && !is_replay)
+    SmwQol_ServicePort();
+  // The options menu first: while open it takes the buttons (L and R would open the
+  // checklist) and the game runs with none pressed (paused in a level, standing on the map).
+  if (game_id == kGameID_SMW && !is_replay && !net_active && SmwQolMenu_FilterFrame(inputs))
+    inputs &= ~0xffffffu;
   if (game_id == kGameID_SMW && !is_replay && SmwCollect_FilterFrame(inputs))
     return false;
 
@@ -467,7 +478,7 @@ bool RtlRunFrame(uint32 inputs) {
 
     if (game_id == kGameID_SMW) {
       // This is whether APUI02 is true or false, this is used by the ancilla code.
-      uint8 apui02 = RtlApuReadReg(2);
+      uint8 apui02 = net_active ? net_apu : RtlApuReadReg(2);
       if (apui02 != g_ram[kSmwRam_APUI02]) {
         g_ram[kSmwRam_APUI02] = apui02;
         StateRecorder_RecordPatchByte(&state_recorder, &g_ram[kSmwRam_APUI02], 1);
@@ -502,6 +513,7 @@ bool RtlRunFrame(uint32 inputs) {
     }
   }
   if (game_id == kGameID_SMW)
+    SmwTestAids_BeforeFrame(snes_frame_counter);
     SmwTest_BeforeFrame();
   if (game_id == kGameID_SMW && snes_frame_counter == goal_at) {
     g_ram[0x1493] = 0xff;  // timer_end_level
@@ -518,6 +530,7 @@ bool RtlRunFrame(uint32 inputs) {
   }
 
   snes_frame_counter++;
+  if (net_active) Net_AfterFrame();
 
   RtlPushApuState();
   // Test aid, off unless set: SMW_TEST_SAVE_AT=F saves snapshot slot 9 (saves/save9.sav)
@@ -552,6 +565,7 @@ static void RtlLoadFromFile(FILE *f, bool replay) {
 // The whole game state (the snapshot format's state part, without the replay log) into
 // `out` (its buffer is reused), and back. The Rewind enhancement keeps these.
 void RtlSaveState(ByteArray *out) {
+  RtlSyncPpuForSave();  // a C-only run: the state carries the PPU the C code drew (rewind)
   SaveFuncState st = { { &saveFunc } };
   st.array = *out;
   st.array.size = 0;
@@ -772,6 +786,18 @@ int RtlApuQueueSize(void) {
   return g_apu_queue_size;
 }
 
+// A sound effect while the game does not run (the options menu): one queued APU write of
+// value to port (0-3), then an empty one so it plays once.
+void RtlApuPlaySound(int port, uint8 value) {
+  ApuWriteEnt saved = g_apu_write;
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  g_apu_write.ports[port & 3] = value;
+  RtlPushApuState();
+  memset(&g_apu_write, 0, sizeof(g_apu_write));
+  RtlPushApuState();
+  g_apu_write = saved;
+}
+
 void RtlPushApuState(void) {
   RtlApuLock();
   if (!g_is_uploading_apu) {
@@ -922,6 +948,7 @@ void RtlReadSram(void) {
 }
 
 void RtlWriteSram(void) {
+  if (net_guest) return;
   char filename[64], filename_bak[64];
   snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
   snprintf(filename_bak, sizeof(filename_bak), "saves/%s.srm.bak", g_rtl_game_info->title);

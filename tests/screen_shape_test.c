@@ -174,7 +174,39 @@ static void TestCentreOffset(void) {
   }
 }
 
+// Two independently scaled local views. The world uses the larger extent
+// on each axis, not the larger physical display or the host aspect ratio.
+static void TestSharedArea(void) {
+  ScreenShape phone, tablet, local;
+  EXPECT_EQ(ScreenShape_Solve(2688, 1216, 8192, 8192, kScreenShape_Fill, &phone), 1);
+  EXPECT_EQ(ScreenShape_Solve(2560, 1600, 8192, 8192, kScreenShape_Fill, &tablet), 1);
+  EXPECT_EQ(phone.picture_width, 536);
+  EXPECT_EQ(phone.picture_height, 242);
+  EXPECT_EQ(phone.scale, 5);
+  EXPECT_EQ(tablet.picture_width, 364);
+  EXPECT_EQ(tablet.picture_height, 228);
+  EXPECT_EQ(tablet.scale, 7);
+  int x = ScreenShape_UnionMargin(tablet.picture_width, phone.picture_width, 256);
+  int y = ScreenShape_UnionMargin(phone.picture_height, tablet.picture_height, 224);
+  EXPECT_EQ(x, 140);
+  EXPECT_EQ(y, 9);
+  EXPECT_EQ(ScreenShape_Solve(2560, 1600, x, y, kScreenShape_Fill, &local), 1);
+  EXPECT_EQ(local.dst_x, 6);
+  EXPECT_EQ(local.dst_y, 2);
+  EXPECT_EQ(ScreenShape_Solve(3000, 1100, x, y, kScreenShape_Fill, &local), 1);
+  EXPECT_EQ(local.picture_width, 536);
+  EXPECT_EQ(local.picture_height, 242);
+  EXPECT_EQ(local.dst_x, 428);
+  EXPECT_EQ(local.dst_y, 66);
+  for (int cam = 0; cam <= 4096 - 256; cam++) {
+    int left = cam - ScreenShape_PlaceMargin(x, cam, 256, 0, 4096);
+    int view = cam - ScreenShape_PlaceMargin(tablet.extra_x, cam, 256, 0, 4096);
+    EXPECT_EQ(left <= view && view + 364 <= left + 536, 1);
+  }
+}
+
 int main(void) {
+  TestSharedArea();
   Test16x9Fill();
   TestPhoneFillHitsCap();
   TestOriginal();

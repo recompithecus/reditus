@@ -36,6 +36,9 @@ typedef struct ScreenShape {
 // minimised window; the caller then keeps its last shape.
 bool ScreenShape_Solve(int w, int h, int cap_x, int cap_y, ScreenShapeMode mode, ScreenShape *out);
 
+// The shared simulation spans both views on each axis, bounded as in Fill.
+int ScreenShape_UnionMargin(int a, int b, int native);
+
 // Places the native view inside a wider picture on one axis. The picture is
 // view + 2 * extra pixels; normally the view sits in the middle (returns extra). Near a
 // level bound the picture slides so it shows level instead of black: the margin before

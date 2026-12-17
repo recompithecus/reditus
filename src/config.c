@@ -1,6 +1,7 @@
 #include "coop.h"
 #include "config.h"
 #include "qol.h"
+#include "smw_settings.h"
 #include "screen_shape.h"
 #include "smw_collect.h"
 #include "types.h"
@@ -377,6 +378,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       }
     }
   } else if (section == 1) {
+    // The live settings (ScreenShape, MotionInterpolation) go through the settings service.
+    if (Settings_SetIni("Graphics", key, value))
+      return true;
     if (StringEqualsNoCase(key, "WindowSize")) {
       char *s;
       if (StringEqualsNoCase(value, "Auto")){
@@ -471,11 +475,11 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     }
   } else if (section == 4) {
   } else if (section == 6) {
-    return ConfigSetCollectible(key, value);
-  } else if (section == 7 && StringEqualsNoCase(key, "Enabled")) {
-    return ParseBool(value, &g_coop_enabled);
+    return Settings_SetIni("Collectibles", key, value) || ConfigSetCollectible(key, value);
+  } else if (section == 7) {
+    return Settings_SetIni("Coop", key, value);
   } else if (section == 8) {
-    return Qol_SetKey(key, value);
+    return Settings_SetIni("Enhancements", key, value) || Qol_SetKey(key, value);
   }
   return false;
 }
@@ -533,14 +537,20 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
   return true;
 }
 
+// The config file the settings came from (the options menu writes its changes there).
+const char *g_config_path;
+
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
   g_config.save_playthrough = true;
   g_config.motion_interpolation = true;
+  g_config.collect_coins = kCollectCoins_Found;
 
+  g_config_path = "smw.user.ini";
   if (filename != NULL || !ParseOneConfigFile("smw.user.ini", 0)) {
     if (filename == NULL)
       filename = "smw.ini";
+    g_config_path = filename;
     if (!ParseOneConfigFile(filename, 0))
       fprintf(stderr, "Warning: Unable to read config file %s\n", filename);
   }

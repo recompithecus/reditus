@@ -1,4 +1,6 @@
 #include "consts.h"
+#include "coop.h"
+#include "netplay.h"
 #include "smw_oam_owner.h"
 #include "smw_screen_shape.h"
 #include "funcs.h"
@@ -2987,8 +2989,16 @@ void LoadSublevel_02A751() {  // 02a751
 }
 
 void ParseLevelSpriteList() {  // 02a7fc
-  if ((counter_global_frames & 1) == 0)
+  if ((counter_global_frames & 1) == 0) {
     ParseLevelSpriteList_Entry2();
+    // The two outer edges can advance in opposite directions even if
+    // the native camera stands still. Check both spawn columns.
+    if (net_active && Coop_Active() && camera_layer1_scrolling_direction != 1) {
+      camera_layer1_scrolling_direction ^= 2;
+      ParseLevelSpriteList_Entry2();
+      camera_layer1_scrolling_direction ^= 2;
+    }
+  }
 }
 
 void ParseLevelSpriteList_Entry2() {  // 02a802
@@ -3354,6 +3364,7 @@ void GivePoints(uint8 k, uint8 a) {  // 02ace5
 }
 
 void GivePoints_02ACEF(uint8 k, uint8 a) {  // 02acef
+  Coop_Score(k, a);
   uint8 v2 = CheckAvailableScoreSpriteSlot();
   score_spr_spriteid[v2] = a;
   uint16 ypos = GetSprYPos(k) - 8;

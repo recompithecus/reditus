@@ -1,3 +1,4 @@
+#include "netplay.h"
 #include "coop.h"
 #include <stdio.h>
 #include "frame_pacer.h"
@@ -213,7 +214,10 @@ static void UpdateScreenShape(void) {
   if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED)
     w = h = 0;
   bool smw = g_rtl_game_info->game_id == kGameID_SMW;
-  ScreenShape_Solve(w, h, smw ? kSmwScreenShapeNoCap : 0, smw ? kSmwScreenShapeNoCap : 0,
+  int cap = smw ? kSmwScreenShapeNoCap : 0;
+  // The overworld extends only its tiled border, never the playable area.
+  bool sealed = Net_Playing() && !SmwScreenShape_IsOverworld();
+  ScreenShape_Solve(w, h, sealed ? net_extra_x : cap, sealed ? net_extra_y : cap,
                     (ScreenShapeMode)g_config.screen_shape, &g_shape);
   g_snes_width = g_shape.picture_width;
   g_snes_height = g_shape.picture_height;
@@ -531,7 +535,7 @@ static uint8 MotionRefresh(uint32 *frame_ctr) {
   g_snes->disableRender = false;
   uint8 is_replay = 0;
   uint64 update_ticks = 0, render_ticks = 0;
-  for (int i = 0; i < tick.steps; i++) {
+  for (int i = 0; i < tick.steps && MotionInterp_MayStep(&tick, i); i++) {
     uint64 a = SDL_GetPerformanceCounter();
     uint32 inputs = PlainInputs() | g_input_latched;
     g_input_latched = 0;
@@ -593,6 +597,21 @@ static bool StartMotionInterp(SDL_Window *window) {
   return MotionInterp_Init(g_renderer, hz);
 }
 
+// The options menu turns motion interpolation on or off during play (once started, it
+// stays ready). False when it cannot run (the OpenGL output).
+bool Frontend_SetMotionInterpolation(bool on) {
+  static bool ready;
+  if (on && !ready && !g_motion_on)
+    ready = StartMotionInterp(g_window);
+  ready |= g_motion_on;
+  bool was_on = g_motion_on;
+  g_motion_on = on && ready;
+  MotionInterp_Reset();
+  if (g_motion_on && !was_on)
+    MotionInterp_StateRestored();  // the steps it saw last are from before it was off
+  return g_motion_on == on;
+}
+
 void MkDir(const char *s) {
 #if defined(_WIN32)
   _mkdir(s);
@@ -626,7 +645,8 @@ static const char *ParseCommandLine(int argc, char **argv) {
   bool coop = false;
   while (argc >= 1) {
     char msg[128];
-    int used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
+    int used = Net_Arg(argc, argv);
+    if (!used) used = Qol_TakeFlag(argc, argv, msg, sizeof(msg));  // [Enhancements] flags
     if (used < 0)
       Die(msg);
     if (used > 0) {
@@ -936,6 +956,22 @@ static void RunPlainFrame(PlainLoop *loop) {
   }
 }
 
+#ifdef NETPLAY
+static bool PresentWait(unsigned seconds) {
+  if (!net_guest) { DrawPpuFrameWithPerf(); return PollEvents(); }
+  if (!PollEvents() || ((g_input_state | g_input_latched) & 1)) return false;  // mapped B
+  g_input_latched = 0;
+  UpdateScreenShape();
+  uint8 *pixels = NULL;
+  int pitch;
+  g_renderer_funcs.BeginDraw(g_snes_width, g_snes_height, &pixels, &pitch);
+  if (!pixels) Die("Failed to draw waiting screen");
+  SmwQolMenu_DrawWait(pixels, pitch, g_snes_width, g_snes_height, net_guest, seconds);
+  g_renderer_funcs.EndDraw();
+  return true;
+}
+#endif
+
 #undef main
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
@@ -943,6 +979,7 @@ int main(int argc, char** argv) {
 #endif
   const char *rom_path = ParseCommandLine(argc, argv);
 
+  Net_Config();
   LoadAssets();
   ApplyConfig();
 
@@ -989,12 +1026,16 @@ int main(int argc, char** argv) {
 
   if (g_config.save_playthrough)
     MkDir("playthrough");
-  MkDir("saves");
+  if (!net_guest) MkDir("saves");
     
-  RtlReadSram();
-
+  if (!net_guest) RtlReadSram();
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
+  if (net_active) {
+    UpdateScreenShape();
+    Net_Start(&g_shape, kRom, kRom_SIZE, PresentWait);
+    UpdateScreenShape();
+  }
 
   if (g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
@@ -1014,6 +1055,7 @@ int main(int argc, char** argv) {
 
   while (running) {
     running = PollEvents();
+    if (!running && net_active) break;
 
     if (g_paused != audiopaused) {
       audiopaused = g_paused;
@@ -1052,6 +1094,7 @@ int main(int argc, char** argv) {
   if (g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
 
+  Net_Close();
   // clean sdl
   SDL_PauseAudioDevice(g_audio_device, 1);
   SDL_CloseAudioDevice(g_audio_device);
@@ -1141,6 +1184,7 @@ static void HandleCommand(uint32 j, bool pressed) {
     return;
   }
 
+  if (net_active && !Net_Command(j)) return;
   if (j == kKeys_Turbo) {
     g_turbo = pressed;
     return;
@@ -1400,6 +1444,7 @@ static void LoadAssets() {
       Die("Unable to apply smw_assets.bps");
   }
 
+  Net_Assets(data, length);
   if (!VerifyAssetsFile(data, length))
     Die("Mismatching assets file - Please re run 'python assets/restool.py'");
     

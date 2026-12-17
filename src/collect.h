@@ -30,6 +30,7 @@ typedef struct CollectCoin {
 typedef struct CollectFile {
   int count;
   CollectCoin coins[kCollectMaxCoins];
+  uint8_t exits[15];  // observed exit event bits, indexed as in $1F02
 } CollectFile;
 
 typedef struct CollectSave {
@@ -41,6 +42,7 @@ bool Collect_Has(const CollectFile *f, CollectCoin c);
 // Adds c. Returns false when it is already there or the file is full.
 bool Collect_Add(CollectFile *f, CollectCoin c);
 void Collect_Clear(CollectFile *f);
+bool Collect_RecordExit(CollectFile *file, const uint8_t *events, unsigned event);
 
 // Sidecar text: a header line with the version, then "file A".."file C" sections with one
 // "coin TT RRR AAAA" line (hex) per remembered coin. Serialize returns the length written

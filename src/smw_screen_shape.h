@@ -15,6 +15,7 @@ extern int g_screen_extra_x, g_screen_extra_y;
 enum { kSmwScreenShapeNoCap = 1 << 16 };
 
 bool SmwScreenShape_WantMargins(Ppu *ppu);
+bool SmwScreenShape_IsOverworld(void);
 
 // Title and file select: BG3 (logo, menus) stays inside the native view on every line.
 bool SmwScreenShape_Bg3AlwaysInView(void);
@@ -30,6 +31,9 @@ void SmwScreenShape_ProbeBg3(Ppu *ppu);
 
 // Sprites in the picture (all 0 / unchanged = upstream behaviour).
 extern int g_smw_slot_full_count;  // times a sprite found no free slot
+typedef struct { int left, right, top, bottom; } SmwPicture;
+SmwPicture SmwSharedPicture(void);
+bool SmwLevelExtent(int *w, int *h);
 int SmwSpriteMarginLeft(void);
 int SmwSpriteMarginRight(void);
 int SmwSpriteMarginTop(void);
