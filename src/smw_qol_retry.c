@@ -66,6 +66,11 @@ static void RestartLevel(void *ctx) {
   misc_exit_level_action = 0;
   timer_keep_game_mode_active = 2;
   io_music_ch1 = 0x80;
+  // The overworld's mosaic fade into a level (0x0F) leaves the mosaic at its largest; the
+  // level's fade-in (0x13) takes it down by 0x10 a frame to none. The fade to the overworld
+  // (0x0B) before this is a brightness fade only, so without this the fade-in wrapped
+  // from 0 and stopped at size 2: the whole level after a Retry was drawn 2x2 mosaic.
+  mirror_mosaic_size_and_bgenable = 0xf0;
   misc_game_mode = kModeLevelStart;
 }
 
