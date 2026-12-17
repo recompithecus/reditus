@@ -216,7 +216,7 @@ static void UpdateScreenShape(void) {
   bool smw = g_rtl_game_info->game_id == kGameID_SMW;
   int cap = smw ? kSmwScreenShapeNoCap : 0;
   // The overworld extends only its tiled border, never the playable area.
-  bool sealed = net_active && !SmwScreenShape_IsOverworld();
+  bool sealed = Net_Playing() && !SmwScreenShape_IsOverworld();
   ScreenShape_Solve(w, h, sealed ? net_extra_x : cap, sealed ? net_extra_y : cap,
                     (ScreenShapeMode)g_config.screen_shape, &g_shape);
   g_snes_width = g_shape.picture_width;
@@ -958,6 +958,7 @@ static void RunPlainFrame(PlainLoop *loop) {
 
 #ifdef NETPLAY
 static bool PresentWait(unsigned seconds) {
+  if (!net_guest) { DrawPpuFrameWithPerf(); return PollEvents(); }
   if (!PollEvents() || ((g_input_state | g_input_latched) & 1)) return false;  // mapped B
   g_input_latched = 0;
   UpdateScreenShape();

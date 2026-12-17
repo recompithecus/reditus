@@ -9,6 +9,7 @@ void Coop_World(void);
 void Coop_Score(uint8 k, uint8 amount);
 bool Coop_Frame(void);
 void Coop_Camera(void);
+void Coop_DropIn(bool join);
 typedef struct { int x, y; } CoopView;
 CoopView Coop_View(int seat);
 bool Coop_WideBoundary(void);

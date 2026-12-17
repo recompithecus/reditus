@@ -250,6 +250,28 @@ static void BeginPair(void) {
   Exchange();
 }
 
+void Coop_DropIn(bool join) {
+  live = second = false;
+  g_coop_enabled = join;
+  memset(&partner, 0, sizeof partner);
+  memset(&recovery, 0, sizeof recovery);
+  memset(&outlet, 0, sizeof outlet);
+  memset(views, 0, sizeof views);
+  memset(wait, 0, sizeof wait);
+  memset(held_by, 0, sizeof held_by);
+  tick = 0;
+  if (!join || misc_game_mode != 0x14) return;
+  BeginPair();
+  Exchange();
+  Join(OtherX() + 24, OtherY() - 24, 0, 0, 0);
+  bool warp = g_coop_warp;
+  g_coop_warp = false;
+  Bubble();
+  g_coop_warp = warp;
+  recovery.age = 60;
+  Exchange();
+}
+
 void Coop_Camera(void) {
   if (!live && g_coop_enabled && misc_game_mode == 0x14 && !misc_intro_level_flag &&
       (!player_current_state || PipeExit()) && !timer_end_level && !timer_end_level_via_keyhole)
@@ -510,14 +532,16 @@ void Coop_Sprite(uint8 k) {
 }
 
 #ifdef NETPLAY
-void Coop_Digest(void (*add)(const void *, size_t)) {
-  add(&partner, sizeof partner);
-  add(&live, sizeof live);
-  add(wait, sizeof wait);
-  add(held_by, sizeof held_by);
-  add(&tick, sizeof tick);
-  add(&recovery, sizeof recovery);
-  add(&outlet, sizeof outlet);
-  add(views, sizeof views);
+// The checkpoint and the transfer walk exactly the same actor-owned bytes.
+void Coop_State(void (*visit)(void *, size_t)) {
+  visit(&partner, sizeof partner);
+  visit(&live, sizeof live);
+  visit(wait, sizeof wait);
+  visit(held_by, sizeof held_by);
+  visit(&tick, sizeof tick);
+  visit(&recovery, sizeof recovery);
+  visit(&outlet, sizeof outlet);
+  visit(views, sizeof views);
+  trace = getenv("SMW_COOP_TRACE") != NULL;
 }
 #endif
