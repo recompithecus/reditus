@@ -134,8 +134,17 @@ static void RecordLine(Ppu *ppu, int line) {
   }
   bool mosaic = PPU_mosaicSize(ppu) > 1 && (ppu->mosaic & 0xf);
   bool fade = !PPU_forcedBlank(ppu) && PPU_brightness(ppu) != 15;
-  if (r->bgmode[i] == 7 || mosaic || fade)
+  if (r->bgmode[i] == 7 || mosaic || fade) {
+    static int probe = -1, last;
+    if (probe < 0)
+      probe = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+    if (probe && !r->unsafe && last != snes_frame_counter) {
+      last = snes_frame_counter;
+      fprintf(stderr, "unsafe-probe f=%d line=%d mode7=%d mosaic=%02x size=%d brightness=%d blank=%d\n", snes_frame_counter, line,
+              r->bgmode[i] == 7, ppu->mosaic, PPU_mosaicSize(ppu), PPU_brightness(ppu), PPU_forcedBlank(ppu));
+    }
     r->unsafe = true;
+  }
 }
 
 static void RecordOam(StepRecord *r, const Ppu *ppu) {
