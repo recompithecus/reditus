@@ -57,6 +57,9 @@ static uint16 Silver(Ppu *ppu, uint16 from) {
   return best < 0 ? from : ppu->cgram[kSilverPalette + best];
 }
 
+// SMW_MOTION_PROBE_DRAWN: the coin pixels in view and how many were recoloured, per picture.
+static int g_found_seen, g_found_recoloured;
+
 // One 8x8 BG1 tile of the coin at canvas (x, y): recolour the pixels the frame shows
 // from it. Rows above the status bar's bottom stay as they are.
 static void RecolorTile(Canvas *c, Ppu *ppu, int x, int y, uint16 tw, int hud_bottom) {
@@ -74,9 +77,11 @@ static void RecolorTile(Canvas *c, Ppu *ppu, int x, int y, uint16 tw, int hud_bo
         continue;
       int b = (tw & 0x4000) ? i : 7 - i;
       int ci = ((w0 >> b) & 1) | ((w0 >> (8 + b)) & 1) << 1 | ((w1 >> b) & 1) << 2 | ((w1 >> (8 + b)) & 1) << 3;
+      g_found_seen += ci != 0;
       if (!ci || (line[xx] & 0xffffff) != PpuRgb(ppu, ppu->cgram[pal * 16 + ci]))
         continue;
       line[xx] = PpuRgb(ppu, Silver(ppu, ppu->cgram[pal * 16 + ci]));
+      g_found_recoloured++;
     }
   }
 }
@@ -87,6 +92,7 @@ void SmwCollect_DrawFound(Canvas *c, Ppu *ppu, int view_x, int view_y) {
     return;
   const uint16 *top = CoinTiles(kTileCoinTop), *bottom = CoinTiles(kTileCoinBottom);
   int hud_rows = SmwCollect_HudBottom();
+  g_found_seen = g_found_recoloured = 0;
   for (int i = 0; i < r->count; i++) {
     if (r->state[i] != kRoomCoin_Remembered || g_ram[r->addr[i]] != kTileCoinTop)
       continue;
@@ -103,6 +109,12 @@ void SmwCollect_DrawFound(Canvas *c, Ppu *ppu, int view_x, int view_y) {
       RecolorTile(c, ppu, sx + 8, y + 8, m[3], hud_rows);
     }
   }
+  static int probe = -1;
+  if (probe < 0)
+    probe = getenv("SMW_MOTION_PROBE_DRAWN") != NULL;
+  if (probe && g_found_seen)
+    fprintf(stderr, "found-probe f=%d seen=%d recoloured=%d layer1=%d\n", snes_frame_counter, g_found_seen, g_found_recoloured,
+            Collect_Layer1X(ppu));
 }
 
 static void Patch(uint8 *p, uint8 v) {
